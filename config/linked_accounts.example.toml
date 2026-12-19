@@ -1,0 +1,7 @@
+# Copy to config/linked_accounts.toml on the server (that file is not committed).
+# One [[linked_accounts]] per bank account connected at my.sepay.vn.
+
+[[linked_accounts]]
+bank = "TPBank"
+account_number = "0000000000"
+label = "TPBank cá nhân"

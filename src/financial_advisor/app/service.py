@@ -1,0 +1,761 @@
+"""The application core: every inbound edge (SePay, Telegram, scheduler) lands on ``App``."""
+
+import csv
+import hmac
+import io
+import json
+import logging
+import sqlite3
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from financial_advisor.adapters.sepay import parse_webhook, verify_signature
+from financial_advisor.db import Database
+from financial_advisor.domain.categorise import (
+    STARTER_CATEGORIES,
+    Rule,
+    RuleOutcome,
+    categorise,
+)
+from financial_advisor.domain.ledger import KIND_LABELS, BankTransaction, Kind
+from financial_advisor.domain.money import format_signed, format_vnd
+from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
+from financial_advisor.ports import Button, Classifier, Keyboard, Messenger, TransactionApi
+
+log = logging.getLogger(__name__)
+
+VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
+MATCH_WINDOW = timedelta(minutes=2)
+BACKFILL_WINDOW = timedelta(days=90)
+RECONCILE_WINDOW = timedelta(hours=48)
+MAX_JOB_ATTEMPTS = 5
+
+START_TEXT = (
+    "Chào bạn! Mình là trợ lý tiền bạc của bạn trên Telegram.\n\n"
+    "• Mỗi khi tài khoản liên kết có tiền vào hoặc ra, mình gửi một tin ngắn kèm danh mục. "
+    "Đoán sai thì bấm nút để sửa, lần sau mình nhớ.\n"
+    "• /export: gửi toàn bộ giao dịch dạng file CSV (mở được bằng Excel).\n"
+    "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
+    "Lưu ý: việc phân loại có dùng AI (Claude), nên đôi khi có thể sai. Mình chỉ đọc được giao "
+    "dịch, không thể chuyển hay rút tiền.\n\n"
+    "Dữ liệu tiền bạc của bạn nằm sau tài khoản Telegram này, nên hãy bật xác minh hai bước: "
+    "Cài đặt → Quyền riêng tư và bảo mật → Xác minh hai bước."
+)
+
+HELP_TEXT = (
+    "Hiện mình mới làm được mấy việc này:\n"
+    "• Báo từng giao dịch của tài khoản liên kết, kèm nút Đổi danh mục, Chuyển nội bộ, "
+    "Hoàn tiền.\n"
+    "• /export: gửi file CSV toàn bộ giao dịch.\n"
+    "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
+    'Hỏi bằng lời (ví dụ "tháng này tiêu bao nhiêu?") sẽ có ở bản sau.'
+)
+
+DELETE_CONFIRM_TEXT = (
+    "Bạn sắp xoá toàn bộ dữ liệu của mình trong bot:\n"
+    "• tất cả giao dịch\n"
+    "• các quy tắc phân loại bot đã học\n"
+    "• ngân sách và mục tiêu tiết kiệm\n"
+    "• lịch sử trò chuyện và nhật ký sử dụng\n\n"
+    "Việc này không thể hoàn tác. Cấu hình tài khoản liên kết và Telegram của bạn vẫn được giữ "
+    "để bot tiếp tục chạy. Bản dữ liệu SePay lưu riêng không bị ảnh hưởng (bạn tự quản lý ở "
+    "my.sepay.vn).\n\n"
+    "Để xác nhận, gõ đúng chữ XOÁ trong 5 phút tới. Gõ bất kỳ gì khác để huỷ."
+)
+DELETE_DONE_TEXT = "Đã xoá toàn bộ dữ liệu. Giao dịch mới vẫn sẽ được báo như bình thường."
+DELETE_CANCELLED_TEXT = "Đã huỷ, dữ liệu vẫn còn nguyên."
+DELETE_WORD = "XOÁ"
+DELETE_CONFIRM_WINDOW = timedelta(minutes=5)
+
+CSV_COLUMNS = [
+    "Ngày giờ",
+    "Chiều",
+    "Số tiền (VND)",
+    "Danh mục",
+    "Loại",
+    "Danh mục hoàn tiền",
+    "Nội dung",
+]
+
+
+@dataclass(frozen=True)
+class LinkedAccountConfig:
+    bank: str
+    account_number: str
+    label: str
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    owner_telegram_id: int
+    sepay_webhook_secret: str
+    telegram_webhook_secret: str
+    linked_accounts: list[LinkedAccountConfig] = field(default_factory=list)
+    salary_threshold_vnd: int = 5_000_000
+    quiet_start_hour: int = 22
+    quiet_end_hour: int = 7
+    label_prefix: str = ""  # set for the SePay test-mode instance
+
+
+@dataclass(frozen=True)
+class Ingested:
+    tx_id: int | None  # None: unknown account, or deleted by /xoadulieu
+    created: bool
+
+
+@dataclass(frozen=True)
+class WebResponse:
+    status: int
+    body: dict[str, object]
+
+
+class App:
+    def __init__(
+        self,
+        db: Database,
+        config: AppConfig,
+        messenger: Messenger,
+        api: TransactionApi,
+        classifier: Classifier,
+        clock: Callable[[], datetime],
+    ) -> None:
+        self.db = db
+        self.config = config
+        self.messenger = messenger
+        self.api = api
+        self.classifier = classifier
+        self.clock = clock
+
+    # --- start-up ------------------------------------------------------------------------------
+    def setup(self) -> None:
+        """Migrate, then load the owner and the linked-account config into the database."""
+        self.db.migrate()
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (telegram_id) VALUES (?)",
+                (self.config.owner_telegram_id,),
+            )
+            user_id = self._owner_id(conn)
+            for acc in self.config.linked_accounts:
+                conn.execute(
+                    """INSERT INTO linked_accounts (user_id, bank, account_number, label)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT (account_number) DO UPDATE SET bank = excluded.bank,
+                           label = excluded.label, user_id = excluded.user_id""",
+                    (user_id, acc.bank, acc.account_number, acc.label),
+                )
+            for position, name in enumerate(STARTER_CATEGORIES):
+                conn.execute(
+                    """INSERT OR IGNORE INTO categories (user_id, name_vi, position)
+                       VALUES (?, ?, ?)""",
+                    (user_id, name, position),
+                )
+
+    def _owner_id(self, conn: sqlite3.Connection) -> int:
+        row = conn.execute(
+            "SELECT id FROM users WHERE telegram_id = ?", (self.config.owner_telegram_id,)
+        ).fetchone()
+        return int(row["id"])
+
+    def healthy(self) -> bool:
+        try:
+            with self.db.connect() as conn:
+                conn.execute("SELECT 1 FROM schema_version").fetchone()
+        except sqlite3.Error:
+            return False
+        return True
+
+    def record_llm_usage(
+        self, model: str, input_tokens: int, output_tokens: int, cost_vnd: int
+    ) -> None:
+        """Metered now so the 80% cost alert can be added later from this table."""
+        with self.db.connect() as conn:
+            conn.execute(
+                """INSERT INTO llm_usage
+                       (user_id, model, input_tokens, output_tokens, cost_vnd, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    self._owner_id(conn),
+                    model,
+                    input_tokens,
+                    output_tokens,
+                    cost_vnd,
+                    _iso(self.clock()),
+                ),
+            )
+
+    # --- SePay webhook edge -------------------------------------------------------------------
+    def receive_sepay_webhook(
+        self, body: bytes, signature: str | None, timestamp: str | None
+    ) -> WebResponse:
+        """Verify, store the raw payload once, enqueue processing. Never do slow work here."""
+        now = self.clock()
+        secret = self.config.sepay_webhook_secret
+        if not verify_signature(body, signature, timestamp, secret, now=now.timestamp()):
+            return WebResponse(401, {"success": False, "message": "Invalid signature"})
+        try:
+            payload = json.loads(body)
+            sepay_id = int(payload["id"])
+        except (ValueError, KeyError, TypeError):
+            return WebResponse(400, {"success": False, "message": "Invalid payload"})
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                """INSERT OR IGNORE INTO raw_webhooks
+                       (sepay_id, account_number, payload, received_at)
+                   VALUES (?, ?, ?, ?)""",
+                (sepay_id, str(payload.get("accountNumber", "")), body.decode(), _iso(now)),
+            )
+            if cur.rowcount:
+                self._enqueue(conn, "ingest_webhook", {"raw_id": cur.lastrowid})
+        return WebResponse(200, {"success": True})
+
+    # --- Telegram edge -----------------------------------------------------------------------
+    def receive_telegram_update(self, update: dict[str, Any], secret_token: str | None) -> int:
+        """Handle one Telegram update; returns the HTTP status for Telegram."""
+        if not secret_token or not hmac.compare_digest(
+            secret_token, self.config.telegram_webhook_secret
+        ):
+            return 403
+        callback = update.get("callback_query")
+        message = update.get("message")
+        sender = (callback or message or {}).get("from", {}).get("id")
+        if sender != self.config.owner_telegram_id:
+            return 200  # strangers get no reply at all
+        if callback:
+            self._log_interaction("button")
+            self.messenger.answer_callback(str(callback["id"]))
+            message_id = int(callback.get("message", {}).get("message_id", 0))
+            self._on_button(str(callback.get("data", "")), message_id)
+        elif message and isinstance(message.get("text"), str):
+            text = str(message["text"]).strip()
+            self._log_interaction("command" if text.startswith("/") else "message")
+            self._on_text(text)
+        return 200
+
+    def _on_text(self, text: str) -> None:
+        if self._answer_pending_delete(text):
+            return
+        command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+        if command == "/start":
+            self._reply(START_TEXT)
+        elif command == "/export":
+            self._export()
+        elif command == "/xoadulieu":
+            with self.db.connect() as conn:
+                conn.execute(
+                    """INSERT INTO pending_actions (user_id, action, expires_at)
+                       VALUES (?, 'delete_all', ?)
+                       ON CONFLICT (user_id) DO UPDATE SET action = excluded.action,
+                           expires_at = excluded.expires_at""",
+                    (self._owner_id(conn), _iso(self.clock() + DELETE_CONFIRM_WINDOW)),
+                )
+            self._reply(DELETE_CONFIRM_TEXT)
+        else:
+            self._reply(HELP_TEXT)
+
+    def _answer_pending_delete(self, text: str) -> bool:
+        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel)."""
+        with self.db.connect() as conn:
+            user_id = self._owner_id(conn)
+            pending = conn.execute(
+                "SELECT expires_at FROM pending_actions "
+                "WHERE user_id = ? AND action = 'delete_all'",
+                (user_id,),
+            ).fetchone()
+            conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user_id,))
+        if pending is None or datetime.fromisoformat(pending["expires_at"]) < self.clock():
+            return False
+        if unicodedata.normalize("NFC", text) == unicodedata.normalize("NFC", DELETE_WORD):
+            self._delete_all_data(user_id)
+            self._reply(DELETE_DONE_TEXT)
+        else:
+            self._reply(DELETE_CANCELLED_TEXT)
+        return True
+
+    def _delete_all_data(self, user_id: int) -> None:
+        """Wipe everything about the user's money; keep the user row and linked accounts."""
+        with self.db.connect() as conn:
+            accounts = [
+                str(r["account_number"])
+                for r in conn.execute(
+                    "SELECT account_number FROM linked_accounts WHERE user_id = ?", (user_id,)
+                )
+            ]
+            for table in (
+                "transactions",
+                "categorisation_rules",
+                "budgets",
+                "goals",
+                "messages",
+                "interactions",
+                "pending_actions",
+            ):
+                conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+            conn.executemany(
+                "DELETE FROM raw_webhooks WHERE account_number = ?", [(a,) for a in accounts]
+            )
+            # Reconciliation must not re-import what was just deleted.
+            conn.execute(
+                "UPDATE users SET data_cleared_at = ? WHERE id = ?", (_iso(self.clock()), user_id)
+            )
+
+    def _on_button(self, data: str, message_id: int) -> None:
+        action, _, rest = data.partition(":")
+        parts = rest.split(":")
+        row = self._owned_transaction(int(parts[0])) if parts[0].isdigit() else None
+        if row is None:
+            return
+        tx_id = int(row["id"])
+        if action == "cat":
+            self._edit(row, self._category_keyboard("setcat", tx_id))
+        elif action == "ref" and row["direction"] == "in":
+            self._edit(row, self._category_keyboard("refcat", tx_id))
+        elif action in ("setcat", "refcat") and len(parts) == 2 and parts[1].isdigit():
+            category = self._category_at(int(parts[1]))
+            if category is None:
+                return
+            if action == "setcat" and row["direction"] == "out":
+                self._update(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
+                self._learn(row, RuleOutcome.CATEGORY, category)
+            elif action == "refcat":
+                # A refund is a one-off: stored on the transaction, never learned as a rule.
+                self._update(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
+        elif action == "int":
+            self._update(tx_id, kind=Kind.INTERNAL_TRANSFER, category=None, refund_category=None)
+            self._learn(row, RuleOutcome.INTERNAL_TRANSFER, None)
+        elif action == "sal" and row["direction"] == "in" and len(parts) == 2:
+            if parts[1] == "1":
+                self._update(tx_id, kind=Kind.SALARY, category=None, refund_category=None)
+                self._learn(row, RuleOutcome.SALARY, None)
+            else:
+                self._update(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
+        else:
+            return
+        if action not in ("cat", "ref"):
+            updated = self._owned_transaction(tx_id)
+            if updated is not None:
+                self._edit(updated)
+
+    def _update(
+        self, tx_id: int, *, kind: Kind, category: str | None, refund_category: str | None
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                """UPDATE transactions SET kind = ?, category = ?, refund_category = ?,
+                       asking_salary = 0 WHERE id = ?""",
+                (kind.value, category, refund_category, tx_id),
+            )
+
+    def _learn(self, row: sqlite3.Row, outcome: RuleOutcome, category: str | None) -> None:
+        """Create or update the Quy tắc phân loại for this memo (numbers stripped)."""
+        key = memo_key(str(row["content"]))
+        if not key:
+            return
+        with self.db.connect() as conn:
+            conn.execute(
+                """INSERT INTO categorisation_rules
+                       (user_id, match_type, match_value, outcome, category, updated_at)
+                   VALUES (?, 'memo_keyword', ?, ?, ?, ?)
+                   ON CONFLICT (user_id, match_type, match_value) DO UPDATE SET
+                       outcome = excluded.outcome, category = excluded.category,
+                       updated_at = excluded.updated_at""",
+                (row["user_id"], key, outcome.value, category, _iso(self.clock())),
+            )
+
+    def _category_at(self, index: int) -> str | None:
+        with self.db.connect() as conn:
+            names = self._categories(conn, self._owner_id(conn))
+        return names[index] if 0 <= index < len(names) else None
+
+    def _owned_transaction(self, tx_id: int) -> sqlite3.Row | None:
+        with self.db.connect() as conn:
+            row: sqlite3.Row | None = conn.execute(
+                "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
+                (tx_id, self._owner_id(conn)),
+            ).fetchone()
+        return row
+
+    def _category_keyboard(self, action: str, tx_id: int) -> Keyboard:
+        with self.db.connect() as conn:
+            names = self._categories(conn, self._owner_id(conn))
+        buttons = [Button(name, f"{action}:{tx_id}:{i}") for i, name in enumerate(names)]
+        return [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+
+    def _edit(self, row: sqlite3.Row, keyboard: Keyboard | None = None) -> None:
+        if row["telegram_message_id"]:
+            self.messenger.edit_message(
+                self.config.owner_telegram_id,
+                int(row["telegram_message_id"]),
+                self._render(row),
+                keyboard if keyboard is not None else self._keyboard(row),
+            )
+
+    def _reply(self, text: str) -> None:
+        self.messenger.send_message(self.config.owner_telegram_id, text)
+
+    def _log_interaction(self, kind: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO interactions (user_id, kind, created_at) VALUES (?, ?, ?)",
+                (self._owner_id(conn), kind, _iso(self.clock())),
+            )
+
+    def interaction_log(self) -> list[tuple[str, str]]:
+        """(kind, Vietnam date) of every interaction Son started: the 5-days-a-week measure."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT kind, created_at FROM interactions WHERE user_id = ? ORDER BY id",
+                (self._owner_id(conn),),
+            ).fetchall()
+        return [(str(r["kind"]), _vn(r["created_at"]).date().isoformat()) for r in rows]
+
+    # --- F5: export ---------------------------------------------------------------------------
+    def _export(self) -> None:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM transactions WHERE user_id = ? ORDER BY occurred_at, id",
+                (self._owner_id(conn),),
+            ).fetchall()
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(CSV_COLUMNS)
+        for r in rows:
+            writer.writerow(
+                [
+                    _vn(r["occurred_at"]).strftime("%Y-%m-%d %H:%M"),
+                    "Tiền vào" if r["direction"] == "in" else "Tiền ra",
+                    r["amount_vnd"],
+                    r["category"] or "",
+                    KIND_LABELS[Kind(r["kind"])],
+                    r["refund_category"] or "",
+                    mask_digits(str(r["content"])),
+                ]
+            )
+        today = self.clock().astimezone(VIETNAM).strftime("%Y%m%d")
+        self.messenger.send_document(
+            self.config.owner_telegram_id,
+            f"giao-dich-{today}.csv",
+            ("\ufeff" + out.getvalue()).encode("utf-8"),  # BOM so Excel reads Vietnamese
+            f"{len(rows)} giao dịch",
+        )
+
+    # --- jobs --------------------------------------------------------------------------------
+    def _enqueue(self, conn: sqlite3.Connection, job_type: str, payload: dict[str, object]) -> None:
+        conn.execute(
+            "INSERT INTO jobs (type, payload, run_after) VALUES (?, ?, ?)",
+            (job_type, json.dumps(payload), _iso(self.clock())),
+        )
+
+    def run_jobs(self) -> int:
+        """Run every due job once. Failures retry with backoff; the 5th failure alerts Son."""
+        with self.db.connect() as conn:
+            due = conn.execute(
+                """SELECT id, type, payload, attempts FROM jobs
+                   WHERE status = 'pending' AND run_after <= ? ORDER BY id""",
+                (_iso(self.clock()),),
+            ).fetchall()
+        for job in due:
+            try:
+                self._run_job(str(job["type"]), json.loads(job["payload"]))
+            except Exception as exc:  # noqa: BLE001 - any failure is retried
+                self._job_failed(int(job["id"]), str(job["type"]), int(job["attempts"]) + 1, exc)
+            else:
+                with self.db.connect() as conn:
+                    conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (job["id"],))
+        return len(due)
+
+    def _job_failed(self, job_id: int, job_type: str, attempts: int, exc: Exception) -> None:
+        log.warning("job %s (%s) failed, attempt %s: %s", job_id, job_type, attempts, exc)
+        status = "failed" if attempts >= MAX_JOB_ATTEMPTS else "pending"
+        retry_at = self.clock() + timedelta(minutes=2**attempts)
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE jobs SET attempts = ?, status = ?, run_after = ?, last_error = ? "
+                "WHERE id = ?",
+                (attempts, status, _iso(retry_at), repr(exc)[:500], job_id),
+            )
+        if status == "failed":
+            self._alert(f"Một việc nền thất bại {attempts} lần ({job_type}). Kiểm tra log máy chủ.")
+
+    def _run_job(self, job_type: str, payload: dict[str, object]) -> None:
+        if job_type == "ingest_webhook":
+            self._ingest_webhook(int(str(payload["raw_id"])))
+        elif job_type == "notify":
+            self._notify(int(str(payload["tx_id"])))
+        else:
+            raise ValueError(f"unknown job type {job_type}")
+
+    def _ingest_webhook(self, raw_id: int) -> None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT payload FROM raw_webhooks WHERE id = ?", (raw_id,)
+            ).fetchone()
+        if row is None:  # wiped by /xoadulieu meanwhile
+            return
+        tx = parse_webhook(str(row["payload"]).encode())
+        result = self._ingest(tx, source="sepay", alert_unknown=True)
+        if result.tx_id is not None:
+            with self.db.connect() as conn:
+                conn.execute("UPDATE raw_webhooks SET processed = 1 WHERE id = ?", (raw_id,))
+            self._notify(result.tx_id)
+
+    # --- scheduler edge: backfill and reconciliation -----------------------------------------
+    def run_backfill(self) -> None:
+        """First run only: load the last 90 days, categorised, and send one summary message."""
+        with self.db.connect() as conn:
+            if conn.execute("SELECT 1 FROM meta WHERE key = 'backfill_done'").fetchone():
+                return
+        now = self.clock()
+        money_in = money_out = count = 0
+        for tx in sorted(
+            self.api.list_transactions(now - BACKFILL_WINDOW, now), key=lambda t: t.occurred_at
+        ):
+            result = self._ingest(tx, source="backfill", notified=True)
+            if result.created:
+                count += 1
+                if tx.direction == "in":
+                    money_in += tx.amount_vnd
+                else:
+                    money_out += tx.amount_vnd
+        with self.db.connect() as conn:
+            conn.execute("INSERT INTO meta (key, value) VALUES ('backfill_done', ?)", (_iso(now),))
+        text = (
+            f"Đã tải lịch sử 90 ngày: {count} giao dịch.\n"
+            f"Tiền vào: {format_vnd(money_in)}\n"
+            f"Tiền ra: {format_vnd(money_out)}\n"
+            "Từ giờ mỗi giao dịch mới sẽ được báo ngay. Gõ /export để xem toàn bộ."
+        )
+        if self.config.label_prefix:
+            text = f"{self.config.label_prefix}\n{text}"
+        self.messenger.send_message(self.config.owner_telegram_id, text, silent=self._quiet_now())
+
+    def reconcile(self) -> None:
+        """Hourly: catch transactions from the last 48 h that never arrived by webhook."""
+        with self.db.connect() as conn:
+            if not conn.execute("SELECT 1 FROM meta WHERE key = 'backfill_done'").fetchone():
+                backfill_first = True
+            else:
+                backfill_first = False
+        if backfill_first:
+            self.run_backfill()
+            return
+        now = self.clock()
+        found = 0
+        for tx in sorted(
+            self.api.list_transactions(now - RECONCILE_WINDOW, now), key=lambda t: t.occurred_at
+        ):
+            result = self._ingest(tx, source="reconcile")
+            if result.created and result.tx_id is not None:
+                found += 1
+                with self.db.connect() as conn:
+                    self._enqueue(conn, "notify", {"tx_id": result.tx_id})
+        if found:
+            self._alert(
+                f"Đối soát với SePay tìm thấy {found} giao dịch mà webhook bỏ lỡ. "
+                "Mình đã thêm và báo từng giao dịch bên dưới."
+            )
+
+    # --- ingest (one path for webhook, reconcile and backfill) -------------------------------
+    def _ingest(
+        self,
+        tx: BankTransaction,
+        *,
+        source: str,
+        notified: bool = False,
+        alert_unknown: bool = False,
+    ) -> Ingested:
+        """Store a transaction once, categorised; the same path for every source."""
+        with self.db.connect() as conn:
+            account = conn.execute(
+                "SELECT id, user_id FROM linked_accounts WHERE account_number = ?",
+                (tx.account_number,),
+            ).fetchone()
+            if account is None:
+                unknown = True
+            else:
+                unknown = False
+                existing = self._find_existing(conn, int(account["id"]), tx)
+                if existing is not None:
+                    return Ingested(existing, created=False)
+                user_id = int(account["user_id"])
+                cleared = conn.execute(
+                    "SELECT data_cleared_at FROM users WHERE id = ?", (user_id,)
+                ).fetchone()["data_cleared_at"]
+                if cleared and tx.occurred_at <= datetime.fromisoformat(cleared):
+                    return Ingested(None, created=False)  # deleted by /xoadulieu
+                rules = self._rules(conn, user_id)
+                categories = self._categories(conn, user_id)
+        if unknown:
+            # The API lists every account in the SePay company; only a webhook for an
+            # unconfigured account points at a misconfiguration worth an alert.
+            if alert_unknown:
+                self._alert(
+                    f"Nhận giao dịch từ tài khoản chưa cấu hình "
+                    f"{mask_account(tx.account_number)}. Giao dịch đã được lưu nhưng chưa xử lý; "
+                    "thêm tài khoản vào cấu hình nếu đúng."
+                )
+            return Ingested(None, created=False)
+
+        result = categorise(
+            direction=tx.direction,
+            amount_vnd=tx.amount_vnd,
+            memo=tx.content,
+            rules=rules,
+            categories=categories,
+            classify=self.classifier.classify,
+            salary_threshold_vnd=self.config.salary_threshold_vnd,
+        )
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                """INSERT INTO transactions (user_id, linked_account_id, source, direction,
+                       amount_vnd, content, reference_code, balance_vnd, occurred_at, category,
+                       kind, learned, asking_salary, sepay_webhook_id, sepay_api_id, notified,
+                       created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    user_id,
+                    int(account["id"]),
+                    source,
+                    tx.direction,
+                    tx.amount_vnd,
+                    tx.content,
+                    tx.reference_code,
+                    tx.balance_vnd,
+                    _iso(tx.occurred_at),
+                    result.category,
+                    result.kind.value,
+                    int(result.learned),
+                    int(result.ask_salary and not notified),  # no message, no question
+                    tx.webhook_id,
+                    tx.api_id,
+                    int(notified),
+                    _iso(self.clock()),
+                ),
+            )
+            return Ingested(cur.lastrowid, created=True)
+
+    def _find_existing(
+        self, conn: sqlite3.Connection, account_id: int, tx: BankTransaction
+    ) -> int | None:
+        """The stored copy of this transaction, from any source; records the other source's id.
+
+        The webhook id and the v2 API id differ, so a copy from the other source is recognised by
+        linked account, direction, amount, reference code (or memo when one side has none) and a
+        time within ±2 minutes.
+        """
+        for column, value in (("sepay_webhook_id", tx.webhook_id), ("sepay_api_id", tx.api_id)):
+            if value is not None:
+                row = conn.execute(
+                    f"SELECT id FROM transactions WHERE {column} = ?", (value,)
+                ).fetchone()
+                if row is not None:
+                    return int(row["id"])
+        candidates = conn.execute(
+            """SELECT id, reference_code, content, occurred_at, sepay_webhook_id, sepay_api_id
+               FROM transactions
+               WHERE linked_account_id = ? AND direction = ? AND amount_vnd = ?""",
+            (account_id, tx.direction, tx.amount_vnd),
+        ).fetchall()
+        for row in candidates:
+            close = abs(datetime.fromisoformat(row["occurred_at"]) - tx.occurred_at) <= MATCH_WINDOW
+            if row["reference_code"] and tx.reference_code:
+                same = row["reference_code"] == tx.reference_code
+            else:
+                same = row["content"] == tx.content
+            if close and same:
+                conn.execute(
+                    """UPDATE transactions SET sepay_webhook_id = COALESCE(sepay_webhook_id, ?),
+                           sepay_api_id = COALESCE(sepay_api_id, ?) WHERE id = ?""",
+                    (tx.webhook_id, tx.api_id, row["id"]),
+                )
+                return int(row["id"])
+        return None
+
+    def _rules(self, conn: sqlite3.Connection, user_id: int) -> list[Rule]:
+        rows = conn.execute(
+            "SELECT match_value, outcome, category FROM categorisation_rules WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+        return [Rule(r["match_value"], RuleOutcome(r["outcome"]), r["category"]) for r in rows]
+
+    def _categories(self, conn: sqlite3.Connection, user_id: int) -> list[str]:
+        rows = conn.execute(
+            "SELECT name_vi FROM categories WHERE user_id = ? ORDER BY position", (user_id,)
+        ).fetchall()
+        return [str(r["name_vi"]) for r in rows]
+
+    # --- messages to Son ---------------------------------------------------------------------
+    def _notify(self, tx_id: int) -> None:
+        """Send the transaction message once (safe to call again after a failed send)."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+        if row is None or row["notified"]:
+            return
+        silent = bool(row["learned"]) or self._quiet_now()
+        message_id = self.messenger.send_message(
+            self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
+        )
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
+                (message_id, tx_id),
+            )
+
+    def _render(self, row: sqlite3.Row) -> str:
+        kind = Kind(row["kind"])
+        if kind is Kind.SPENDING:
+            label = str(row["category"])
+        elif kind is Kind.REFUND:
+            label = f"Hoàn tiền · {row['refund_category']}"
+        else:
+            label = {
+                Kind.INCOME: "Thu nhập",
+                Kind.SALARY: "Lương",
+                Kind.INTERNAL_TRANSFER: "Chuyển nội bộ",
+            }[kind]
+        lines = [f"{format_signed(int(row['amount_vnd']), row['direction'])} · {label}"]
+        if row["content"]:
+            lines.append(shorten(mask_digits(str(row["content"]))))
+        if row["balance_vnd"]:
+            lines.append(f"Số dư: {format_vnd(int(row['balance_vnd']))}")
+        if row["asking_salary"]:
+            lines.append("Đây có phải lương không?")
+        if self.config.label_prefix:
+            lines.insert(0, self.config.label_prefix)
+        return "\n".join(lines)
+
+    def _keyboard(self, row: sqlite3.Row) -> Keyboard:
+        tx_id = int(row["id"])
+        if row["direction"] == "out":
+            rows = [
+                [Button("Đổi danh mục", f"cat:{tx_id}"), Button("Chuyển nội bộ", f"int:{tx_id}")]
+            ]
+        else:
+            rows = [[Button("Chuyển nội bộ", f"int:{tx_id}"), Button("Hoàn tiền", f"ref:{tx_id}")]]
+        if row["asking_salary"]:
+            rows.append(
+                [Button("Đúng, là lương", f"sal:{tx_id}:1"), Button("Không", f"sal:{tx_id}:0")]
+            )
+        return rows
+
+    def _quiet_now(self) -> bool:
+        hour = self.clock().astimezone(VIETNAM).hour
+        start, end = self.config.quiet_start_hour, self.config.quiet_end_hour
+        return hour >= start or hour < end
+
+    def _alert(self, text: str) -> None:
+        """System alerts to Son are never silent."""
+        prefix = f"{self.config.label_prefix}\n" if self.config.label_prefix else ""
+        self.messenger.send_message(self.config.owner_telegram_id, f"{prefix}⚠️ {text}")
+
+
+def _iso(value: datetime) -> str:
+    return value.isoformat()
+
+
+def _vn(stored: str) -> datetime:
+    return datetime.fromisoformat(stored).astimezone(VIETNAM)

@@ -1,0 +1,14 @@
+{
+  "id": 92704,
+  "gateway": "TPBank",
+  "transactionDate": "2026-12-19 08:15:33",
+  "accountNumber": "0123456789",
+  "subAccount": "",
+  "code": null,
+  "content": "HIGHLANDS COFFEE LE LOI",
+  "transferType": "out",
+  "description": "TT HIGHLANDS COFFEE LE LOI",
+  "transferAmount": 45000,
+  "accumulated": 12455000,
+  "referenceCode": "FT26353ABC01"
+}

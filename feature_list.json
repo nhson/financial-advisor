@@ -5,7 +5,7 @@
       "name": "First build: plumbing + auto-tracking + export/delete",
       "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: #2 (ready-for-agent).",
       "dependencies": [],
-      "status": "not-started",
+      "status": "in-progress",
       "evidence": ""
     },
     {

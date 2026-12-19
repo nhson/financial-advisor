@@ -1,0 +1,157 @@
+"""SQLite storage: one file, WAL mode, numbered migrations applied at start-up."""
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+# Append new migrations; never edit an applied one. Money is INTEGER VND, times are UTC ISO-8601.
+MIGRATIONS: list[str] = [
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        telegram_id INTEGER NOT NULL UNIQUE,
+        data_cleared_at TEXT
+    );
+    CREATE TABLE linked_accounts (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        provider TEXT NOT NULL DEFAULT 'sepay',
+        bank TEXT NOT NULL,
+        account_number TEXT NOT NULL UNIQUE,
+        label TEXT NOT NULL
+    );
+    CREATE TABLE categories (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name_vi TEXT NOT NULL,
+        keywords TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL,
+        UNIQUE (user_id, name_vi)
+    );
+    CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        linked_account_id INTEGER REFERENCES linked_accounts(id),
+        source TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+        amount_vnd INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        reference_code TEXT,
+        balance_vnd INTEGER,
+        occurred_at TEXT NOT NULL,
+        category TEXT,
+        kind TEXT NOT NULL,
+        refund_category TEXT,
+        learned INTEGER NOT NULL DEFAULT 0,
+        asking_salary INTEGER NOT NULL DEFAULT 0,
+        sepay_webhook_id INTEGER UNIQUE,
+        sepay_api_id TEXT UNIQUE,
+        notified INTEGER NOT NULL DEFAULT 0,
+        telegram_message_id INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX transactions_match ON transactions (linked_account_id, direction, amount_vnd);
+    CREATE TABLE categorisation_rules (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        match_type TEXT NOT NULL,
+        match_value TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        category TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE (user_id, match_type, match_value)
+    );
+    CREATE TABLE budgets (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        category TEXT NOT NULL,
+        month TEXT NOT NULL,
+        limit_vnd INTEGER NOT NULL,
+        PRIMARY KEY (user_id, category, month)
+    );
+    CREATE TABLE goals (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name TEXT NOT NULL,
+        target_vnd INTEGER NOT NULL,
+        due_date TEXT,
+        saved_vnd INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE interactions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        kind TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE raw_webhooks (
+        id INTEGER PRIMARY KEY,
+        sepay_id INTEGER NOT NULL UNIQUE,
+        account_number TEXT,
+        payload TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        processed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE jobs (
+        id INTEGER PRIMARY KEY,
+        type TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        run_after TEXT NOT NULL,
+        last_error TEXT
+    );
+    CREATE TABLE llm_usage (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cost_vnd INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE pending_actions (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id),
+        action TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    );
+    CREATE TABLE meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    """,
+]
+
+
+class Database:
+    def __init__(self, path: Path | str) -> None:
+        self.path = str(path)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """One unit of work: committed on success, rolled back on error."""
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def migrate(self) -> None:
+        with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
+            row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+            current = row[0] or 0
+            for version, sql in enumerate(MIGRATIONS, start=1):
+                if version > current:
+                    conn.executescript(sql)
+                    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
