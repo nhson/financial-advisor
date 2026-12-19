@@ -70,7 +70,13 @@ def test_refund_asks_which_category_it_reduces_and_is_not_learned(h: Harness) ->
 def test_large_money_in_asks_about_salary_and_yes_is_learned(h: Harness) -> None:
     msg = h.bank(transferType="in", transferAmount=20_000_000, content="CONG TY ABC TRA LUONG T12")
     assert "Đây có phải lương không?" in msg.text
-    assert labels(msg) == ["Chuyển nội bộ", "Hoàn tiền", "Đúng, là lương", "Không"]
+    assert labels(msg) == [
+        "Đổi danh mục",
+        "Chuyển nội bộ",
+        "Hoàn tiền",
+        "Đúng, là lương",
+        "Không",
+    ]
 
     h.tap(msg, "Đúng, là lương")
     confirmed = h.messenger.last_edit()
@@ -107,3 +113,27 @@ def test_changing_category_undoes_an_internal_transfer(h: Harness) -> None:
     h.tap(msg, "Gia đình & Hiếu hỉ")
     assert h.messenger.last_edit().text.splitlines()[0] == "−300.000đ · Gia đình & Hiếu hỉ"
     assert h.export_rows()[0]["Loại"] == "Chi tiêu"
+
+
+def test_salary_no_is_remembered_so_the_question_does_not_come_back(h: Harness) -> None:
+    msg = h.bank(transferType="in", transferAmount=8_000_000, content="ME GUI TIEN T12")
+    h.tap(msg, "Không")
+
+    again = h.bank(transferType="in", transferAmount=9_000_000, content="ME GUI TIEN T01")
+    assert again.text.splitlines()[0] == "+9.000.000đ · Thu nhập"
+    assert "Đây có phải lương không?" not in again.text
+    assert again.silent is True
+
+
+def test_money_in_can_be_changed_back_to_income(h: Harness) -> None:
+    msg = h.bank(transferType="in", transferAmount=300_000, content="NGUYEN VAN C CK")
+    h.tap(msg, "Hoàn tiền")
+    h.tap(msg, "Ăn uống")
+
+    h.tap(msg, "Đổi danh mục")
+    assert labels(h.messenger.last_edit()) == ["Thu nhập", "Lương", "Hoàn tiền", "Chuyển nội bộ"]
+    h.tap(msg, "Thu nhập")
+
+    assert h.messenger.last_edit().text.splitlines()[0] == "+300.000đ · Thu nhập"
+    row = h.export_rows()[0]
+    assert (row["Loại"], row["Danh mục hoàn tiền"]) == ("Thu nhập", "")

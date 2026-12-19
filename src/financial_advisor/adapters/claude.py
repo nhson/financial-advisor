@@ -7,7 +7,7 @@ from collections.abc import Callable
 import anthropic
 
 from financial_advisor.domain.text import mask_digits
-from financial_advisor.ports import ClassificationRequest
+from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -71,9 +71,18 @@ class ClaudeClassifier:
                     }
                 ],
             )
-        except anthropic.APIError as exc:
-            log.warning("categoriser unavailable, falling back: %s", type(exc).__name__)
-            return None
+        except (
+            anthropic.APIConnectionError,
+            anthropic.RateLimitError,
+            anthropic.InternalServerError,
+        ) as exc:
+            # Transient: the job retries later instead of filing the transaction under "Khác".
+            raise ClassifierUnavailable(type(exc).__name__) from exc
+        except anthropic.APIStatusError as exc:
+            if exc.status_code >= 500:
+                raise ClassifierUnavailable(f"HTTP {exc.status_code}") from exc
+            log.warning("categoriser rejected the request (HTTP %s)", exc.status_code)
+            return None  # a permanent request error will not heal on retry
 
         usage = response.usage
         input_price, output_price = PRICE_PER_MTOK_USD

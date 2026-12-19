@@ -1,5 +1,6 @@
 """Ports: what the core needs from the outside world. Adapters implement these."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, Protocol
@@ -39,6 +40,18 @@ class TransactionApi(Protocol):
     def list_transactions(self, since: datetime, until: datetime) -> list[BankTransaction]: ...
 
 
+class BankSource(TransactionApi, Protocol):
+    """Where linked-account transactions come from (SePay today, Bank Hub later)."""
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str], now: datetime) -> bool:
+        """True only for an authentic, fresh webhook request (headers keyed in lower case)."""
+        ...
+
+    def parse_webhook(self, body: bytes) -> BankTransaction:
+        """Raise ValueError for a payload that is not a transaction."""
+        ...
+
+
 @dataclass(frozen=True)
 class ClassificationRequest:
     """Everything the LLM may see about a transaction: no account numbers, no raw amounts."""
@@ -49,7 +62,11 @@ class ClassificationRequest:
     categories: tuple[str, ...]
 
 
+class ClassifierUnavailable(RuntimeError):
+    """The LLM could not be reached; the caller retries rather than guessing a category."""
+
+
 class Classifier(Protocol):
     def classify(self, request: ClassificationRequest) -> str | None:
-        """Return one of ``request.categories``, or None when unsure or unavailable."""
+        """One of ``request.categories``, or None when unsure. Raises ClassifierUnavailable."""
         ...

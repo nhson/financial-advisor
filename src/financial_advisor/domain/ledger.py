@@ -4,8 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 Direction = Literal["in", "out"]
+
+# Budget months, quiet hours and everything shown to the user use Vietnam time.
+VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 class Kind(StrEnum):

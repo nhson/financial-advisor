@@ -55,7 +55,7 @@ def test_money_in_shows_income_and_in_buttons_without_balance_when_bank_sends_no
 
     assert msg.text.splitlines()[0] == "+150.000đ · Thu nhập"
     assert "Số dư" not in msg.text
-    assert labels(msg) == ["Chuyển nội bộ", "Hoàn tiền"]
+    assert labels(msg) == ["Đổi danh mục", "Chuyển nội bộ", "Hoàn tiền"]
 
 
 def test_account_numbers_are_masked_in_messages(h: Harness) -> None:
@@ -139,3 +139,15 @@ def test_sepay_test_mode_uses_its_own_path_and_secret_and_keeps_real_data_clean(
 
     assert h.messenger.last().text.startswith("🧪 THỬ NGHIỆM\n−45.000đ")
     assert h.export_rows() == []  # the real data has no test transaction
+
+
+def test_ai_outage_is_retried_instead_of_filing_under_khac(h: Harness) -> None:
+    h.classifier.fail_next = 1
+    h.classifier.answer = "Mua sắm"
+    assert h.post_sepay(h.sepay_payload(content="XYZ STORE")).status_code == 200
+    h.app.run_jobs()
+    assert h.messenger.sent == []
+
+    h.clock.advance(minutes=3)
+    h.app.run_jobs()
+    assert h.messenger.last().text.splitlines()[0] == "−45.000đ · Mua sắm"

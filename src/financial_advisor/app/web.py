@@ -48,10 +48,6 @@ def build_asgi(
 
 async def _sepay(app: App, request: Request) -> Response:
     body = await request.body()  # raw bytes: SePay signs exactly these
-    result = await run_in_threadpool(
-        app.receive_sepay_webhook,
-        body,
-        request.headers.get("X-SePay-Signature"),
-        request.headers.get("X-SePay-Timestamp"),
-    )
+    headers = {key.lower(): value for key, value in request.headers.items()}
+    result = await run_in_threadpool(app.receive_bank_webhook, body, headers)
     return JSONResponse(result.body, status_code=result.status)

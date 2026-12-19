@@ -74,3 +74,12 @@ def test_reconciliation_does_not_bring_back_deleted_transactions(h: Harness) -> 
     h.app.run_jobs()
 
     assert h.export_rows() == []
+
+
+def test_a_button_tap_also_cancels_the_delete(h: Harness) -> None:
+    msg = h.bank()
+    h.say("/xoadulieu")
+    h.tap(msg, "Đổi danh mục")
+    assert "huỷ" in h.messenger.last().text
+    h.say("XOÁ")
+    assert len(h.export_rows()) == 1

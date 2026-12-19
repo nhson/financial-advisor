@@ -4,14 +4,14 @@ import hashlib
 import hmac
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 
-from financial_advisor.domain.ledger import BankTransaction, Direction
+from financial_advisor.domain.ledger import VIETNAM, BankTransaction, Direction
+from financial_advisor.ports import TransactionApi
 
 MAX_CLOCK_SKEW_SECONDS = 300
 
@@ -34,7 +34,6 @@ def verify_signature(
 
 # --- payload parsing ---------------------------------------------------------------------------
 
-VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 SEPAY_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -61,7 +60,14 @@ def _optional_balance(value: object) -> int | None:
 
 
 def parse_webhook(body: bytes) -> BankTransaction:
-    data = json.loads(body)
+    """Raises ValueError for anything that is not a SePay transaction payload."""
+    try:
+        return _parse_webhook(json.loads(body))
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"not a SePay transaction payload: {exc!r}") from exc
+
+
+def _parse_webhook(data: dict[str, Any]) -> BankTransaction:
     return BankTransaction(
         account_number=str(data["accountNumber"]),
         direction=_direction(data["transferType"]),
@@ -144,3 +150,26 @@ class SepayApi:
 
 def _format_time(value: datetime) -> str:
     return value.astimezone(VIETNAM).strftime(SEPAY_TIME_FORMAT)
+
+
+class SepaySource:
+    """The BankSource port for SePay: signed webhooks in, the v2 API for reconciliation."""
+
+    def __init__(self, webhook_secret: str, api: TransactionApi) -> None:
+        self._secret = webhook_secret
+        self._api = api
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str], now: datetime) -> bool:
+        return verify_signature(
+            body,
+            headers.get("x-sepay-signature"),
+            headers.get("x-sepay-timestamp"),
+            self._secret,
+            now=now.timestamp(),
+        )
+
+    def parse_webhook(self, body: bytes) -> BankTransaction:
+        return parse_webhook(body)
+
+    def list_transactions(self, since: datetime, until: datetime) -> list[BankTransaction]:
+        return self._api.list_transactions(since, until)

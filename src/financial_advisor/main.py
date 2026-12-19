@@ -11,7 +11,7 @@ import anthropic
 import uvicorn
 
 from financial_advisor.adapters.claude import ClaudeClassifier
-from financial_advisor.adapters.sepay import SepayApi
+from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import TelegramMessenger
 from financial_advisor.app.service import App
 from financial_advisor.app.web import build_asgi
@@ -37,18 +37,21 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
         lambda model, i, o, cost: usage_sink[0].record_llm_usage(model, i, o, cost),
     )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
-    app = App(Database(settings.database_path), settings.app, messenger, api, classifier, _now)
+    source = SepaySource(settings.sepay_webhook_secret, api)
+    app = App(Database(settings.database_path), settings.app, messenger, source, classifier, _now)
     usage_sink.append(app)
     test_app = None
     if settings.sepay_test_webhook_secret:
         settings.test_database_path.parent.mkdir(parents=True, exist_ok=True)
-        test_config = replace(
-            settings.app,
-            sepay_webhook_secret=settings.sepay_test_webhook_secret,
-            label_prefix="🧪 THỬ NGHIỆM",
-        )
+        test_config = replace(settings.app, label_prefix="🧪 THỬ NGHIỆM")
+        test_source = SepaySource(settings.sepay_test_webhook_secret, api)
         test_app = App(
-            Database(settings.test_database_path), test_config, messenger, api, classifier, _now
+            Database(settings.test_database_path),
+            test_config,
+            messenger,
+            test_source,
+            classifier,
+            _now,
         )
     return app, test_app, messenger
 

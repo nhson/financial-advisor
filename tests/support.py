@@ -10,11 +10,12 @@ from typing import Any
 
 from starlette.testclient import TestClient
 
+from financial_advisor.adapters.sepay import SepaySource
 from financial_advisor.app.service import App, AppConfig, LinkedAccountConfig
 from financial_advisor.app.web import build_asgi
 from financial_advisor.db import Database
 from financial_advisor.domain.ledger import BankTransaction
-from financial_advisor.ports import ClassificationRequest, Keyboard
+from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable, Keyboard
 
 OWNER_ID = 111
 STRANGER_ID = 999
@@ -102,9 +103,13 @@ class FakeClassifier:
     def __init__(self, answer: str | None = "Mua sắm") -> None:
         self.answer = answer
         self.requests: list[ClassificationRequest] = []
+        self.fail_next = 0
 
     def classify(self, request: ClassificationRequest) -> str | None:
         self.requests.append(request)
+        if self.fail_next:
+            self.fail_next -= 1
+            raise ClassifierUnavailable("claude unreachable")
         return self.answer
 
 
@@ -252,19 +257,21 @@ def make_harness(tmp_path: Path) -> Harness:
     clock = Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
-        sepay_webhook_secret=SEPAY_SECRET,
         telegram_webhook_secret=TELEGRAM_SECRET,
         linked_accounts=[LinkedAccountConfig("TPBank", ACCOUNT, "TPBank cá nhân")],
     )
-    app = App(Database(tmp_path / "app.db"), config, messenger, api, classifier, clock)
+    source = SepaySource(SEPAY_SECRET, api)
+    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock)
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,
-        sepay_webhook_secret=TEST_MODE_SECRET,
         telegram_webhook_secret=TELEGRAM_SECRET,
         linked_accounts=config.linked_accounts,
         label_prefix="🧪 THỬ NGHIỆM",
     )
-    test_app = App(Database(tmp_path / "test.db"), test_config, messenger, api, classifier, clock)
+    test_source = SepaySource(TEST_MODE_SECRET, api)
+    test_app = App(
+        Database(tmp_path / "test.db"), test_config, messenger, test_source, classifier, clock
+    )
     app.setup()
     test_app.setup()
     client = TestClient(build_asgi(app, test_app=test_app))

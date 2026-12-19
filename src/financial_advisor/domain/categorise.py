@@ -121,6 +121,7 @@ class RuleOutcome(StrEnum):
     CATEGORY = "category"
     INTERNAL_TRANSFER = "internal_transfer"
     SALARY = "salary"
+    INCOME = "income"  # money in confirmed as ordinary Thu nhập: stop asking about Lương
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,8 @@ def categorise(
             return Categorised(Kind.SALARY, None, learned=True)
         if rule and rule.outcome is RuleOutcome.INTERNAL_TRANSFER:
             return Categorised(Kind.INTERNAL_TRANSFER, None, learned=True)
+        if rule and rule.outcome is RuleOutcome.INCOME:
+            return Categorised(Kind.INCOME, None, learned=True)
         return Categorised(
             Kind.INCOME, None, learned=False, ask_salary=amount_vnd >= salary_threshold_vnd
         )

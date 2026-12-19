@@ -7,13 +7,11 @@ import json
 import logging
 import sqlite3
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from financial_advisor.adapters.sepay import parse_webhook, verify_signature
 from financial_advisor.db import Database
 from financial_advisor.domain.categorise import (
     STARTER_CATEGORIES,
@@ -21,14 +19,13 @@ from financial_advisor.domain.categorise import (
     RuleOutcome,
     categorise,
 )
-from financial_advisor.domain.ledger import KIND_LABELS, BankTransaction, Kind
+from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
-from financial_advisor.ports import Button, Classifier, Keyboard, Messenger, TransactionApi
+from financial_advisor.ports import BankSource, Button, Classifier, Keyboard, Messenger
 
 log = logging.getLogger(__name__)
 
-VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 MATCH_WINDOW = timedelta(minutes=2)
 BACKFILL_WINDOW = timedelta(days=90)
 RECONCILE_WINDOW = timedelta(hours=48)
@@ -92,7 +89,6 @@ class LinkedAccountConfig:
 @dataclass(frozen=True)
 class AppConfig:
     owner_telegram_id: int
-    sepay_webhook_secret: str
     telegram_webhook_secret: str
     linked_accounts: list[LinkedAccountConfig] = field(default_factory=list)
     salary_threshold_vnd: int = 5_000_000
@@ -119,14 +115,14 @@ class App:
         db: Database,
         config: AppConfig,
         messenger: Messenger,
-        api: TransactionApi,
+        source: BankSource,
         classifier: Classifier,
         clock: Callable[[], datetime],
     ) -> None:
         self.db = db
         self.config = config
         self.messenger = messenger
-        self.api = api
+        self.source = source
         self.classifier = classifier
         self.clock = clock
 
@@ -189,25 +185,23 @@ class App:
             )
 
     # --- SePay webhook edge -------------------------------------------------------------------
-    def receive_sepay_webhook(
-        self, body: bytes, signature: str | None, timestamp: str | None
-    ) -> WebResponse:
+    def receive_bank_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebResponse:
         """Verify, store the raw payload once, enqueue processing. Never do slow work here."""
         now = self.clock()
-        secret = self.config.sepay_webhook_secret
-        if not verify_signature(body, signature, timestamp, secret, now=now.timestamp()):
+        if not self.source.verify_webhook(body, headers, now):
             return WebResponse(401, {"success": False, "message": "Invalid signature"})
         try:
-            payload = json.loads(body)
-            sepay_id = int(payload["id"])
-        except (ValueError, KeyError, TypeError):
+            tx = self.source.parse_webhook(body)
+        except ValueError:
             return WebResponse(400, {"success": False, "message": "Invalid payload"})
+        if tx.webhook_id is None:
+            return WebResponse(400, {"success": False, "message": "Missing transaction id"})
         with self.db.connect() as conn:
             cur = conn.execute(
                 """INSERT OR IGNORE INTO raw_webhooks
                        (sepay_id, account_number, payload, received_at)
                    VALUES (?, ?, ?, ?)""",
-                (sepay_id, str(payload.get("accountNumber", "")), body.decode(), _iso(now)),
+                (tx.webhook_id, tx.account_number, body.decode(), _iso(now)),
             )
             if cur.rowcount:
                 self._enqueue(conn, "ingest_webhook", {"raw_id": cur.lastrowid})
@@ -228,6 +222,8 @@ class App:
         if callback:
             self._log_interaction("button")
             self.messenger.answer_callback(str(callback["id"]))
+            if self._take_pending_delete():
+                self._reply(DELETE_CANCELLED_TEXT)  # any other reply cancels the delete
             message_id = int(callback.get("message", {}).get("message_id", 0))
             self._on_button(str(callback.get("data", "")), message_id)
         elif message and isinstance(message.get("text"), str):
@@ -257,8 +253,8 @@ class App:
         else:
             self._reply(HELP_TEXT)
 
-    def _answer_pending_delete(self, text: str) -> bool:
-        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel)."""
+    def _take_pending_delete(self) -> bool:
+        """Clear a waiting /xoadulieu confirmation; True if one was still within its window."""
         with self.db.connect() as conn:
             user_id = self._owner_id(conn)
             pending = conn.execute(
@@ -267,9 +263,15 @@ class App:
                 (user_id,),
             ).fetchone()
             conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user_id,))
-        if pending is None or datetime.fromisoformat(pending["expires_at"]) < self.clock():
+        return pending is not None and datetime.fromisoformat(pending["expires_at"]) >= self.clock()
+
+    def _answer_pending_delete(self, text: str) -> bool:
+        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel)."""
+        if not self._take_pending_delete():
             return False
         if unicodedata.normalize("NFC", text) == unicodedata.normalize("NFC", DELETE_WORD):
+            with self.db.connect() as conn:
+                user_id = self._owner_id(conn)
             self._delete_all_data(user_id)
             self._reply(DELETE_DONE_TEXT)
         else:
@@ -310,7 +312,16 @@ class App:
         if row is None:
             return
         tx_id = int(row["id"])
-        if action == "cat":
+        if action == "cat" and row["direction"] == "in":
+            # Money in has no spending category: "Đổi danh mục" picks what kind of money it is.
+            self._edit(
+                row,
+                [
+                    [Button("Thu nhập", f"kin:{tx_id}"), Button("Lương", f"sal:{tx_id}:1")],
+                    [Button("Hoàn tiền", f"ref:{tx_id}"), Button("Chuyển nội bộ", f"int:{tx_id}")],
+                ],
+            )
+        elif action == "cat":
             self._edit(row, self._category_keyboard("setcat", tx_id))
         elif action == "ref" and row["direction"] == "in":
             self._edit(row, self._category_keyboard("refcat", tx_id))
@@ -319,30 +330,35 @@ class App:
             if category is None:
                 return
             if action == "setcat" and row["direction"] == "out":
-                self._update(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
+                self._set_kind(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
                 self._learn(row, RuleOutcome.CATEGORY, category)
             elif action == "refcat":
                 # A refund is a one-off: stored on the transaction, never learned as a rule.
-                self._update(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
+                self._set_kind(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
         elif action == "int":
-            self._update(tx_id, kind=Kind.INTERNAL_TRANSFER, category=None, refund_category=None)
+            self._set_kind(tx_id, kind=Kind.INTERNAL_TRANSFER, category=None, refund_category=None)
             self._learn(row, RuleOutcome.INTERNAL_TRANSFER, None)
         elif action == "sal" and row["direction"] == "in" and len(parts) == 2:
             if parts[1] == "1":
-                self._update(tx_id, kind=Kind.SALARY, category=None, refund_category=None)
+                self._set_kind(tx_id, kind=Kind.SALARY, category=None, refund_category=None)
                 self._learn(row, RuleOutcome.SALARY, None)
             else:
-                self._update(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
+                self._set_kind(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
+                self._learn(row, RuleOutcome.INCOME, None)
+        elif action == "kin" and row["direction"] == "in":
+            self._set_kind(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
+            self._learn(row, RuleOutcome.INCOME, None)
         else:
             return
-        if action not in ("cat", "ref"):
+        if action not in ("cat", "ref"):  # pickers edit the message themselves
             updated = self._owned_transaction(tx_id)
             if updated is not None:
                 self._edit(updated)
 
-    def _update(
+    def _set_kind(
         self, tx_id: int, *, kind: Kind, category: str | None, refund_category: str | None
     ) -> None:
+        """Apply Son's answer: kind and categories; the salary question counts as settled."""
         with self.db.connect() as conn:
             conn.execute(
                 """UPDATE transactions SET kind = ?, category = ?, refund_category = ?,
@@ -496,7 +512,7 @@ class App:
             ).fetchone()
         if row is None:  # wiped by /xoadulieu meanwhile
             return
-        tx = parse_webhook(str(row["payload"]).encode())
+        tx = self.source.parse_webhook(str(row["payload"]).encode())
         result = self._ingest(tx, source="sepay", alert_unknown=True)
         if result.tx_id is not None:
             with self.db.connect() as conn:
@@ -506,14 +522,11 @@ class App:
     # --- scheduler edge: backfill and reconciliation -----------------------------------------
     def run_backfill(self) -> None:
         """First run only: load the last 90 days, categorised, and send one summary message."""
-        with self.db.connect() as conn:
-            if conn.execute("SELECT 1 FROM meta WHERE key = 'backfill_done'").fetchone():
-                return
+        if self._backfill_done():
+            return
         now = self.clock()
         money_in = money_out = count = 0
-        for tx in sorted(
-            self.api.list_transactions(now - BACKFILL_WINDOW, now), key=lambda t: t.occurred_at
-        ):
+        for tx in self._fetch(BACKFILL_WINDOW):
             result = self._ingest(tx, source="backfill", notified=True)
             if result.created:
                 count += 1
@@ -529,25 +542,17 @@ class App:
             f"Tiền ra: {format_vnd(money_out)}\n"
             "Từ giờ mỗi giao dịch mới sẽ được báo ngay. Gõ /export để xem toàn bộ."
         )
-        if self.config.label_prefix:
-            text = f"{self.config.label_prefix}\n{text}"
-        self.messenger.send_message(self.config.owner_telegram_id, text, silent=self._quiet_now())
+        self.messenger.send_message(
+            self.config.owner_telegram_id, self._with_prefix(text), silent=self._quiet_now()
+        )
 
     def reconcile(self) -> None:
         """Hourly: catch transactions from the last 48 h that never arrived by webhook."""
-        with self.db.connect() as conn:
-            if not conn.execute("SELECT 1 FROM meta WHERE key = 'backfill_done'").fetchone():
-                backfill_first = True
-            else:
-                backfill_first = False
-        if backfill_first:
+        if not self._backfill_done():
             self.run_backfill()
             return
-        now = self.clock()
         found = 0
-        for tx in sorted(
-            self.api.list_transactions(now - RECONCILE_WINDOW, now), key=lambda t: t.occurred_at
-        ):
+        for tx in self._fetch(RECONCILE_WINDOW):
             result = self._ingest(tx, source="reconcile")
             if result.created and result.tx_id is not None:
                 found += 1
@@ -560,6 +565,15 @@ class App:
             )
 
     # --- ingest (one path for webhook, reconcile and backfill) -------------------------------
+    def _backfill_done(self) -> bool:
+        with self.db.connect() as conn:
+            return bool(conn.execute("SELECT 1 FROM meta WHERE key = 'backfill_done'").fetchone())
+
+    def _fetch(self, window: timedelta) -> list[BankTransaction]:
+        """Transactions from the bank source for the last ``window``, oldest first."""
+        now = self.clock()
+        return sorted(self.source.list_transactions(now - window, now), key=lambda t: t.occurred_at)
+
     def _ingest(
         self,
         tx: BankTransaction,
@@ -594,9 +608,9 @@ class App:
             # unconfigured account points at a misconfiguration worth an alert.
             if alert_unknown:
                 self._alert(
-                    f"Nhận giao dịch từ tài khoản chưa cấu hình "
-                    f"{mask_account(tx.account_number)}. Giao dịch đã được lưu nhưng chưa xử lý; "
-                    "thêm tài khoản vào cấu hình nếu đúng."
+                    f"Nhận giao dịch từ {mask_account(tx.account_number)}, chưa có trong cấu "
+                    "hình tài khoản liên kết. Giao dịch đã được lưu nhưng chưa xử lý; nếu đúng là "
+                    "tài khoản của bạn, thêm nó vào cấu hình tài khoản liên kết."
                 )
             return Ingested(None, created=False)
 
@@ -710,13 +724,9 @@ class App:
         if kind is Kind.SPENDING:
             label = str(row["category"])
         elif kind is Kind.REFUND:
-            label = f"Hoàn tiền · {row['refund_category']}"
+            label = f"{KIND_LABELS[kind]} · {row['refund_category']}"
         else:
-            label = {
-                Kind.INCOME: "Thu nhập",
-                Kind.SALARY: "Lương",
-                Kind.INTERNAL_TRANSFER: "Chuyển nội bộ",
-            }[kind]
+            label = KIND_LABELS[kind]
         lines = [f"{format_signed(int(row['amount_vnd']), row['direction'])} · {label}"]
         if row["content"]:
             lines.append(shorten(mask_digits(str(row["content"]))))
@@ -724,9 +734,7 @@ class App:
             lines.append(f"Số dư: {format_vnd(int(row['balance_vnd']))}")
         if row["asking_salary"]:
             lines.append("Đây có phải lương không?")
-        if self.config.label_prefix:
-            lines.insert(0, self.config.label_prefix)
-        return "\n".join(lines)
+        return self._with_prefix("\n".join(lines))
 
     def _keyboard(self, row: sqlite3.Row) -> Keyboard:
         tx_id = int(row["id"])
@@ -735,7 +743,13 @@ class App:
                 [Button("Đổi danh mục", f"cat:{tx_id}"), Button("Chuyển nội bộ", f"int:{tx_id}")]
             ]
         else:
-            rows = [[Button("Chuyển nội bộ", f"int:{tx_id}"), Button("Hoàn tiền", f"ref:{tx_id}")]]
+            rows = [
+                [
+                    Button("Đổi danh mục", f"cat:{tx_id}"),
+                    Button("Chuyển nội bộ", f"int:{tx_id}"),
+                    Button("Hoàn tiền", f"ref:{tx_id}"),
+                ]
+            ]
         if row["asking_salary"]:
             rows.append(
                 [Button("Đúng, là lương", f"sal:{tx_id}:1"), Button("Không", f"sal:{tx_id}:0")]
@@ -749,8 +763,11 @@ class App:
 
     def _alert(self, text: str) -> None:
         """System alerts to Son are never silent."""
-        prefix = f"{self.config.label_prefix}\n" if self.config.label_prefix else ""
-        self.messenger.send_message(self.config.owner_telegram_id, f"{prefix}⚠️ {text}")
+        self.messenger.send_message(self.config.owner_telegram_id, self._with_prefix(f"⚠️ {text}"))
+
+    def _with_prefix(self, text: str) -> str:
+        """Mark everything from the SePay test-mode instance so it is never mistaken for real."""
+        return f"{self.config.label_prefix}\n{text}" if self.config.label_prefix else text
 
 
 def _iso(value: datetime) -> str:

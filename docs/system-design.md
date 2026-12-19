@@ -80,7 +80,9 @@ src/financial_advisor/
   config.py               # env vars, linked-account config, quiet hours
 ```
 
-Seams for TDD (PRD workflow): `domain/*` first, then `adapters/sepay` (signature and payload parsing against recorded samples), then `app/handlers` with fake ports.
+**As built in feat-001:** `domain/` (ledger, money, text, categorise), `ports.py` (Messenger, BankSource, Classifier), `adapters/` (sepay, telegram, claude), `app/service.py` (the `App` core: webhook intake, Telegram handling, job worker, ingest, export) and `app/web.py`. SQL lives in `App` and `db.py` for now; splitting it into `adapters/sqlite` and `app/handlers` is a follow-up once more features land. Money-in messages also offer Chuyển nội bộ (money back from MoMo is not income) and Đổi danh mục picks the kind (Thu nhập, Lương, Hoàn tiền, Chuyển nội bộ); answering "Không" to the salary question is learned as an income rule.
+
+Seams for TDD (PRD workflow, superseded by "Test seams" in `CLAUDE.md`): `domain/*` first, then `adapters/sepay` (signature and payload parsing against recorded samples), then `app/handlers` with fake ports.
 
 ## 5. Key flows
 
@@ -115,7 +117,7 @@ sequenceDiagram
 
 ### 5.2 Fixing a category teaches a rule
 
-Button tap → Telegram webhook → job → update transaction → upsert `categorisation_rules` (by counterpart account if present, else the most specific memo keyword) → edit the original message to show the new category. The same path handles “Chuyển nội bộ” (rule outcome `internal_transfer`) and the salary confirmation (outcome `salary`). Hoàn tiền asks for a category with a second keyboard and stores `refund_category`; it is not learned as a rule, because refunds are one-offs.
+Button tap → Telegram webhook → job → update transaction → upsert `categorisation_rules` (by counterpart account if present, else the most specific memo keyword; **as built in feat-001:** SePay's webhook and v2 API carry no counterpart account, so every rule is a memo key: the folded memo with any word containing a digit removed, matched as whole words, longest rule wins) → edit the original message to show the new category. The same path handles “Chuyển nội bộ” (rule outcome `internal_transfer`) and the salary confirmation (outcome `salary`). Hoàn tiền asks for a category with a second keyboard and stores `refund_category`; it is not learned as a rule, because refunds are one-offs.
 
 ### 5.3 Reconciliation and backfill
 

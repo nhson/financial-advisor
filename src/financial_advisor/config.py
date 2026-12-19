@@ -16,6 +16,7 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class Settings:
     app: AppConfig
+    sepay_webhook_secret: str
     telegram_bot_token: str
     telegram_webhook_path: str
     public_base_url: str
@@ -55,7 +56,6 @@ def load_linked_accounts(path: Path) -> list[LinkedAccountConfig]:
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     app = AppConfig(
         owner_telegram_id=int(_required(env, "TELEGRAM_OWNER_ID")),
-        sepay_webhook_secret=_required(env, "SEPAY_WEBHOOK_SECRET"),
         telegram_webhook_secret=_required(env, "TELEGRAM_WEBHOOK_SECRET"),
         linked_accounts=load_linked_accounts(
             Path(env.get("LINKED_ACCOUNTS_FILE", "config/linked_accounts.toml"))
@@ -64,6 +64,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
     return Settings(
         app=app,
+        sepay_webhook_secret=_required(env, "SEPAY_WEBHOOK_SECRET"),
         telegram_bot_token=_required(env, "TELEGRAM_BOT_TOKEN"),
         telegram_webhook_path=env.get("TELEGRAM_WEBHOOK_PATH", "/webhooks/telegram"),
         public_base_url=env.get("PUBLIC_BASE_URL", "").rstrip("/"),
