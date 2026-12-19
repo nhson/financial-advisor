@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.env*
+!.env.example
+data/
+config/linked_accounts.toml
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+tests/
+docs/
