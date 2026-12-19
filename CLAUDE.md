@@ -28,7 +28,7 @@ Status: `progress.md`, `feature_list.json`, `docs/features.md`. System design: `
 
 ### Issue tracker
 
-GitHub Issues via the `gh` CLI, once a GitHub repo exists (none yet: local git only, so no issues, PRs or CI runs until the owner creates one). See `docs/agents/issue-tracker.md`.
+GitHub Issues via the `gh` CLI on the private repo `nhson/financial-advisor` (CI runs on every PR). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -60,6 +60,19 @@ example prompts: `docs/workflow.md`.
 Rules: the owner types `/to-spec`, `/to-tickets` and `/implement` (they are user-invoked); the agent proposes the next step
 and, when asked for a new idea, starts at step 2 rather than coding. Small tweaks (copy, a bug fix, a style change) may skip steps 2 to 3
 but still get a `feature_list.json` entry and the checks in the definition of done.
+
+## Test seams
+
+Agreed during `/to-spec` for feat-001. `/tdd` works at these seams; add a new one only when a spec names it.
+
+1. **Primary: the app with fake ports.** Drive the app only through its inbound edges (a SePay webhook request with raw body and
+   signature headers, a Telegram update, a scheduler tick) with a real SQLite file in a temp dir and fakes for the outbound ports
+   (Messenger records sends and edits; TransactionSource API serves canned pages; LLM classifier returns fixed answers and records
+   its inputs). Assert only what Son could observe: messages and buttons sent, the /export CSV, state after /xoadulieu, what reached the LLM.
+2. **SePay adapter contract.** Recorded real-format webhook payloads and v2 API responses as fixtures: signature verify (good, bad,
+   stale timestamp) and payload → transaction. This is what catches a wrong fake in seam 1.
+
+Pure domain helpers (money formatting, budget month) are covered through seam 1; a small table test is fine when it is clearer.
 
 ## Architecture rules
 
