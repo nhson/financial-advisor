@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-19
-**Active Feature:** feat-001 First build: plumbing + auto-tracking + export/delete (not started; PRD grilled)
+**Active Feature:** feat-001 First build: plumbing + auto-tracking + export/delete (not started; spec #2 ready-for-agent)
 
 ## Status
 
@@ -18,8 +18,7 @@
 
 ### What's Next
 
-1. Owner runs `/to-spec` for feat-001 (PRD M1) into a GitHub issue labelled `ready-for-agent`; link it from feat-001
-2. `/implement` feat-001 on a branch
+1. Owner runs `/implement #2` (feat-001) on a branch
 3. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
 ## Blockers / Risks
@@ -51,6 +50,7 @@
 - 2026-12-19 (PRD grill): gold from SJC + PNJ; deposit rates from ~10 large banks' online rates; stale data shown with its timestamp
 - 2026-12-19 (PRD grill): log user-initiated interactions to measure the 5-days-a-week criterion
 - 2026-12-19 (PRD grill): private GitHub repo financial-advisor
+- 2026-12-19 (feat-001 spec): test seams = app with fake ports (primary) + SePay adapter contract (recorded in `CLAUDE.md`); hourly 48 h reconciliation; minimal /start; free text gets a "what I can do" reply; salary question threshold 5.000.000đ until F6 adds payday
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)

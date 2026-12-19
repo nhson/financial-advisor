@@ -27,9 +27,12 @@ that writes no docs. Output: a shared understanding. **No code is written here.*
 > `/to-spec`
 
 Synthesises the conversation (no new interview) into a spec: problem, solution, user stories,
-implementation decisions, testing decisions, out of scope. It is published as a GitHub issue labelled
-`ready-for-agent`, and uses the glossary vocabulary. The agent then adds a `feat-NNN` entry to
-`feature_list.json` (`not-started`, issue number in the description).
+implementation decisions, testing decisions, out of scope. Before publishing, the agent proposes the test seams (highest
+possible, fewest possible) and the owner confirms them; new seams are recorded under "Test seams" in
+`CLAUDE.md`. It is published as a GitHub issue labelled `ready-for-agent`, and uses the glossary
+vocabulary. The agent then links the issue from the feature's `feature_list.json` entry, adding a new
+`feat-NNN` (`not-started`) if grilling did not already create one. Spec, seam and harness updates go
+on a `docs/` branch and PR like any other change.
 
 ## 3. Tickets (only for big specs)
 
@@ -43,7 +46,7 @@ that fits one session.
 
 > `/implement #<issue>`
 
-On a branch: `/tdd` at the seams the spec names (the primary seam named in `CLAUDE.md` first;
+On a branch: `/tdd` at the seams the spec names (the primary seam under "Test seams" in `CLAUDE.md` first;
 browser tests are verification only), the fast checks regularly, one full
 `./init.sh` at the end, then `/code-review` (standards + does it match the spec). The feature is
 `in-progress` while this runs.
