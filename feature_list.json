@@ -5,8 +5,8 @@
       "name": "First build: plumbing + auto-tracking + export/delete",
       "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: #2 (ready-for-agent).",
       "dependencies": [],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/001-first-build, PR closes #2. ./init.sh green 2026-12-19: ruff, format, mypy strict (26 files), pytest 52 passed (9 SePay contract, 43 app-with-fake-ports). Code review (standards + spec) done; fixes applied. Not yet verified live: SePay test transaction, real Telegram bot, Claude categoriser."
     },
     {
       "id": "feat-002",

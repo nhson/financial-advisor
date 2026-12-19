@@ -1,0 +1,102 @@
+"""Wire the real adapters and run: web server, job worker and the hourly reconciliation."""
+
+import logging
+import sys
+import threading
+import time
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import anthropic
+import uvicorn
+
+from financial_advisor.adapters.claude import ClaudeClassifier
+from financial_advisor.adapters.sepay import SepayApi, SepaySource
+from financial_advisor.adapters.telegram import TelegramMessenger
+from financial_advisor.app.service import App
+from financial_advisor.app.web import build_asgi
+from financial_advisor.config import Settings, load_settings
+from financial_advisor.db import Database
+
+log = logging.getLogger("financial_advisor")
+
+WORKER_INTERVAL_SECONDS = 2
+RECONCILE_INTERVAL_SECONDS = 3600
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
+    messenger = TelegramMessenger(settings.telegram_bot_token)
+    api = SepayApi(settings.sepay_api_token)
+    usage_sink: list[App] = []
+    classifier = ClaudeClassifier(
+        anthropic.Anthropic(),
+        lambda model, i, o, cost: usage_sink[0].record_llm_usage(model, i, o, cost),
+    )
+    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+    source = SepaySource(settings.sepay_webhook_secret, api)
+    app = App(Database(settings.database_path), settings.app, messenger, source, classifier, _now)
+    usage_sink.append(app)
+    test_app = None
+    if settings.sepay_test_webhook_secret:
+        settings.test_database_path.parent.mkdir(parents=True, exist_ok=True)
+        test_config = replace(settings.app, label_prefix="🧪 THỬ NGHIỆM")
+        test_source = SepaySource(settings.sepay_test_webhook_secret, api)
+        test_app = App(
+            Database(settings.test_database_path),
+            test_config,
+            messenger,
+            test_source,
+            classifier,
+            _now,
+        )
+    return app, test_app, messenger
+
+
+def _background(app: App, test_app: App | None) -> None:
+    """Job worker every few seconds; reconciliation (backfill on first run) every hour."""
+    next_reconcile = 0.0
+    while True:
+        for target in (app, test_app):
+            if target is None:
+                continue
+            try:
+                target.run_jobs()
+            except Exception:  # noqa: BLE001 - keep the loop alive; jobs retry themselves
+                log.exception("job worker error")
+        if time.monotonic() >= next_reconcile:
+            next_reconcile = time.monotonic() + RECONCILE_INTERVAL_SECONDS
+            try:
+                app.reconcile()
+            except Exception:  # noqa: BLE001 - retried next hour
+                log.exception("reconciliation failed")
+        time.sleep(WORKER_INTERVAL_SECONDS)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = load_settings()
+    app, test_app, messenger = build_apps(settings)
+    command = sys.argv[1] if len(sys.argv) > 1 else "serve"
+
+    if command == "set-telegram-webhook":
+        if not settings.public_base_url:
+            raise SystemExit("PUBLIC_BASE_URL is required to register the Telegram webhook")
+        messenger.set_webhook(
+            settings.public_base_url + settings.telegram_webhook_path,
+            settings.app.telegram_webhook_secret,
+        )
+        print("Telegram webhook registered.")
+        return
+    if command != "serve":
+        raise SystemExit("usage: financial-advisor [serve | set-telegram-webhook]")
+
+    app.setup()
+    if test_app is not None:
+        test_app.setup()
+    threading.Thread(target=_background, args=(app, test_app), daemon=True).start()
+    asgi = build_asgi(app, test_app=test_app, telegram_path=settings.telegram_webhook_path)
+    uvicorn.run(asgi, host=settings.host, port=settings.port, proxy_headers=True)

@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-19
-**Active Feature:** feat-001 First build: plumbing + auto-tracking + export/delete (not started; spec #2 ready-for-agent)
+**Active Feature:** feat-001 First build (built on `feat/001-first-build`, PR open, awaiting merge and live check)
 
 ## Status
 
@@ -14,11 +14,11 @@
 
 ### What's In Progress
 
-- [ ] (nothing yet)
+- [ ] feat-001 PR review/merge, then the live check: SePay test transaction reaches Telegram categorised, backfill summary arrives (PRD M1 done-when)
 
 ### What's Next
 
-1. Owner runs `/implement #2` (feat-001) on a branch
+1. Owner merges the feat-001 PR, deploys (VPS + Caddy, `.env`, `config/linked_accounts.toml`), runs `financial-advisor set-telegram-webhook`, sends a SePay test transaction
 3. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
 ## Blockers / Risks
@@ -50,13 +50,15 @@
 - 2026-12-19 (PRD grill): gold from SJC + PNJ; deposit rates from ~10 large banks' online rates; stale data shown with its timestamp
 - 2026-12-19 (PRD grill): log user-initiated interactions to measure the 5-days-a-week criterion
 - 2026-12-19 (PRD grill): private GitHub repo financial-advisor
+- 2026-12-19 (feat-001 build): rules match memo keys only (SePay has no counterpart account); money-in gets Đổi danh mục as a kind picker and keeps Chuyển nội bộ; "Không" to the salary question is learned as an income rule; a Claude outage retries the job instead of filing under Khác; /xoadulieu also wipes raw payloads and blocks re-import of older transactions
 - 2026-12-19 (feat-001 spec): test seams = app with fake ports (primary) + SePay adapter contract (recorded in `CLAUDE.md`); hourly 48 h reconciliation; minimal /start; free text gets a "what I can do" reply; salary question threshold 5.000.000đ until F6 adds payday
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 
-- `./init.sh` (2026-12-19): green. ruff check passed, ruff format 14 files clean, mypy strict 2 files clean, pytest 1 passed (smoke test only)
+- `./init.sh` (2026-12-19, feat-001): green. ruff, ruff format, mypy strict 26 files, pytest 52 passed
 
 ## Notes for Next Session
 
-- (none yet)
+- Review follow-ups not done in feat-001: split `App` into a SQLite adapter + handlers; confirm the webhook/API shared dedup key once live; measure memo-key rule quality from real use; Chi tiêu totals and budget month arrive with F4
+- SePay fixtures are in the documented format, not recorded live payloads: replace them after the first real webhook

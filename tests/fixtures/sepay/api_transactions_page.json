@@ -1,0 +1,48 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "transaction_date": "2026-12-19 08:15:33",
+      "account_number": "0123456789",
+      "va": null,
+      "transfer_type": "out",
+      "amount_in": 0,
+      "amount_out": 45000,
+      "accumulated": 12455000,
+      "transaction_content": "HIGHLANDS COFFEE LE LOI",
+      "reference_number": "FT26353ABC01",
+      "code": null,
+      "bank_brand_name": "TPBank",
+      "bank_account_id": "f9e8d7c6-b5a4-3210-fedc-ba0987654321",
+      "va_id": null,
+      "webhook_success": 1
+    },
+    {
+      "id": "b7c8d9e0-f1a2-3b4c-5d6e-7f8091a2b3c4",
+      "transaction_date": "2026-12-18 12:00:00",
+      "account_number": "0123456789",
+      "va": null,
+      "transfer_type": "in",
+      "amount_in": 20000000,
+      "amount_out": 0,
+      "accumulated": 0,
+      "transaction_content": "CONG TY ABC TRA LUONG T12",
+      "reference_number": "",
+      "code": null,
+      "bank_brand_name": "TPBank",
+      "bank_account_id": "f9e8d7c6-b5a4-3210-fedc-ba0987654321",
+      "va_id": null,
+      "webhook_success": 0
+    }
+  ],
+  "meta": {
+    "pagination": {
+      "total": 2,
+      "per_page": 100,
+      "current_page": 1,
+      "last_page": 1,
+      "has_more": false
+    }
+  }
+}

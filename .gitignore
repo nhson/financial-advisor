@@ -14,3 +14,7 @@ __pycache__/
 dist/
 *.db
 *.sqlite3
+
+# local config and data
+config/linked_accounts.toml
+data/

@@ -1,0 +1,87 @@
+"""Telegram Bot API adapter (Messenger port) over plain HTTPS."""
+
+import logging
+from typing import Any
+
+import httpx
+
+from financial_advisor.ports import Keyboard
+
+log = logging.getLogger(__name__)
+
+
+class TelegramError(RuntimeError):
+    pass
+
+
+class TelegramMessenger:
+    def __init__(self, token: str, *, http: httpx.Client | None = None) -> None:
+        self._base = f"https://api.telegram.org/bot{token}"
+        self._http = http or httpx.Client(timeout=30)
+
+    def _call(self, method: str, **kwargs: Any) -> Any:
+        response = self._http.post(f"{self._base}/{method}", **kwargs)
+        data = response.json()
+        if not data.get("ok"):
+            # Never log the URL: it contains the bot token.
+            raise TelegramError(f"{method} failed: {data.get('description', response.status_code)}")
+        return data["result"]
+
+    def send_message(
+        self, chat_id: int, text: str, keyboard: Keyboard | None = None, silent: bool = False
+    ) -> int:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_notification": silent,
+        }
+        if keyboard:
+            payload["reply_markup"] = _markup(keyboard)
+        result = self._call("sendMessage", json=payload)
+        return int(result["message_id"])
+
+    def edit_message(
+        self, chat_id: int, message_id: int, text: str, keyboard: Keyboard | None = None
+    ) -> None:
+        payload: dict[str, Any] = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        if keyboard:
+            payload["reply_markup"] = _markup(keyboard)
+        try:
+            self._call("editMessageText", json=payload)
+        except TelegramError as exc:
+            if "message is not modified" not in str(exc):
+                raise
+
+    def send_document(self, chat_id: int, filename: str, content: bytes, caption: str) -> None:
+        self._call(
+            "sendDocument",
+            data={"chat_id": str(chat_id), "caption": caption},
+            files={"document": (filename, content, "text/csv")},
+        )
+
+    def answer_callback(self, callback_id: str, text: str | None = None) -> None:
+        payload: dict[str, Any] = {"callback_query_id": callback_id}
+        if text:
+            payload["text"] = text
+        try:
+            self._call("answerCallbackQuery", json=payload)
+        except TelegramError as exc:  # an expired query must not block the actual change
+            log.warning("answerCallbackQuery: %s", exc)
+
+    def set_webhook(self, url: str, secret_token: str) -> None:
+        self._call(
+            "setWebhook",
+            json={
+                "url": url,
+                "secret_token": secret_token,
+                "allowed_updates": ["message", "callback_query"],
+            },
+        )
+
+
+def _markup(keyboard: Keyboard) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [{"text": b.text, "callback_data": b.data} for b in row] for row in keyboard
+        ]
+    }

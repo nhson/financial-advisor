@@ -1,0 +1,278 @@
+"""Test harness for seam 1: the app driven through its inbound edges, with fake outbound ports."""
+
+import hashlib
+import hmac
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from starlette.testclient import TestClient
+
+from financial_advisor.adapters.sepay import SepaySource
+from financial_advisor.app.service import App, AppConfig, LinkedAccountConfig
+from financial_advisor.app.web import build_asgi
+from financial_advisor.db import Database
+from financial_advisor.domain.ledger import BankTransaction
+from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable, Keyboard
+
+OWNER_ID = 111
+STRANGER_ID = 999
+ACCOUNT = "0123456789"
+SEPAY_SECRET = "sepay-secret"
+TELEGRAM_SECRET = "telegram-secret"
+TEST_MODE_SECRET = "sepay-test-secret"
+
+
+@dataclass
+class Sent:
+    chat_id: int
+    message_id: int
+    text: str
+    keyboard: Keyboard | None
+    silent: bool
+
+
+@dataclass
+class Document:
+    chat_id: int
+    filename: str
+    content: bytes
+    caption: str
+
+
+class FakeMessenger:
+    """Records everything the bot sends, as Son would see it."""
+
+    def __init__(self) -> None:
+        self.sent: list[Sent] = []
+        self.edits: list[Sent] = []
+        self.documents: list[Document] = []
+        self.answered: list[str] = []
+        self.fail_next = 0
+        self._next_id = 1000
+
+    def send_message(
+        self, chat_id: int, text: str, keyboard: Keyboard | None = None, silent: bool = False
+    ) -> int:
+        if self.fail_next:
+            self.fail_next -= 1
+            raise ConnectionError("telegram unreachable")
+        self._next_id += 1
+        self.sent.append(Sent(chat_id, self._next_id, text, keyboard, silent))
+        return self._next_id
+
+    def edit_message(
+        self, chat_id: int, message_id: int, text: str, keyboard: Keyboard | None = None
+    ) -> None:
+        self.edits.append(Sent(chat_id, message_id, text, keyboard, False))
+
+    def send_document(self, chat_id: int, filename: str, content: bytes, caption: str) -> None:
+        self.documents.append(Document(chat_id, filename, content, caption))
+
+    def answer_callback(self, callback_id: str, text: str | None = None) -> None:
+        self.answered.append(callback_id)
+
+    # helpers -------------------------------------------------------------------------------
+    def last(self) -> Sent:
+        return self.sent[-1]
+
+    def last_edit(self) -> Sent:
+        return self.edits[-1]
+
+    def texts(self) -> list[str]:
+        return [s.text for s in self.sent]
+
+
+class FakeSepayApi:
+    """Serves the transactions SePay's API would return for a time window."""
+
+    def __init__(self) -> None:
+        self.transactions: list[BankTransaction] = []
+        self.calls: list[tuple[datetime, datetime]] = []
+
+    def list_transactions(self, since: datetime, until: datetime) -> list[BankTransaction]:
+        self.calls.append((since, until))
+        return [t for t in self.transactions if since <= t.occurred_at <= until]
+
+
+class FakeClassifier:
+    """Returns a fixed category and records exactly what reached the LLM."""
+
+    def __init__(self, answer: str | None = "Mua sắm") -> None:
+        self.answer = answer
+        self.requests: list[ClassificationRequest] = []
+        self.fail_next = 0
+
+    def classify(self, request: ClassificationRequest) -> str | None:
+        self.requests.append(request)
+        if self.fail_next:
+            self.fail_next -= 1
+            raise ClassifierUnavailable("claude unreachable")
+        return self.answer
+
+
+@dataclass
+class Clock:
+    now: datetime = field(default_factory=lambda: datetime(2026, 12, 19, 3, 0, tzinfo=UTC))
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **kwargs: float) -> None:
+        self.now = self.now + timedelta(**kwargs)
+
+
+@dataclass
+class Harness:
+    app: App
+    client: TestClient
+    messenger: FakeMessenger
+    api: FakeSepayApi
+    classifier: FakeClassifier
+    clock: Clock
+    test_app: App
+    _update_id: int = 0
+    _webhook_id: int = 5000
+
+    # --- SePay edge ---------------------------------------------------------------------------
+    def sepay_payload(self, **overrides: Any) -> dict[str, Any]:
+        self._webhook_id += 1
+        local = self.clock.now.astimezone(VIETNAM_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        payload: dict[str, Any] = {
+            "id": self._webhook_id,
+            "gateway": "TPBank",
+            "transactionDate": local,
+            "accountNumber": ACCOUNT,
+            "subAccount": "",
+            "code": None,
+            "content": "HIGHLANDS COFFEE LE LOI",
+            "transferType": "out",
+            "description": "",
+            "transferAmount": 45_000,
+            "accumulated": 12_455_000,
+            "referenceCode": f"FT{self._webhook_id}",
+        }
+        payload.update(overrides)
+        return payload
+
+    def post_sepay(
+        self,
+        payload: dict[str, Any],
+        *,
+        secret: str = SEPAY_SECRET,
+        path: str = "/webhooks/sepay",
+        timestamp: int | None = None,
+    ) -> Any:
+        body = json.dumps(payload).encode()
+        ts = int(self.clock.now.timestamp()) if timestamp is None else timestamp
+        digest = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+        return self.client.post(
+            path,
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-SePay-Signature": f"sha256={digest}",
+                "X-SePay-Timestamp": str(ts),
+            },
+        )
+
+    def bank(self, **overrides: Any) -> Sent:
+        """A signed webhook arrives and the worker runs; return the transaction message."""
+        before = len(self.messenger.sent)
+        response = self.post_sepay(self.sepay_payload(**overrides))
+        assert response.status_code == 200, response.text
+        self.app.run_jobs()
+        assert len(self.messenger.sent) == before + 1, self.messenger.texts()[before:]
+        return self.messenger.last()
+
+    # --- Telegram edge ------------------------------------------------------------------------
+    def _post_update(self, update: dict[str, Any], secret: str = TELEGRAM_SECRET) -> Any:
+        self._update_id += 1
+        return self.client.post(
+            "/webhooks/telegram",
+            json={"update_id": self._update_id, **update},
+            headers={"X-Telegram-Bot-Api-Secret-Token": secret},
+        )
+
+    def say(self, text: str, *, from_id: int = OWNER_ID, secret: str = TELEGRAM_SECRET) -> Any:
+        return self._post_update(
+            {
+                "message": {
+                    "message_id": self._update_id + 1,
+                    "from": {"id": from_id, "is_bot": False, "first_name": "Son"},
+                    "chat": {"id": from_id, "type": "private"},
+                    "date": int(self.clock.now.timestamp()),
+                    "text": text,
+                }
+            },
+            secret,
+        )
+
+    def tap(self, message: Sent, label: str, *, from_id: int = OWNER_ID) -> Any:
+        """Tap the button with this label on a message (or on its latest edit)."""
+        current = next(
+            (e for e in reversed(self.messenger.edits) if e.message_id == message.message_id),
+            message,
+        )
+        assert current.keyboard, f"no buttons on: {current.text}"
+        data = next((b.data for row in current.keyboard for b in row if b.text == label), None)
+        assert data is not None, f"no button {label!r} in {current.keyboard}"
+        return self._post_update(
+            {
+                "callback_query": {
+                    "id": f"cb{self._update_id}",
+                    "from": {"id": from_id, "is_bot": False, "first_name": "Son"},
+                    "message": {
+                        "message_id": message.message_id,
+                        "chat": {"id": message.chat_id, "type": "private"},
+                    },
+                    "data": data,
+                }
+            }
+        )
+
+    def export_rows(self) -> list[dict[str, str]]:
+        import csv
+        import io
+
+        self.say("/export")
+        content = self.messenger.documents[-1].content
+        assert content.startswith("\ufeff".encode())
+        return list(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
+
+
+VIETNAM_TZ = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def labels(sent: Sent) -> list[str]:
+    return [b.text for row in sent.keyboard or [] for b in row]
+
+
+def make_harness(tmp_path: Path) -> Harness:
+    messenger = FakeMessenger()
+    api = FakeSepayApi()
+    classifier = FakeClassifier()
+    clock = Clock()
+    config = AppConfig(
+        owner_telegram_id=OWNER_ID,
+        telegram_webhook_secret=TELEGRAM_SECRET,
+        linked_accounts=[LinkedAccountConfig("TPBank", ACCOUNT, "TPBank cá nhân")],
+    )
+    source = SepaySource(SEPAY_SECRET, api)
+    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock)
+    test_config = AppConfig(
+        owner_telegram_id=OWNER_ID,
+        telegram_webhook_secret=TELEGRAM_SECRET,
+        linked_accounts=config.linked_accounts,
+        label_prefix="🧪 THỬ NGHIỆM",
+    )
+    test_source = SepaySource(TEST_MODE_SECRET, api)
+    test_app = App(
+        Database(tmp_path / "test.db"), test_config, messenger, test_source, classifier, clock
+    )
+    app.setup()
+    test_app.setup()
+    client = TestClient(build_asgi(app, test_app=test_app))
+    return Harness(app, client, messenger, api, classifier, clock, test_app)

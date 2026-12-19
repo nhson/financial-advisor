@@ -1,0 +1,14 @@
+{
+  "id": 92705,
+  "gateway": "TPBank",
+  "transactionDate": "2026-12-19 21:02:10",
+  "accountNumber": "0123456789",
+  "subAccount": "",
+  "code": null,
+  "content": "NGUYEN VAN B tra tien an toi",
+  "transferType": "in",
+  "description": "",
+  "transferAmount": 150000,
+  "accumulated": 0,
+  "referenceCode": ""
+}
