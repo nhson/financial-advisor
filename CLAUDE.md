@@ -3,7 +3,7 @@
 "financial-advisor": A personal AI money coach on Telegram for one user (Son), fed by his own bank transactions through SePay webhooks, to test the product before any public launch.
 Stack: Python 3.13 + uv; backend service for Telegram and SePay webhooks; SQLite; LLM API (provider open). **Current phase: Phase 1.**
 Product spec: `PRD personal AI money coach MVP (Telegram + SePay).md` (features F1–F10, milestones M1–M4).
-Status: `progress.md`, `feature_list.json`, `docs/features.md`.
+Status: `progress.md`, `feature_list.json`, `docs/features.md`. System design: `docs/system-design.md`.
 
 ## Startup Workflow (every session)
 

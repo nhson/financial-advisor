@@ -1,0 +1,240 @@
+# System design: personal AI money coach (MVP)
+
+Status: draft for review, 2026-12-19. Source of requirements: `PRD personal AI money coach MVP (Telegram + SePay).md`. Domain terms (Vietnamese) come from `CONTEXT.md` and are used as-is in code names where they appear below in English form (`internal_transfer` = Chuyển nội bộ, `refund` = Hoàn tiền, and so on).
+
+## 1. Goals and constraints
+
+| Driver | Consequence for the design |
+| --- | --- |
+| One user now, many later (PRD “Path to public launch”) | `user_id` on every row; bank source and chat channel behind interfaces |
+| Webhook must answer SePay within 30 s and Telegram quickly | Endpoints only verify, store and enqueue; all work happens in a background worker |
+| A missed transaction breaks trust | Store raw payload first, idempotent processing, periodic reconciliation against the SePay API |
+| Numbers must come from data, never the model | LLM only classifies, parses and phrases; totals are computed in SQL and passed in or fetched via tools |
+| Cost cap VND 200,000/month | One process, SQLite, no managed queue or database; rules before LLM; LLM usage metered |
+| Real bank data | HMAC on SePay, secret token on Telegram, allow-list of one Telegram ID, masking before any LLM call, encrypted disk and backups |
+
+## 2. Context
+
+```mermaid
+flowchart LR
+    Bank[TPBank] -->|reads account| SePay
+    SePay -->|webhook, HMAC signed| App
+    App -->|reconcile: GET /v2/transactions| SePay
+    Son((Son)) <-->|messages, buttons, photos| Telegram
+    Telegram <-->|webhook in, Bot API out| App
+    App -->|classify, parse, chat| Claude[Claude API]
+    App -->|daily fetch| Prices[SJC, PNJ, bank rate pages]
+    App -->|nightly encrypted backup| Store[(Object storage)]
+```
+
+Everything inside “App” runs as **one Python process** on one Singapore VPS, behind Caddy for HTTPS.
+
+## 3. Containers on the VPS
+
+```mermaid
+flowchart TB
+    subgraph VPS[Singapore VPS, encrypted disk]
+        Caddy[Caddy: TLS, reverse proxy] --> Web
+        subgraph App[app container: one Python process]
+            Web[ASGI web layer: /webhooks/sepay, /webhooks/telegram, /healthz]
+            Worker[Job worker: asyncio loop over jobs table]
+            Sched[Scheduler: cron-style triggers]
+        end
+        Web --> DB[(SQLite, WAL mode)]
+        Worker --> DB
+        Sched -->|enqueue jobs| DB
+        Backup[backup cron: sqlite .backup, age encrypt, upload] --> DB
+    end
+```
+
+Why one process: a single user produces a few dozen events a day. A durable `jobs` table in SQLite gives retries and survives restarts without Redis or a managed queue. Moving to a real queue later means replacing one module (`jobs`).
+
+## 4. Code structure
+
+Ports-and-adapters: the domain core has no I/O; adapters implement ports. This is what keeps “SePay → Bank Hub” and “Telegram → Zalo/web” as additions.
+
+```
+src/financial_advisor/
+  domain/                 # pure, fully unit-tested
+    money.py              # VND as int, formatting “45.000đ”, rounding “2,3 triệu”
+    ledger.py             # Transaction, kinds, Chi tiêu / Thu nhập rules
+    categorise.py         # rule → keyword → (LLM port) pipeline
+    budgets.py            # budget month, thresholds 80/100 %
+    goals.py, health.py, tax.py, scam.py   # P1 features
+  ports/                  # Protocols
+    bank_source.py        # TransactionSource: parse_webhook(), list_since()
+    messenger.py          # Messenger: send(), edit(), buttons
+    llm.py                # Classifier, EntryParser, Coach, ScamJudge
+    prices.py             # GoldFeed, RateFeed
+  adapters/
+    sepay/                # HMAC verify, payload → NewTransaction, v2 API client
+    telegram/             # update → command/intent, inline keyboards
+    claude/               # Anthropic SDK calls, masking, usage metering
+    scrapers/             # SJC, PNJ, bank rate pages
+    sqlite/               # repositories, migrations
+  app/
+    web.py                # ASGI routes, verification only
+    jobs.py               # job table, worker loop, retry/backoff
+    handlers/             # one module per job type / command
+    schedule.py           # summaries, reconcile, prices, monthly score, backup check
+  config.py               # env vars, linked-account config, quiet hours
+```
+
+Seams for TDD (PRD workflow): `domain/*` first, then `adapters/sepay` (signature and payload parsing against recorded samples), then `app/handlers` with fake ports.
+
+## 5. Key flows
+
+### 5.1 Bank transaction arrives (F2)
+
+```mermaid
+sequenceDiagram
+    participant S as SePay
+    participant W as Web layer
+    participant D as SQLite
+    participant J as Worker
+    participant L as Claude Haiku
+    participant T as Telegram
+    S->>W: POST /webhooks/sepay (X-SePay-Signature, X-SePay-Timestamp)
+    W->>W: verify HMAC over "{timestamp}.{raw body}", reject if |now - ts| > 300 s
+    W->>D: INSERT raw_webhooks (unique sepay_id) + job "ingest"
+    W-->>S: 200 {"success": true}
+    J->>D: claim job
+    J->>J: map accountNumber → linked account → user (unknown: park, alert)
+    J->>D: INSERT transaction (unique per source id)
+    J->>J: categorise: learned rules → keywords
+    alt no match
+        J->>L: memo + amount + direction (masked) → category
+    end
+    J->>D: update budgets/goals, maybe enqueue alert
+    J->>T: "−45.000đ · Cà phê" + [Đổi danh mục] [Chuyển nội bộ] (+ [Hoàn tiền] for money in)
+```
+
+- Duplicate delivery: the unique constraint on `raw_webhooks.sepay_id` makes the insert a no-op; still answer 200.
+- Silent send (no sound) during quiet hours 22:00–07:00 and when a learned rule matched.
+- A worker failure leaves the job pending with backoff; SePay is already answered, so no retry storm.
+
+### 5.2 Fixing a category teaches a rule
+
+Button tap → Telegram webhook → job → update transaction → upsert `categorisation_rules` (by counterpart account if present, else the most specific memo keyword) → edit the original message to show the new category. The same path handles “Chuyển nội bộ” (rule outcome `internal_transfer`) and the salary confirmation (outcome `salary`). Hoàn tiền asks for a category with a second keyboard and stores `refund_category`; it is not learned as a rule, because refunds are one-offs.
+
+### 5.3 Reconciliation and backfill
+
+```mermaid
+flowchart LR
+    Cron[every hour] --> Fetch["GET userapi.sepay.vn/v2/transactions<br/>transaction_date_from = now - 48 h<br/>per_page 100, paged"]
+    First[first run] --> Back["same call, from = now - 90 days"]
+    Fetch --> Match{already stored?}
+    Back --> Match
+    Match -->|yes| Skip[skip]
+    Match -->|no| Ingest[same ingest job as webhook, source = reconcile]
+```
+
+- Ingest is one code path whatever the source, so reconciliation can never categorise differently from webhooks.
+- Backfill marks its jobs `silent` and ends with one summary message.
+- Rate limit: SePay allows 3 requests a second; the client sleeps between pages.
+- **Dedup across sources (to verify in M1):** the webhook `id` is a number, while the v2 API returns a UUID `id` plus a reference number. Until we confirm one shared key, match on `(linked account, reference code, amount, direction, occurred_at ± 2 min)` and store both ids.
+
+### 5.4 Coach question (F1)
+
+Text → intent check (a command it maps to, else coach) → load last 20 `messages` → call Claude Sonnet with tools:
+
+| Tool | Returns |
+| --- | --- |
+| `spending_by_category(month)` | totals per category, already net of Chuyển nội bộ and Hoàn tiền |
+| `spending_trend(months)` | monthly totals |
+| `recent_transactions(n, category?)` | masked list |
+| `budgets(month)`, `goals()` | limits, progress |
+| `prices(type)` | latest gold or deposit rates with `fetched_at` |
+
+The system prompt fixes the tone from the PRD: plain words, explain each financial term once, round amounts, add the education-only note on investing. Every number in the reply must come from a tool result; replies are checked in tests against fixture data.
+
+### 5.5 Manual and receipt entry (F3)
+
+“cơm trưa 50k” → a regex fast path for `<words> <amount>[k|tr]`; otherwise Claude Haiku with a JSON schema `{amount_vnd, memo, category, occurred_at?}`. Receipt photo → Claude Haiku vision with the same schema. The bot always echoes the parsed result with a fix button before it counts.
+
+## 6. Data model
+
+All tables have `user_id` (except `prices` and `raw_webhooks`). Money is `INTEGER` VND. Times are stored in UTC; the budget month is computed in Asia/Ho_Chi_Minh.
+
+```mermaid
+erDiagram
+    users ||--o{ linked_accounts : owns
+    users ||--o{ transactions : has
+    linked_accounts ||--o{ transactions : "source of"
+    users ||--o{ categorisation_rules : learns
+    users ||--o{ categories : uses
+    users ||--o{ budgets : sets
+    users ||--o{ goals : sets
+    users ||--|| profile : has
+    users ||--o{ messages : chats
+    users ||--o{ interactions : logs
+    raw_webhooks ||--o| transactions : "becomes"
+```
+
+Additions to the PRD tables, needed by this design:
+
+| Table | Why |
+| --- | --- |
+| `jobs` (id, type, payload, status, attempts, run_after, last_error) | durable background work and retries |
+| `llm_usage` (user_id, model, input_tokens, output_tokens, cost_vnd, created_at) | the 80% cost alert |
+| `transactions.external_ids` (webhook id, API id, reference code) | cross-source dedup (5.3) |
+| `transactions.status` (pending_confirm, confirmed) | manual entries wait for the echo confirm |
+
+Migrations: numbered SQL files applied at start-up, recorded in a `schema_version` table.
+
+## 7. Security
+
+| Threat | Control |
+| --- | --- |
+| Forged SePay call | HMAC-SHA256, 300 s timestamp window, constant-time compare; optional IP allow-list in Caddy |
+| Forged Telegram call | Telegram webhook secret token header checked on every request; random webhook path |
+| Other Telegram users | Only `telegram_id` in `users` is served; everyone else gets no reply |
+| Lost phone / hijacked Telegram | /start recommends Telegram two-step verification; /xoadulieu needs typed “XOÁ” |
+| Data sent to the LLM | Claude adapter masks account numbers (`****8888`) and drops names it doesn’t need; unit test asserts no 6+ digit runs leave the process |
+| Disk theft / provider access | Encrypted volume; backups are `age`-encrypted before upload; the key stays off the server |
+| Secrets in git | `.env` on the server only, `.gitignore`d; CI secret scan |
+
+## 8. Operations
+
+- **Deploy:** Docker Compose (app + Caddy) on the VPS; deploy is `git pull && docker compose up -d --build`, run by Son. No auto-deploy in the MVP.
+- **Backups:** nightly `sqlite3 .backup` → `age` → object storage, keep 30 days; a weekly job restores the latest backup into a temp file and runs a row-count check.
+- **Health:** `/healthz` checks the database and the age of the last processed job. External uptime ping (free tier) alerts if it is down.
+- **Self-alerts to Son (Telegram, not silenced):** job failed 5 times, unknown account in a webhook, reconciliation found missed transactions, price fetcher stale for more than 48 h, LLM spend at 80% of cap.
+- **Logs:** structured JSON to stdout, rotated by Docker; never log raw payloads or account numbers.
+
+## 9. Schedules (Vietnam time)
+
+| Job | When |
+| --- | --- |
+| Reconcile last 48 h | hourly |
+| Gold and deposit rates | 08:30 and 14:30 daily (gold); 09:00 daily (rates) |
+| Daily / weekly summary | at the time Son sets, moved out of quiet hours |
+| Health score (F10) | 08:00 on the 1st |
+| Backup | 03:00; restore check Sunday 04:00 |
+
+## 10. Mapping to the first build (feat-001)
+
+| feat-001 item | Parts of this design |
+| --- | --- |
+| Bot locked to Son | `adapters/telegram`, `users`, secret-token check |
+| Linked-account config | `config.py` → `linked_accounts` on start-up |
+| SePay webhook, HMAC, dedupe, test mode | `app/web.py`, `adapters/sepay`, `raw_webhooks` (test mode = SePay sandbox webhook pointing at a staging path) |
+| F2 categorise + fix button | 5.1, 5.2, `domain/categorise.py`, `categorisation_rules` |
+| 90-day backfill, reconciliation | 5.3 |
+| F5 export / delete | `/export` streams CSV (UTF-8 with BOM so Excel shows Vietnamese); `/xoadulieu` deletes per `user_id` in one transaction |
+| Interaction log | Telegram adapter writes `interactions` on every user-started update |
+
+## 11. Decisions this design makes (confirm or change)
+
+1. **Reconcile hourly over the last 48 h**, not daily as the PRD says. SePay advises every 15–30 minutes, because deliveries stop after about 7 retries in 33 minutes. Hourly API calls cost nothing extra.
+2. **One process with a SQLite job table**, not Redis or a managed queue.
+3. **Ports-and-adapters layout** as in section 4.
+4. **Python libraries:** an ASGI framework (Starlette or FastAPI), python-telegram-bot in webhook mode mounted on our own route, the official `anthropic` SDK, `httpx` for SePay and scrapers. Exact APIs not yet checked against current docs.
+5. **Models:** `claude-haiku-5-5` for categorising, parsing, receipts and scam check; `claude-sonnet-5-5` for coach chat.
+
+## 12. Open items to verify in M1
+
+- One shared dedup key between the webhook payload and the v2 API (5.3).
+- Whether v2 API calls count against the Free plan quota.
+- SePay’s IP list (developer.sepay.vn/en/dia-chi-ip) for the Caddy allow-list.
+- Whether SePay test mode can send to the same endpoint with a different secret.
