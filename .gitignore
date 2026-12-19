@@ -1,0 +1,16 @@
+# harness
+.env*
+!.env.example
+.claude/
+.DS_Store
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+*.db
+*.sqlite3

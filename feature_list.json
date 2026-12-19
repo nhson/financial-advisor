@@ -1,0 +1,12 @@
+{
+  "features": [
+    {
+      "id": "feat-001",
+      "name": "First feature, to be grilled",
+      "description": "Pick the first slice from the PRD (likely M1 plumbing) during /grill-with-docs.",
+      "dependencies": [],
+      "status": "not-started",
+      "evidence": ""
+    }
+  ]
+}
