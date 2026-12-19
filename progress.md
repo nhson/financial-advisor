@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-19
-**Active Feature:** feat-001 First feature, to be grilled (not started)
+**Active Feature:** feat-001 First build: plumbing + auto-tracking + export/delete (not started; PRD grilled)
 
 ## Status
 
@@ -18,18 +18,40 @@
 
 ### What's Next
 
-1. Grill the first idea with `/grill-with-docs`; record terms in `CONTEXT.md` and decisions in `docs/adr/`
-2. Settle the PRD open questions while grilling: daily banks, monthly cost budget, LLM provider and hosting, SePay plan
-3. `/to-spec` the result into a GitHub issue labelled `ready-for-agent`; link it from feat-001
+1. Owner runs `/to-spec` for feat-001 (PRD M1) into a GitHub issue labelled `ready-for-agent`; link it from feat-001
+2. `/implement` feat-001 on a branch
+3. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
 ## Blockers / Risks
 
-- [ ] No GitHub repo yet: local git only, so CI, issues, labels and `/to-spec` have nowhere to go until the owner creates one
+- [x] GitHub repo created 2026-12-19: private nhson/financial-advisor, triage labels added
 
 ## Decisions Made
 
 <!-- One line per decision; link the ADR when there is one. -->
 - 2026-12-19: Python 3.13 + uv; glossary and bot copy in Vietnamese (bootstrap choice, no ADR yet)
+- 2026-12-19 (PRD grill): MVP uses Son's TPBank (only linked account; syncs in and out); design keeps a linked-account concept so users can link their own banks via SePay later
+- 2026-12-19 (PRD grill): bot gets its own SePay webhook, All events, HMAC-SHA256; existing pitask webhook left alone
+- 2026-12-19 (PRD grill): internal transfers marked by button and learned per recipient account; amount/time matching only once a second bank is linked
+- 2026-12-19 (PRD grill): budgets use calendar months; payday only triggers the savings nudge
+- 2026-12-19 (PRD grill): voice input moves to P1 (needs a separate speech-to-text service)
+- 2026-12-19 (PRD grill): start daily use after M1 + F2 + F5 (about week 3); F3+ ranked by what real use asks for
+- 2026-12-19 (PRD grill): cost cap about 200,000 VND/month, alert at 80%; Claude Haiku for parsing/categorising, Sonnet for coach chat
+- 2026-12-19 (PRD grill): MVP linking is manual config (my.sepay.vn + config file); model supports many linked accounts per user; Bank Hub later behind the same source interface
+- 2026-12-19 (PRD grill): Hoàn tiền offsets spending in a chosen category; income = Thu nhập, salary = Lương (confirmed once, then learned rule)
+- 2026-12-19 (PRD grill): categorise by learned rules → keyword list → Claude Haiku; every fix writes a rule
+- 2026-12-19 (PRD grill): flat starter list of 12 categories, editable (no parent)
+- 2026-12-19 (PRD grill): backfill last 90 days from SePay API on first run, one summary message only
+- 2026-12-19 (PRD grill): host on a Singapore VPS (Docker + Caddy), SQLite on disk, daily encrypted backup to object storage
+- 2026-12-19 (PRD grill): one Telegram message per transaction with fix button; silent during quiet hours and when a learned rule matched
+- 2026-12-19 (PRD grill): feat-001 = bot locked to Son + SePay webhook (HMAC, dedupe) + linked-account config + F2 + 90-day backfill + daily reconciliation (moved from M4) + F5
+- 2026-12-19 (PRD grill): /xoadulieu wipes transactions, rules, budgets, goals, chat; keeps linked-account config and Telegram ID; SePay's copy untouched
+- 2026-12-19 (PRD grill): encrypted VPS disk + age-encrypted backups, plain SQLite (no SQLCipher); account numbers masked in chat and LLM prompts
+- 2026-12-19 (PRD grill): coach sees last 20 messages + DB tools, no long-term memory in MVP
+- 2026-12-19 (PRD grill): gold from SJC + PNJ; deposit rates from ~10 large banks' online rates; stale data shown with its timestamp
+- 2026-12-19 (PRD grill): log user-initiated interactions to measure the 5-days-a-week criterion
+- 2026-12-19 (PRD grill): private GitHub repo financial-advisor
+- 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 

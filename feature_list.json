@@ -2,9 +2,19 @@
   "features": [
     {
       "id": "feat-001",
-      "name": "First feature, to be grilled",
-      "description": "Pick the first slice from the PRD (likely M1 plumbing) during /grill-with-docs.",
+      "name": "First build: plumbing + auto-tracking + export/delete",
+      "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: pending /to-spec.",
       "dependencies": [],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-002",
+      "name": "Web page: Gợi ý + chi tiêu theo tháng",
+      "description": "PRD F11 / ADR 0001: read-only phone-first web page with saved Gợi ý (by month) and spending by category per month; /web one-time link login, 30-day server sessions, /dangxuat. Depends on the first feature that makes Gợi ý (likely F4). Spec issue: pending /to-spec.",
+      "dependencies": [
+        "feat-001"
+      ],
       "status": "not-started",
       "evidence": ""
     }

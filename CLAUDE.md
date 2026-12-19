@@ -3,7 +3,7 @@
 "financial-advisor": A personal AI money coach on Telegram for one user (Son), fed by his own bank transactions through SePay webhooks, to test the product before any public launch.
 Stack: Python 3.13 + uv; backend service for Telegram and SePay webhooks; SQLite; LLM API (provider open). **Current phase: Phase 1.**
 Product spec: `PRD personal AI money coach MVP (Telegram + SePay).md` (features F1–F10, milestones M1–M4).
-Status: `progress.md`, `feature_list.json`, `docs/features.md`.
+Status: `progress.md`, `feature_list.json`, `docs/features.md`. System design: `docs/system-design.md`.
 
 ## Startup Workflow (every session)
 
@@ -63,7 +63,8 @@ but still get a `feature_list.json` entry and the checks in the definition of do
 
 ## Architecture rules
 
-- (none yet: add a rule each time grilling settles one; say where it is enforced, e.g. lint)
+- Every Gợi ý (suggestion) is created through one domain function that saves it, then sends it; never send a suggestion straight to Telegram. Enforced by a test that checks each suggestion message has a saved row. Why: the web page (F11) shows saved Gợi ý only. See `docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md`.
+- (add a rule each time grilling settles one; say where it is enforced, e.g. lint)
 - Use the glossary terms from `CONTEXT.md` in code and copy. UI copy is Vietnamese.
 
 ## Working rules
