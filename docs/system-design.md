@@ -152,6 +152,10 @@ The system prompt fixes the tone from the PRD: plain words, explain each financi
 
 “cơm trưa 50k” → a regex fast path for `<words> <amount>[k|tr]`; otherwise Claude Haiku with a JSON schema `{amount_vnd, memo, category, occurred_at?}`. Receipt photo → Claude Haiku vision with the same schema. The bot always echoes the parsed result with a fix button before it counts.
 
+### 5.6 Web page (F11, after feat-001)
+
+`/web` → bot creates a one-time token (stored hashed, 15-minute expiry) and replies with the link → Son opens it → the web layer swaps the token for a server-side session (30 days, cookie Secure + HttpOnly + SameSite=Lax) → server-rendered pages: Gợi ý by month, and spending by category per month from the same domain query as /chi. Đăng xuất, `/dangxuat` and /xoadulieu revoke sessions. Responses send `X-Robots-Tag: noindex`. A page view writes `interactions` (kind `web`) at most once a day. Gợi ý are written by `domain/suggestions.py`: one function saves the row, then sends it through the Messenger port (architecture rule in `CLAUDE.md`, ADR 0001).
+
 ## 6. Data model
 
 All tables have `user_id` (except `prices` and `raw_webhooks`). Money is `INTEGER` VND. Times are stored in UTC; the budget month is computed in Asia/Ho_Chi_Minh.

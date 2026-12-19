@@ -9,4 +9,13 @@ What the product does, grouped by area, with where each item stands today. Evide
 
 | ID | Feature | Status | Spec / PR |
 |---|---|---|---|
-| F1 | First feature, to be grilled | ⛔ | |
+| F2 + F5 | Auto-tracking, export/delete, plumbing (first build) | ⛔ | feat-001 |
+| F1 | AI money coach | ⛔ | |
+| F3 | Manual and receipt entry | ⛔ | |
+| F4 | Budgets and alerts | ⛔ | |
+| F6 | Savings goals and payday nudge | ⛔ | |
+| F7 | Deposit rates and gold | ⛔ | |
+| F8 | Tax helper | ⛔ | |
+| F9 | Scam check | ⛔ | |
+| F10 | Monthly health score | ⛔ | |
+| F11 | Web page: Gợi ý + monthly spending (read-only) | ⛔ | feat-002, ADR 0001 |

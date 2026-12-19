@@ -66,3 +66,9 @@ _Avoid_: rule, mapping
 **Tháng ngân sách** *(budget month)*:
 Tháng dương lịch, từ ngày 1 đến cuối tháng, giờ Việt Nam. Chi tiêu, ngân sách và điểm sức khoẻ tài chính đều tính theo tháng này, không theo kỳ lương.
 _Avoid_: kỳ lương, chu kỳ
+
+### Gợi ý
+
+**Gợi ý** *(suggestion)*:
+Một bước tiếp theo cụ thể mà bot đề xuất từ dữ liệu của chính người dùng: số tiền nên để dành khi nhận lương, còn bao nhiêu mỗi ngày đến cuối tháng, một lãi suất tiết kiệm tốt hơn. Mỗi gợi ý được lưu lại khi gửi, để xem lại trên trang web. Chỉ mang tính giáo dục, không phải tư vấn đầu tư.
+_Avoid_: khuyến nghị, lời khuyên (nghe như tư vấn tài chính có giấy phép), recommendation

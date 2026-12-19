@@ -63,7 +63,8 @@ but still get a `feature_list.json` entry and the checks in the definition of do
 
 ## Architecture rules
 
-- (none yet: add a rule each time grilling settles one; say where it is enforced, e.g. lint)
+- Every Gợi ý (suggestion) is created through one domain function that saves it, then sends it; never send a suggestion straight to Telegram. Enforced by a test that checks each suggestion message has a saved row. Why: the web page (F11) shows saved Gợi ý only. See `docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md`.
+- (add a rule each time grilling settles one; say where it is enforced, e.g. lint)
 - Use the glossary terms from `CONTEXT.md` in code and copy. UI copy is Vietnamese.
 
 ## Working rules

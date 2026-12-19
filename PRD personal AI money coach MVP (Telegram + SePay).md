@@ -59,9 +59,9 @@ Success criteria after 8 weeks of use:
 
 The MVP has 10 features for one user (Người dùng). Each user owns one or more linked accounts (Tài khoản liên kết). In the MVP the only one is Son’s personal TPBank account, linked by hand at my.sepay.vn and registered with the bot in a config file; the bot uses Son’s own SePay account and standard webhooks instead of Bank Hub. The design keeps linked accounts as a concept so that a later public version can let each user link their own banks through SePay.
 
-**In scope:** AI coach chat (voice in P1), SePay auto-tracking with 90-day backfill and daily reconciliation, manual and receipt entry (voice in P1), budgets and alerts, scam check, savings goals with payday nudges, deposit rates and gold prices, personal income tax helper, monthly health score, data export and delete, interaction log.
+**In scope:** AI coach chat (voice in P1), SePay auto-tracking with 90-day backfill and daily reconciliation, manual and receipt entry (voice in P1), budgets and alerts, scam check, savings goals with payday nudges, deposit rates and gold prices, personal income tax helper, monthly health score, data export and delete, interaction log, read-only web page for Gợi ý (suggestions) and monthly spending (F11).
 
-**Out of scope:** multiple users and sign-up, a self-serve linking flow (SePay Bank Hub), consent flows for other people, payments or investing, specific stock or fund picks, portfolio tracking, debt planner, insurance check, family mode, Zalo or web channels, mobile app, long-term coach memory.
+**Out of scope:** multiple users and sign-up, a self-serve linking flow (SePay Bank Hub), consent flows for other people, payments or investing, specific stock or fund picks, portfolio tracking, debt planner, insurance check, family mode, Zalo, a full web channel (anything beyond the read-only F11 page), mobile app, long-term coach memory.
 
 ## Functional requirements
 
@@ -79,6 +79,7 @@ Each feature ships when its acceptance criteria pass. The first build (feat-001)
 | F8 | Tax helper | /thue estimates monthly and yearly personal income tax with 2026 deductions (VND 15.5 million personal, 6.2 million per dependant) and 5 brackets; every answer is labelled as an estimate that does not replace the official tax settlement (quyết toán thuế) | Matches a hand calculation for 3 test salaries; the estimate label is always shown | P1 |
 | F9 | Scam check | Forward a message, link or account number for a risk verdict in plain words, always followed by what to do next (e.g. do not transfer; call the bank on the number printed on your card) | Flags police-impersonation, prize and high-return investment patterns in a test set; every verdict includes a next step | P1 |
 | F10 | Monthly health score | Score from savings rate, emergency fund months, budget adherence; 3 next steps | Sent on the 1st of each month with the inputs shown | P1 |
+| F11 | Web page: Gợi ý and monthly spending | A read-only, phone-first web page with (1) every Gợi ý (suggestion) the bot has sent, newest first, filtered by month, and (2) spending by category for the last 3 to 6 months as a bar chart. Login: `/web` sends a one-time link valid for 15 minutes; the session lasts 30 days; Đăng xuất, `/dangxuat` and /xoadulieu end every session. See ADR 0001 | Every Gợi ý sent in Telegram appears on the page; chart totals match /chi for the same month; an expired or reused link is refused; no account numbers on the page | P1, after feat-001 and the first suggestion feature |
 
 Budgets, /chi and the health score use the budget month (Tháng ngân sách): the calendar month in Vietnam time, not the pay cycle. Payday only triggers the savings nudge.
 
@@ -96,6 +97,8 @@ The bot answers only Son’s Telegram user ID and ignores every other chat. Free
 | /vang | Gold buy-sell prices |
 | /thue | Personal income tax estimate |
 | /diem | Latest health score |
+| /web | One-time login link to the web page (F11) |
+| /dangxuat | End every web session |
 | /export | CSV of all transactions |
 | /xoadulieu | Delete all data (asks to confirm) |
 
@@ -105,8 +108,9 @@ Message rules:
 - The message is sent silently (no sound) during quiet hours and when a learned categorisation rule matched.
 - Alerts and summaries respect quiet hours, 22:00 to 07:00 Vietnam time, except scam warnings.
 - AI answers end with a short note when they touch investing: education only, not investment advice.
-- /xoadulieu deletes transactions, categorisation rules, budgets, goals, chat history and the interaction log. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message lists in plain words what will be lost, says it cannot be undone, and says that SePay’s own copy of the data is not touched (Son controls that at my.sepay.vn). Deletion needs a deliberate act: Son must type the word “XOÁ”; a single tap is not enough.
-- Every interaction Son starts (message, command, button tap) is logged with its date, to measure the 5-days-a-week criterion.
+- /xoadulieu deletes transactions, categorisation rules, budgets, goals, Gợi ý, chat history and the interaction log, and ends every web session. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message lists in plain words what will be lost, says it cannot be undone, and says that SePay’s own copy of the data is not touched (Son controls that at my.sepay.vn). Deletion needs a deliberate act: Son must type the word “XOÁ”; a single tap is not enough.
+- Every Gợi ý (suggestion: a concrete next step such as a savings amount or money left per day) is saved when it is sent, so the web page can show its history.
+- Every interaction Son starts (message, command, button tap, web page view at most once a day) is logged with its date, to measure the 5-days-a-week criterion.
 
 ## How bank transactions arrive (SePay)
 
@@ -175,7 +179,7 @@ Daily use starts at about week 3, as soon as the first build ships. After that, 
 
 1. **M1, first build (weeks 1 to 2, feat-001):** backend, database, Telegram bot locked to Son, linked-account config, SePay webhook with HMAC check, de-duplication and test mode, F2 categorising with the fix button, 90-day backfill, daily reconciliation, F5 export and delete, interaction log. Done when a SePay test transaction appears in Telegram, categorised, and the backfill summary has arrived.
 2. **Daily use from week 3:** live with it and keep a list of what is missing.
-3. **Backlog, ranked by use:** F3 manual and receipt entry, F4 budgets and summaries, F1 coach chat, F6 goals and payday nudge, F7 rates and gold, F8 tax helper, F9 scam check, F10 health score, then voice for F1 and F3. The expected order is roughly as listed.
+3. **Backlog, ranked by use:** F3 manual and receipt entry, F4 budgets and summaries, F1 coach chat, F6 goals and payday nudge, F7 rates and gold, F8 tax helper, F9 scam check, F10 health score, then voice for F1 and F3. F11, the web page, comes once at least one feature that makes Gợi ý (likely F4) has shipped. The expected order is roughly as listed.
 4. **Review (8 weeks after daily use starts):** check the success criteria from the database.
 
 ## Path to public launch
@@ -242,5 +246,7 @@ Every table carries a `user_id` from day one.
 | prices | type (gold, deposit\_rate), provider, term, buy, sell, fetched\_at |
 | profile | user\_id, monthly\_income, payday, dependants, quiet\_hours |
 | messages | user\_id, role, text, created\_at (chat history for the coach) |
-| interactions | user\_id, kind (message, command, button), created\_at |
+| suggestions | id, user\_id, source (budget\_alert, payday, health\_score, deposit\_rate), text, month, created\_at |
+| web\_sessions | id (hashed token), user\_id, created\_at, expires\_at, revoked\_at; one-time login links stored the same way with a 15-minute expiry |
+| interactions | user\_id, kind (message, command, button, web), created\_at |
 | raw\_webhooks | payload, received\_at, processed |
