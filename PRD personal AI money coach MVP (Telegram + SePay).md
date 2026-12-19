@@ -2,6 +2,43 @@
 
 Dec 19, 2026 · @Son Ng · revised after grilling, Dec 19, 2026
 
+## In plain words
+
+A chat bot on Telegram that watches your bank account and helps you understand your money. A typical day:
+
+1. You pay 45.000đ for a coffee from your TPBank account. About a minute later the bot sends: “−45.000đ · Cà phê”, with a button to change the category if it guessed wrong.
+2. You pay cash for lunch, so the bank never sees it. You type “cơm trưa 50k” (lunch 50k) and the bot records it.
+3. You move 2 triệu to your MoMo wallet. That is not spending, only moving your own money, so you tap “Chuyển nội bộ” once. The bot remembers and won’t ask again for that wallet.
+4. You ask “tháng này tiêu bao nhiêu?” (how much did I spend this month?) and get a short answer with real totals from your own records.
+5. When your salary arrives, the bot suggests an amount to set aside. On the 1st of each month it sends a simple score of how the month went and 3 things to try next.
+
+Two things people ask first:
+
+- **Can the bot take my money?** No. It can only read the list of transactions the bank sends through SePay. It cannot send, move or withdraw money.
+- **Who can see my data?** Only your Telegram account, so anyone holding your unlocked phone could too. Turn on Telegram’s two-step verification (Settings → Privacy and Security → Two-Step Verification) so a stolen SIM or login code is not enough to get in.
+
+### Words used here
+
+| Word | Meaning |
+| --- | --- |
+| SePay | A Vietnamese service that reads your bank account and passes each transaction to the bot. You connect your bank to it once. |
+| Linked account (Tài khoản liên kết) | A bank account connected through SePay, so its transactions arrive by themselves. |
+| Money in / money out | Money arriving in the account / leaving it. Some banks only report money in to SePay, so spending from them must be typed. |
+| Memo (nội dung chuyển khoản) | The note written on a bank transfer, e.g. “tra tien an toi”. |
+| Counterpart account (tài khoản đối ứng) | The other side of a transfer: who sent you money, or whom you paid. |
+| Internal transfer (Chuyển nội bộ) | Moving money between your own accounts or wallets. Not spending, not income. |
+| Refund (Hoàn tiền) | Money paid back for something you already spent on. It lowers that spending instead of counting as income. |
+| Budget | The most you plan to spend in a category this month, e.g. 3 triệu for Ăn uống. |
+| Savings rate | The part of this month’s income you did not spend. Income 20 triệu, spending 15 triệu → 25%. |
+| Emergency fund | Money kept aside for surprises (job loss, illness), counted in months of normal spending. |
+| Term deposit (gửi tiết kiệm có kỳ hạn) | Money left at a bank for a fixed time (1, 6, 12 months…) for interest. Online rates are usually a little higher than rates at the counter. |
+| Gold buy / sell price | The dealer’s prices. When you buy gold you pay the **sell** price; when you sell it you get the **buy** price. The gap is what you lose if you buy and sell at once. |
+| Personal income tax deduction (giảm trừ gia cảnh) | Part of your income that is not taxed: VND 15.5 million a month for yourself, 6.2 million for each person you support. |
+| Tax brackets (biểu thuế lũy tiến) | Higher slices of income are taxed at higher rates; 5 slices in 2026. |
+| AI / LLM | The language model (Claude) that reads your messages and writes the answers. It sees amounts and memos, never full account numbers. |
+
+Technical details for building the bot are in the appendix.
+
 ## Overview
 
 Build a personal AI money coach as a Telegram bot, with Son as the only user, fed by his own bank transactions through SePay webhooks. It is a side project that tests the product before any public launch. Background research lives in [AI financial advisor for Vietnam: feature research](https://claude.ai/artifact/K5s95gQX49Hu2MS8THQZaY). Domain terms (Vietnamese) are defined in `CONTEXT.md`.
@@ -32,22 +69,22 @@ Each feature ships when its acceptance criteria pass. The first build (feat-001)
 
 | ID | Feature | Requirement | Acceptance criteria | Priority |
 | --- | --- | --- | --- | --- |
-| F1 | AI money coach | Answer money questions in Vietnamese by text, using Son’s own data; voice notes in P1 | Replies in under 10 seconds; answers about spending quote real totals from the database, never model guesses | P0 (voice P1) |
+| F1 | AI money coach | Answer money questions in Vietnamese by text, using Son’s own data; voice notes in P1. Answers use plain words, as to a friend: any financial term is explained in one short phrase the first time it appears, and amounts are rounded (2,3 triệu, not 2.347.500đ) unless exact figures are asked for | Replies in under 10 seconds; answers about spending quote real totals from the database, never model guesses; a reviewer with no finance background understands 9 of 10 sample answers without looking anything up | P0 (voice P1) |
 | F2 | Auto-tracking | Store every SePay transaction and categorise it; backfill the last 90 days on first run; daily reconciliation against the SePay API | A test transfer shows up in the bot within 1 minute, with category and a fix button; backfill sends one summary, not one message per transaction | P0 |
 | F3 | Manual and receipt entry | Parse “cafe 45k” and receipt photos into transactions; voice notes in P1 | 9 of 10 sample entries parse with the right amount and category | P0 (voice P1) |
-| F4 | Budgets and alerts | Monthly budget per category; alert at 80% and 100%; daily or weekly summary | Alert fires on the transaction that crosses the threshold; summary arrives at the set time | P0 |
+| F4 | Budgets and alerts | Monthly budget per category; alert at 80% and 100%, each with one concrete next step (e.g. how much is left per day until month-end); daily or weekly summary | Alert fires on the transaction that crosses the threshold; summary arrives at the set time | P0 |
 | F5 | Data export and delete | /export sends a CSV; /xoadulieu wipes all data after a confirm step | CSV opens in Excel; after delete, no transactions, rules, budgets, goals or chat remain | P0 |
-| F6 | Savings goals and payday nudge | Goals with target and date; when a salary (Lương) credit arrives, suggest an amount to set aside | Nudge arrives within 5 minutes of the salary credit; progress updates when Son confirms | P1 |
+| F6 | Savings goals and payday nudge | Goals with target and date; when a salary (Lương) payment arrives, suggest an amount to set aside | Nudge arrives within 5 minutes of the salary arriving; progress updates when Son confirms | P1 |
 | F7 | Deposit rates and gold | /laisuat shows the best rates by term; /vang shows gold buy-sell prices; optional daily gold alert | Data shows its source and time; when a fetch fails, the last value is shown with its age | P1 |
-| F8 | Tax helper | /thue estimates monthly and yearly personal income tax with 2026 deductions (VND 15.5 million personal, 6.2 million per dependant) and 5 brackets | Matches a hand calculation for 3 test salaries | P1 |
-| F9 | Scam check | Forward a message, link or account number for a risk verdict | Flags police-impersonation, prize and high-return investment patterns in a test set | P1 |
+| F8 | Tax helper | /thue estimates monthly and yearly personal income tax with 2026 deductions (VND 15.5 million personal, 6.2 million per dependant) and 5 brackets; every answer is labelled as an estimate that does not replace the official tax settlement (quyết toán thuế) | Matches a hand calculation for 3 test salaries; the estimate label is always shown | P1 |
+| F9 | Scam check | Forward a message, link or account number for a risk verdict in plain words, always followed by what to do next (e.g. do not transfer; call the bank on the number printed on your card) | Flags police-impersonation, prize and high-return investment patterns in a test set; every verdict includes a next step | P1 |
 | F10 | Monthly health score | Score from savings rate, emergency fund months, budget adherence; 3 next steps | Sent on the 1st of each month with the inputs shown | P1 |
 
 Budgets, /chi and the health score use the budget month (Tháng ngân sách): the calendar month in Vietnam time, not the pay cycle. Payday only triggers the savings nudge.
 
 ## Telegram bot
 
-The bot answers only Son’s Telegram user ID and ignores every other chat. Free text goes to the coach (voice in P1); commands are shortcuts.
+The bot answers only Son’s Telegram user ID and ignores every other chat. Free text always works: anything a command does can also be asked in ordinary words (“tháng này tiêu bao nhiêu?”), and the coach handles it (voice in P1). Commands are only shortcuts, and buttons are offered wherever a choice is needed so nothing has to be typed exactly.
 
 | Command | What it does |
 | --- | --- |
@@ -68,10 +105,10 @@ Message rules:
 - The message is sent silently (no sound) during quiet hours and when a learned categorisation rule matched.
 - Alerts and summaries respect quiet hours, 22:00 to 07:00 Vietnam time, except scam warnings.
 - AI answers end with a short note when they touch investing: education only, not investment advice.
-- /xoadulieu deletes transactions, categorisation rules, budgets, goals, chat history and the interaction log. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message says that SePay’s own copy of the data is not touched; Son controls that at my.sepay.vn.
+- /xoadulieu deletes transactions, categorisation rules, budgets, goals, chat history and the interaction log. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message lists in plain words what will be lost, says it cannot be undone, and says that SePay’s own copy of the data is not touched (Son controls that at my.sepay.vn). Deletion needs a deliberate act: Son must type the word “XOÁ”; a single tap is not enough.
 - Every interaction Son starts (message, command, button tap) is logged with its date, to measure the 5-days-a-week criterion.
 
-## Transaction ingestion via SePay webhooks
+## How bank transactions arrive (SePay)
 
 Son’s only linked account is a personal TPBank account, already connected at my.sepay.vn. TPBank syncs both money in and money out, so spending tracking works fully. The bot gets its own SePay webhook with event type All (money in and out) and HMAC-SHA256 signing. The existing webhook to another project is left alone.
 
@@ -86,24 +123,17 @@ Bank support for personal accounts, for later linked accounts ([SePay docs](http
 | VPBank (NEO), BIDV, KienlongBank, MSB, OCB | Yes | No |
 | Vietcombank, Techcombank | No personal support | No |
 
-Webhook handling ([integration guide](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook.md)):
-
-1. SePay POSTs JSON with `id`, `gateway`, `transactionDate`, `accountNumber`, `content`, `description`, `transferType` (`in` or `out`), `transferAmount`, `accumulated` and `referenceCode`.
-2. The endpoint checks the HMAC-SHA256 signature, then replies HTTP 200 with `{"success": true}` within 30 seconds. Any other reply triggers retries.
-3. It maps `accountNumber` to a linked account (and so to a user), and saves the raw payload with `id` as a unique key, so retried deliveries are ignored. Payloads for unknown accounts are stored but not processed.
-4. A background job categorises the transaction, updates budgets and goals, and sends the Telegram message.
-5. A daily job calls the SePay transaction API to catch any webhook that never arrived.
-6. On first run, the same API backfills the last 90 days, categorised, with one summary message.
+In short: each time money moves, SePay tells the bot within seconds; the bot checks the message really came from SePay, ignores repeats, files the transaction and messages Son. Once a day it double-checks with SePay that nothing was missed. Step-by-step handling is in appendix A1.
 
 Money out:
 
 - Spending (Chi tiêu) is money out minus internal transfers, minus refunds, within a budget month.
-- Internal transfers (Chuyển nội bộ) are money moved between Son’s own accounts, wallets or savings: to MoMo, another bank or a term deposit. With one linked account they appear only as money out. Son marks them with the button, and the bot learns the receiving account as a rule, so later transfers to it are flagged automatically. Matching one out and one in by amount and time applies only once a second account is linked.
+- Internal transfers (Chuyển nội bộ) are money moved between Son’s own accounts, wallets or savings: to MoMo, another bank or a term deposit. Example: Son moves 2 triệu to MoMo; that is not spending, so he taps “Chuyển nội bộ”. With one linked account they appear only as money out. Son marks them with the button, and the bot learns the receiving account as a rule, so later transfers to it are flagged automatically. Matching one out and one in by amount and time applies only once a second account is linked.
 
 Money in:
 
-- Income (Thu nhập) is money Son earned. Salary (Lương) is a kind of income. The first time a large credit arrives near payday, the bot asks “Đây có phải lương không?” and, once Son confirms, learns the sender account and memo pattern as a rule.
-- A refund (Hoàn tiền) is money paid back for earlier spending, such as a friend’s share of a meal or a shop refund. It reduces spending in a category Son chooses and does not count as income.
+- Income (Thu nhập) is money Son earned. Salary (Lương) is a kind of income. The first time a large payment arrives near payday, the bot asks “Đây có phải lương không?” and, once Son confirms, learns the sender account and memo pattern as a rule.
+- A refund (Hoàn tiền) is money paid back for earlier spending, such as a friend’s share of a meal or a shop refund. It reduces spending in a category Son chooses and does not count as income. Example: a friend sends back 150k for their half of dinner; Son taps “Hoàn tiền”, picks Ăn uống, and Ăn uống drops by 150k.
 
 Gaps to handle:
 
@@ -123,42 +153,15 @@ Each tap on “đổi danh mục” creates or updates a rule, so fixes get rare
 
 Starter categories (Danh mục) form a flat list that Son can add to or rename: Ăn uống, Cà phê, Đi chợ/Siêu thị, Di chuyển, Nhà ở & Hoá đơn, Mua sắm, Sức khoẻ, Giáo dục, Giải trí, Gia đình & Hiếu hỉ, Đầu tư/Tiết kiệm, Khác.
 
-## Architecture and data model
+## How it is built
 
-One small backend service holds everything: it receives SePay and Telegram webhooks, stores data in one database, and calls the Claude API for chat, parsing and categorising. A single user needs nothing larger.
-
-Components:
-
-1. **Bank → SePay:** SePay reads Son’s linked TPBank account and fires the webhook.
-2. **Backend service:** two webhook endpoints (SePay, Telegram), a job queue, and scheduled jobs for summaries, gold and rate refresh, reconciliation and the monthly score. The SePay layer sits behind one linked-account source interface that Bank Hub can later replace.
-3. **Database:** SQLite on local disk.
-4. **LLM API:** Claude. Haiku handles entry parsing, receipt reading, categorisation fallback and scam check; Sonnet handles coach chat. The coach sees the last 20 messages and gets database queries as tools (spending by category and month, budgets, goals, recent transactions), so numbers come from data. Voice (P1) needs a separate speech-to-text service, chosen when voice is built.
-5. **Telegram Bot API:** sends messages and buttons, receives text, photos and (P1) voice.
-6. **Price fetchers:** daily jobs pull gold prices from SJC’s official page and PNJ, and online deposit rates from about 10 large banks: Vietcombank, BIDV, VietinBank, Agribank, Techcombank, MB, ACB, VPBank, TPBank, Sacombank.
-7. **Hosting:** a small Singapore VPS running Docker with Caddy for HTTPS.
-
-Every table carries a `user_id` from day one.
-
-| Table | Key fields |
-| --- | --- |
-| users | id, telegram\_id |
-| linked\_accounts | id, user\_id, provider (sepay), bank, account\_number, label |
-| transactions | id, user\_id, linked\_account\_id, source (sepay, manual, voice, receipt), sepay\_id (unique), direction, amount\_vnd, content, occurred\_at, category, kind (spending, income, salary, refund, internal\_transfer), refund\_category |
-| categories | id, user\_id, name\_vi, keywords |
-| categorisation\_rules | id, user\_id, match\_type (counterpart\_account, memo\_keyword), match\_value, outcome (category, internal\_transfer, salary), category |
-| budgets | user\_id, category, month, limit\_vnd |
-| goals | user\_id, name, target\_vnd, due\_date, saved\_vnd |
-| prices | type (gold, deposit\_rate), provider, term, buy, sell, fetched\_at |
-| profile | user\_id, monthly\_income, payday, dependants, quiet\_hours |
-| messages | user\_id, role, text, created\_at (chat history for the coach) |
-| interactions | user\_id, kind (message, command, button), created\_at |
-| raw\_webhooks | payload, received\_at, processed |
+One small program on a rented server in Singapore holds everything: it receives messages from SePay and Telegram, keeps records in one database file, and asks Claude to read messages and write answers. Costs stay under VND 200,000 a month. Components and data tables are in appendix A2.
 
 ## Non-functional requirements
 
 The bot holds real bank data, so security matters even with one user.
 
-- **Access:** bot replies only to Son’s Telegram user ID; SePay endpoint accepts only HMAC-signed requests over HTTPS, ideally from SePay’s IP list.
+- **Access:** bot replies only to Son’s Telegram user ID, so the Telegram account is the key to the data: /start recommends turning on Telegram two-step verification. SePay endpoint accepts only HMAC-signed requests over HTTPS, ideally from SePay’s IP list.
 - **Secrets:** bot token, SePay key and LLM key live in environment variables or a secret store, never in the repository.
 - **Data:** VPS disk encrypted; plain SQLite (no SQLCipher); daily backup encrypted with `age` before upload to object storage. Account numbers are masked (`****8888`) in chat messages and LLM prompts.
 - **LLM use:** send the minimum needed (amounts, categories, memo text), never full account numbers.
@@ -197,3 +200,47 @@ To keep that path cheap now: keep `user_id` on every table, keep channel code se
 - [x] Which LLM provider and where to host? Claude (Haiku for parsing and categorising, Sonnet for chat); a Singapore VPS.
 - [x] Which SePay plan, and is its transaction quota enough for personal volume? Free (50 money-in transactions a month; money out is not counted); enough.
 - [ ] Which speech-to-text service for voice (P1)? Decide when voice is built.
+
+## Appendix: technical details
+
+### A1. Webhook handling
+
+Webhook handling ([integration guide](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook.md)):
+
+1. SePay POSTs JSON with `id`, `gateway`, `transactionDate`, `accountNumber`, `content`, `description`, `transferType` (`in` or `out`), `transferAmount`, `accumulated` and `referenceCode`.
+2. The endpoint checks the HMAC-SHA256 signature, then replies HTTP 200 with `{"success": true}` within 30 seconds. Any other reply triggers retries.
+3. It maps `accountNumber` to a linked account (and so to a user), and saves the raw payload with `id` as a unique key, so retried deliveries are ignored. Payloads for unknown accounts are stored but not processed.
+4. A background job categorises the transaction, updates budgets and goals, and sends the Telegram message.
+5. A daily job calls the SePay transaction API to catch any webhook that never arrived.
+6. On first run, the same API backfills the last 90 days, categorised, with one summary message.
+
+### A2. Architecture and data model
+
+One small backend service holds everything: it receives SePay and Telegram webhooks, stores data in one database, and calls the Claude API for chat, parsing and categorising. A single user needs nothing larger.
+
+Components:
+
+1. **Bank → SePay:** SePay reads Son’s linked TPBank account and fires the webhook.
+2. **Backend service:** two webhook endpoints (SePay, Telegram), a job queue, and scheduled jobs for summaries, gold and rate refresh, reconciliation and the monthly score. The SePay layer sits behind one linked-account source interface that Bank Hub can later replace.
+3. **Database:** SQLite on local disk.
+4. **LLM API:** Claude. Haiku handles entry parsing, receipt reading, categorisation fallback and scam check; Sonnet handles coach chat. The coach sees the last 20 messages and gets database queries as tools (spending by category and month, budgets, goals, recent transactions), so numbers come from data. Voice (P1) needs a separate speech-to-text service, chosen when voice is built.
+5. **Telegram Bot API:** sends messages and buttons, receives text, photos and (P1) voice.
+6. **Price fetchers:** daily jobs pull gold prices from SJC’s official page and PNJ, and online deposit rates from about 10 large banks: Vietcombank, BIDV, VietinBank, Agribank, Techcombank, MB, ACB, VPBank, TPBank, Sacombank.
+7. **Hosting:** a small Singapore VPS running Docker with Caddy for HTTPS.
+
+Every table carries a `user_id` from day one.
+
+| Table | Key fields |
+| --- | --- |
+| users | id, telegram\_id |
+| linked\_accounts | id, user\_id, provider (sepay), bank, account\_number, label |
+| transactions | id, user\_id, linked\_account\_id, source (sepay, manual, voice, receipt), sepay\_id (unique), direction, amount\_vnd, content, occurred\_at, category, kind (spending, income, salary, refund, internal\_transfer), refund\_category |
+| categories | id, user\_id, name\_vi, keywords |
+| categorisation\_rules | id, user\_id, match\_type (counterpart\_account, memo\_keyword), match\_value, outcome (category, internal\_transfer, salary), category |
+| budgets | user\_id, category, month, limit\_vnd |
+| goals | user\_id, name, target\_vnd, due\_date, saved\_vnd |
+| prices | type (gold, deposit\_rate), provider, term, buy, sell, fetched\_at |
+| profile | user\_id, monthly\_income, payday, dependants, quiet\_hours |
+| messages | user\_id, role, text, created\_at (chat history for the coach) |
+| interactions | user\_id, kind (message, command, button), created\_at |
+| raw\_webhooks | payload, received\_at, processed |
