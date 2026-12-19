@@ -18,7 +18,7 @@
 
 ## Blockers / Owner actions
 
-- Create a GitHub repo when ready (then add the triage labels; CI runs from there)
+- Merge the `docs/prd-grill` PR when happy
 
 ## Next Session Startup
 
@@ -28,4 +28,4 @@
 
 ## Recommended Next Step
 
-- Grill the first idea with `/grill-with-docs`.
+- PRD grilled and revised (branch `docs/prd-grill`). Owner runs `/to-spec` for feat-001.

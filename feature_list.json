@@ -2,8 +2,8 @@
   "features": [
     {
       "id": "feat-001",
-      "name": "First feature, to be grilled",
-      "description": "Pick the first slice from the PRD (likely M1 plumbing) during /grill-with-docs.",
+      "name": "First build: plumbing + auto-tracking + export/delete",
+      "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: pending /to-spec.",
       "dependencies": [],
       "status": "not-started",
       "evidence": ""

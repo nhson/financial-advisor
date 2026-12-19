@@ -15,4 +15,54 @@ _Avoid_: synonyms the code and copy must not use, and why.
 
 ## Language
 
-<!-- (no terms yet) -->
+### Người dùng và tài khoản
+
+**Người dùng** *(user)*:
+Người dùng bot để quản lý tiền của chính mình. MVP chỉ có một người dùng (Son), nhưng mọi dữ liệu đều thuộc về một người dùng.
+_Avoid_: khách hàng, chủ tài khoản (dễ nhầm với chủ tài khoản ngân hàng)
+
+**Tài khoản liên kết** *(linked account)*:
+Một tài khoản ngân hàng của người dùng được nối qua SePay để giao dịch tự chảy vào bot. MVP: tài khoản TPBank của Son, nối tay trên my.sepay.vn; bản công khai: người dùng tự nối qua SePay.
+_Avoid_: tài khoản (đứng một mình), ví, account
+
+### Giao dịch
+
+**Giao dịch** *(transaction)*:
+Một lần tiền vào hoặc ra của người dùng, dù đến tự động từ tài khoản liên kết hay được nhập tay, bằng giọng nói hoặc ảnh hoá đơn.
+_Avoid_: khoản chi (chỉ là giao dịch tiền ra không phải chuyển nội bộ), transaction
+
+**Chuyển nội bộ** *(internal transfer)*:
+Tiền chuyển giữa các tài khoản, ví hoặc sổ tiết kiệm của chính người dùng. Không bao giờ tính là chi tiêu hay thu nhập.
+_Avoid_: chuyển khoản (quá chung: mọi giao dịch ngân hàng đều là chuyển khoản)
+
+**Thu nhập** *(income)*:
+Tiền vào mà người dùng kiếm được. Không gồm chuyển nội bộ và hoàn tiền.
+_Avoid_: tiền vào (tiền vào gồm cả chuyển nội bộ và hoàn tiền)
+
+**Lương** *(salary)*:
+Loại thu nhập định kỳ từ công việc chính, được nhận ra theo quy tắc phân loại sau khi người dùng xác nhận lần đầu. Ngày nhận lương kích hoạt gợi ý tiết kiệm.
+_Avoid_: payday (chỉ dùng cho ngày, không phải khoản tiền)
+
+**Hoàn tiền** *(refund/repayment)*:
+Tiền vào trả lại một khoản đã chi (bạn bè trả phần chia tiền, cửa hàng hoàn tiền). Làm giảm chi tiêu ở danh mục người dùng chọn, không tính là thu nhập.
+_Avoid_: thu nhập khác
+
+**Chi tiêu** *(spending)*:
+Tổng giao dịch tiền ra trừ chuyển nội bộ, trừ đi hoàn tiền, trong một tháng ngân sách.
+_Avoid_: chi phí, tiêu dùng
+
+### Phân loại
+
+**Danh mục** *(category)*:
+Nhóm chi tiêu một cấp (không có danh mục con), ví dụ Ăn uống, Di chuyển, Khác. Người dùng có thể thêm hoặc đổi tên.
+_Avoid_: nhóm, loại, tag
+
+**Quy tắc phân loại** *(categorisation rule)*:
+Ghi nhớ của bot rằng giao dịch có một tài khoản nhận hoặc từ khoá nội dung nhất định thuộc một danh mục, chuyển nội bộ hay lương. Sinh ra mỗi khi người dùng sửa danh mục hoặc xác nhận lương.
+_Avoid_: rule, mapping
+
+### Ngân sách
+
+**Tháng ngân sách** *(budget month)*:
+Tháng dương lịch, từ ngày 1 đến cuối tháng, giờ Việt Nam. Chi tiêu, ngân sách và điểm sức khoẻ tài chính đều tính theo tháng này, không theo kỳ lương.
+_Avoid_: kỳ lương, chu kỳ
