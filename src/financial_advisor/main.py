@@ -76,8 +76,16 @@ def _background(app: App, test_app: App | None) -> None:
         time.sleep(WORKER_INTERVAL_SECONDS)
 
 
+def configure_logging() -> None:
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger().setLevel(logging.INFO)
+    # httpx logs each request URL at INFO, and Telegram URLs carry the bot token.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging()
     settings = load_settings()
     app, test_app, messenger = build_apps(settings)
     command = sys.argv[1] if len(sys.argv) > 1 else "serve"

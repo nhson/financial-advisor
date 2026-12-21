@@ -1,7 +1,8 @@
 """OpenRouter adapter (Classifier port): one category for a masked memo, by chat completions.
 
-All LLM calls go through OpenRouter (ADR 0002). Models are tried in order: a free model first,
-Claude Haiku when the free one is limited, down, refused by the privacy rule, or answers badly.
+All LLM calls go through OpenRouter (ADR 0002). Claude Haiku by default; when OPENROUTER_MODELS
+lists more than one model they are tried in order, e.g. a free model first and Haiku when the free
+one is limited, down, refused by the privacy rule, or answers badly.
 The fallback is done here rather than with OpenRouter's ``models`` list, whose docs do not say
 whether a privacy-rule miss triggers it. Requests may only reach providers that do not collect
 prompts, and only ones that honour the JSON schema.
@@ -21,7 +22,7 @@ from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable
 log = logging.getLogger(__name__)
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODELS = ("z-ai/glm-5.3:free", "anthropic/claude-haiku-5.5")
+DEFAULT_MODELS = ("anthropic/claude-haiku-5.5",)  # OPENROUTER_MODELS adds a free model first
 VND_PER_USD = 26_000  # OpenRouter reports cost in USD credits
 MAX_TOKENS = 2048  # room for a reasoning model's thinking before the one-line answer
 
