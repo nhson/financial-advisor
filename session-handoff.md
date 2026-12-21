@@ -2,27 +2,29 @@
 
 ## Current Objective
 
-- Goal: feat-003 LLM calls through OpenRouter (ADR 0002), and finish the live deploy of feat-001
-- Current status: OpenRouter adapter built and tested on `feat/003-openrouter`, PR open; bot deployed on Coolify (`/healthz` ok), Telegram and SePay webhooks not yet confirmed
-- Branch: `feat/003-openrouter`
+- Goal: feat-004 (Haiku default model; bot token out of the logs), then the live SePay webhook
+- Current status: feat-003 merged and verified live on the test-mode webhook; feat-004 PR open
+- Branch: `fix/004-haiku-default-and-token-logs`
 
 ## Completed This Session
 
-- [x] Guided the Coolify deploy; app live at https://money.pitask.io.vn (2026-12-21)
-- [x] Found: Coolify's dashboard health check would fail (no curl in image); `docs/deploy.md` fixed
-- [x] Switched the categoriser from the Anthropic SDK to OpenRouter (httpx): free model first, Claude Haiku fallback; 46 contract tests; LLM cost kept fractional
+- [x] Deployed on Coolify (crm-vps), https://money.pitask.io.vn (2026-12-21)
+- [x] feat-003 OpenRouter (#6): verified live 14:25 UTC: SePay test webhook 200, free model 429 → Haiku fallback, Telegram message sent
+- [x] Investigated SePay connect timeouts after the redeploy: no firewall/ban; packets arrive now; cause of the 13:59–14:25 UTC outage unknown. Installed tcpdump on crm-vps (owner approved)
+- [x] Found httpx logging Telegram URLs with the bot token at INFO; fixed in feat-004
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 98 tests; mypy strict 27 files |
-| Health | `curl https://money.pitask.io.vn/healthz` | ok | 2026-12-21 |
+| Full gate | `./init.sh` | green | 100 tests; mypy strict 28 files |
+| Live test webhook | SePay "Gửi giao dịch thử" + bot logs | 200, Telegram sent | 2026-12-21 14:25 UTC |
 
 ## Blockers / Owner actions
 
-- Merge the feat-003 PR; in Coolify replace `ANTHROPIC_API_KEY` with `OPENROUTER_API_KEY` (credits added), redeploy
-- Deploy step 6 (`set-telegram-webhook`) and step 7 (SePay test mode, then live) in `docs/deploy.md`
+- **Rotate the Telegram bot token** (@BotFather `/revoke`): it is in Coolify's container logs and was shown in a session. Then update `TELEGRAM_BOT_TOKEN`, redeploy, re-run `set-telegram-webhook`
+- Merge the feat-004 PR; check `OPENROUTER_MODELS` is not set in Coolify (so Haiku is used)
+- Live SePay webhook (deploy step 7b) and one real transfer
 
 ## Next Session Startup
 
@@ -32,4 +34,4 @@
 
 ## Recommended Next Step
 
-- After the first live categorisation: record a real OpenRouter response and a real SePay webhook as fixtures; make the SePay webhook reject the "Test send" mock (id 0); mark feat-001 and feat-003 verified live. Check `llm_usage.model` for how often Haiku had to step in, and spot-check the free model's categories.
+- Record a real SePay webhook and OpenRouter response as fixtures (from the test DB `raw_webhooks` and a logged response); make the SePay webhook reject the "Test send" mock (id 0); then pick the next feature (F3 or F4) with a grill.

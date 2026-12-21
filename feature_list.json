@@ -6,7 +6,7 @@
       "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: #2 (ready-for-agent).",
       "dependencies": [],
       "status": "done",
-      "evidence": "Branch feat/001-first-build, PR closes #2. ./init.sh green 2026-12-19: ruff, format, mypy strict (26 files), pytest 52 passed (9 SePay contract, 43 app-with-fake-ports). Code review (standards + spec) done; fixes applied. Not yet verified live: SePay test transaction, real Telegram bot, Claude categoriser."
+      "evidence": "Branch feat/001-first-build, PR closes #2. ./init.sh green 2026-12-19: ruff, format, mypy strict (26 files), pytest 52 passed (9 SePay contract, 43 app-with-fake-ports). Code review (standards + spec) done; fixes applied. Not yet verified live: SePay test transaction, real Telegram bot, Claude categoriser. Live 2026-12-21: deployed on Coolify (crm-vps); SePay test-mode webhooks delivered, stored, categorised and sent to Telegram (14:25 UTC). Live (non-test) webhook not yet checked."
     },
     {
       "id": "feat-002",
@@ -25,8 +25,18 @@
       "dependencies": [
         "feat-001"
       ],
+      "status": "done",
+      "evidence": "PR #6 merged 2026-12-21. Verified live 2026-12-21 14:25 UTC: SePay test-mode webhook 200, free model 429 -> Claude Haiku fallback 200, Telegram message sent. Default changed to Haiku in feat-004."
+    },
+    {
+      "id": "feat-004",
+      "name": "Haiku as default model; bot token out of the logs",
+      "description": "Small fix (no spec issue): OPENROUTER default back to anthropic/claude-haiku-5.5 only (free model opt-in by OPENROUTER_MODELS); httpx/httpcore INFO logging off because Telegram request URLs carry the bot token.",
+      "dependencies": [
+        "feat-003"
+      ],
       "status": "in-progress",
-      "evidence": "Branch feat/003-openrouter, PR #6. ./init.sh green 2026-12-21: ruff, format, mypy strict (27 files), pytest 98 passed (46 OpenRouter contract tests incl. fallback). Not yet called live."
+      "evidence": "Branch fix/004-haiku-default-and-token-logs. ./init.sh green 2026-12-21: mypy strict 28 files, pytest 100 passed; tests/test_logging.py fails with the fix removed."
     }
   ]
 }

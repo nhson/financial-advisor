@@ -22,7 +22,10 @@ REQUEST = ClassificationRequest(
 )
 
 
-FREE, PAID = DEFAULT_MODELS
+PAID = "anthropic/claude-haiku-5.5"
+FREE = "z-ai/glm-5.3:free"
+# Opt-in via OPENROUTER_MODELS: a free model first, Haiku when it fails.
+FALLBACK = (FREE, PAID)
 
 
 def completion(
@@ -124,14 +127,14 @@ def test_no_long_digit_run_leaves_the_process() -> None:
     assert "45.000đ" in user and "tiền ra" in user
 
 
-def test_default_is_free_model_then_claude_haiku() -> None:
-    assert DEFAULT_MODELS == ("z-ai/glm-5.3:free", "anthropic/claude-haiku-5.5")
+def test_default_is_claude_haiku_only() -> None:
+    assert DEFAULT_MODELS == (PAID,)
 
 
 def test_free_model_answers_first() -> None:
     h = Harness(ok(model=FREE, cost=0))
 
-    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.classifier(FALLBACK).classify(REQUEST) == "Ăn uống"
     assert h.models_tried() == [FREE]
     assert h.usage == [(FREE, 120, 8, 0.0)]
 
@@ -141,7 +144,7 @@ def test_falls_back_when_the_free_model_fails(status: int) -> None:
     # 404: no provider meets the privacy rule; 429: free daily limit; 5xx: free provider down.
     h = Harness(err(status), ok())
 
-    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.classifier(FALLBACK).classify(REQUEST) == "Ăn uống"
     assert h.models_tried() == [FREE, PAID]
 
 
@@ -155,7 +158,7 @@ def test_falls_back_when_the_free_model_fails(status: int) -> None:
 def test_falls_back_when_the_free_answer_is_unusable(free_answer: tuple[int, Any]) -> None:
     h = Harness(free_answer, ok())
 
-    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.classifier(FALLBACK).classify(REQUEST) == "Ăn uống"
     assert h.models_tried() == [FREE, PAID]
     assert [u[0] for u in h.usage] == [FREE, PAID]
 
@@ -172,7 +175,7 @@ def test_falls_back_after_a_connection_failure() -> None:
     classifier = OpenRouterClassifier(
         "sk-or-test",
         lambda *args: None,
-        models=DEFAULT_MODELS,
+        models=FALLBACK,
         http=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     assert classifier.classify(REQUEST) == "Khác"
@@ -183,7 +186,7 @@ def test_falls_back_after_a_connection_failure() -> None:
 def test_account_errors_do_not_fall_back(status: int) -> None:
     h = Harness(err(status), ok())
 
-    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) is None
+    assert h.classifier(FALLBACK).classify(REQUEST) is None
     assert h.models_tried() == [FREE]
 
 
@@ -191,7 +194,7 @@ def test_out_of_credit_retries_later_without_falling_back() -> None:
     h = Harness(err(402), ok())
 
     with pytest.raises(ClassifierUnavailable):
-        h.classifier(DEFAULT_MODELS).classify(REQUEST)
+        h.classifier(FALLBACK).classify(REQUEST)
     assert h.models_tried() == [FREE]
 
 
@@ -199,14 +202,14 @@ def test_all_models_down_retries_later() -> None:
     h = Harness(err(429), err(503))
 
     with pytest.raises(ClassifierUnavailable):
-        h.classifier(DEFAULT_MODELS).classify(REQUEST)
+        h.classifier(FALLBACK).classify(REQUEST)
     assert h.models_tried() == [FREE, PAID]
 
 
 def test_all_models_reject_gives_up() -> None:
     h = Harness(err(400), err(422))
 
-    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) is None
+    assert h.classifier(FALLBACK).classify(REQUEST) is None
 
 
 def test_usage_records_the_model_that_answered() -> None:
