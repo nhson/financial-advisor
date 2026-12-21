@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from financial_advisor.adapters.openrouter import DEFAULT_MODEL, OpenRouterClassifier
+from financial_advisor.adapters.openrouter import DEFAULT_MODELS, OpenRouterClassifier
 from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable
 
 CATEGORIES = ("Ăn uống", "Đi lại", "Khác")
@@ -22,11 +22,16 @@ REQUEST = ClassificationRequest(
 )
 
 
-def completion(content: str, finish_reason: str = "stop", cost: float = 0.000012) -> dict[str, Any]:
+FREE, PAID = DEFAULT_MODELS
+
+
+def completion(
+    content: str, finish_reason: str = "stop", cost: float = 0.000012, model: str = PAID
+) -> dict[str, Any]:
     return {
         "id": "gen-1",
         "object": "chat.completion",
-        "model": DEFAULT_MODEL,
+        "model": model,
         "choices": [
             {
                 "index": 0,
@@ -43,47 +48,64 @@ def error_body(code: int, message: str = "boom") -> dict[str, Any]:
 
 
 class Harness:
-    def __init__(self, status: int, body: dict[str, Any] | None = None) -> None:
+    """Answers each call with the next scripted (status, body); the last one repeats."""
+
+    def __init__(self, *script: tuple[int, dict[str, Any]]) -> None:
         self.requests: list[httpx.Request] = []
         self.usage: list[tuple[str, int, int, float]] = []
-        self.status = status
-        self.body = body or {}
+        self.script = list(script)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return httpx.Response(self.status, json=self.body)
+        status, body = self.script[min(len(self.requests), len(self.script)) - 1]
+        return httpx.Response(status, json=body)
 
-    def classifier(self, model: str = DEFAULT_MODEL) -> OpenRouterClassifier:
+    def classifier(self, models: tuple[str, ...] = (PAID,)) -> OpenRouterClassifier:
         return OpenRouterClassifier(
             "sk-or-test",
             lambda *args: self.usage.append(args),
-            model=model,
+            models=models,
             http=httpx.Client(transport=httpx.MockTransport(self.handler)),
         )
 
-    def sent(self) -> dict[str, Any]:
-        result: dict[str, Any] = json.loads(self.requests[0].content)
+    def sent(self, index: int = 0) -> dict[str, Any]:
+        result: dict[str, Any] = json.loads(self.requests[index].content)
         return result
+
+    def models_tried(self) -> list[str]:
+        return [self.sent(i)["model"] for i in range(len(self.requests))]
+
+
+def ok(content: str = '{"category": "Ăn uống"}', **kwargs: Any) -> tuple[int, dict[str, Any]]:
+    return 200, completion(content, **kwargs)
+
+
+def err(status: int) -> tuple[int, dict[str, Any]]:
+    return status, error_body(status)
 
 
 def test_returns_the_category_and_records_usage_in_vnd() -> None:
-    h = Harness(200, completion('{"category": "Ăn uống"}'))
+    h = Harness(ok())
 
     assert h.classifier().classify(REQUEST) == "Ăn uống"
     # cost is in USD credits: 0.000012 USD * 26,000 VND/USD = 0.312đ, kept fractional so a
     # month of sub-1đ calls still adds up for the cost alert
-    assert h.usage == [(DEFAULT_MODEL, 120, 8, 0.312)]
+    assert h.usage == [(PAID, 120, 8, 0.312)]
 
 
 def test_request_shape() -> None:
-    h = Harness(200, completion('{"category": "Khác"}'))
+    h = Harness(ok())
     h.classifier().classify(REQUEST)
 
     request = h.requests[0]
     assert str(request.url) == "https://openrouter.ai/api/v1/chat/completions"
     assert request.headers["Authorization"] == "Bearer sk-or-test"
     body = h.sent()
-    assert body["model"] == "anthropic/claude-haiku-5.5"
+    assert body["model"] == PAID
+    assert "models" not in body  # fallback is ours, see test_falls_back_*
+    # max_tokens, not max_completion_tokens: the free endpoint only supports the former, and
+    # require_parameters would silently rule it out.
+    assert body["max_tokens"] == 2048 and "max_completion_tokens" not in body
     # Only providers that keep no prompts for training, and only ones that honour the schema.
     assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
     schema = body["response_format"]["json_schema"]
@@ -94,7 +116,7 @@ def test_request_shape() -> None:
 
 
 def test_no_long_digit_run_leaves_the_process() -> None:
-    h = Harness(200, completion('{"category": "Khác"}'))
+    h = Harness(ok())
     h.classifier().classify(REQUEST)
 
     user = h.sent()["messages"][1]["content"]
@@ -102,12 +124,97 @@ def test_no_long_digit_run_leaves_the_process() -> None:
     assert "45.000đ" in user and "tiền ra" in user
 
 
-def test_model_comes_from_config() -> None:
-    h = Harness(200, completion('{"category": "Khác"}'))
-    h.classifier(model="google/gemini-flash").classify(REQUEST)
+def test_default_is_free_model_then_claude_haiku() -> None:
+    assert DEFAULT_MODELS == ("z-ai/glm-5.3:free", "anthropic/claude-haiku-5.5")
 
-    assert h.sent()["model"] == "google/gemini-flash"
-    assert h.usage[0][0] == "google/gemini-flash"
+
+def test_free_model_answers_first() -> None:
+    h = Harness(ok(model=FREE, cost=0))
+
+    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.models_tried() == [FREE]
+    assert h.usage == [(FREE, 120, 8, 0.0)]
+
+
+@pytest.mark.parametrize("status", [400, 404, 408, 413, 422, 429, 500, 502, 503, 524, 529])
+def test_falls_back_when_the_free_model_fails(status: int) -> None:
+    # 404: no provider meets the privacy rule; 429: free daily limit; 5xx: free provider down.
+    h = Harness(err(status), ok())
+
+    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.models_tried() == [FREE, PAID]
+
+
+@pytest.mark.parametrize(
+    "free_answer",
+    [
+        ok('{"category": "Không có"}', model=FREE),
+        ok('{"category": "Ăn', finish_reason="length", model=FREE),
+    ],
+)
+def test_falls_back_when_the_free_answer_is_unusable(free_answer: tuple[int, Any]) -> None:
+    h = Harness(free_answer, ok())
+
+    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) == "Ăn uống"
+    assert h.models_tried() == [FREE, PAID]
+    assert [u[0] for u in h.usage] == [FREE, PAID]
+
+
+def test_falls_back_after_a_connection_failure() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content)["model"])
+        if len(calls) == 1:
+            raise httpx.ConnectTimeout("slow", request=request)
+        return httpx.Response(200, json=completion('{"category": "Khác"}'))
+
+    classifier = OpenRouterClassifier(
+        "sk-or-test",
+        lambda *args: None,
+        models=DEFAULT_MODELS,
+        http=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    assert classifier.classify(REQUEST) == "Khác"
+    assert calls == [FREE, PAID]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_account_errors_do_not_fall_back(status: int) -> None:
+    h = Harness(err(status), ok())
+
+    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) is None
+    assert h.models_tried() == [FREE]
+
+
+def test_out_of_credit_retries_later_without_falling_back() -> None:
+    h = Harness(err(402), ok())
+
+    with pytest.raises(ClassifierUnavailable):
+        h.classifier(DEFAULT_MODELS).classify(REQUEST)
+    assert h.models_tried() == [FREE]
+
+
+def test_all_models_down_retries_later() -> None:
+    h = Harness(err(429), err(503))
+
+    with pytest.raises(ClassifierUnavailable):
+        h.classifier(DEFAULT_MODELS).classify(REQUEST)
+    assert h.models_tried() == [FREE, PAID]
+
+
+def test_all_models_reject_gives_up() -> None:
+    h = Harness(err(400), err(422))
+
+    assert h.classifier(DEFAULT_MODELS).classify(REQUEST) is None
+
+
+def test_usage_records_the_model_that_answered() -> None:
+    # OpenRouter may serve a different variant; it reports the one it billed in "model".
+    h = Harness(ok(model="anthropic/claude-haiku-5.5-20261007"))
+    h.classifier().classify(REQUEST)
+
+    assert h.usage[0][0] == "anthropic/claude-haiku-5.5-20261007"
 
 
 @pytest.mark.parametrize(
@@ -115,11 +222,11 @@ def test_model_comes_from_config() -> None:
     ['{"category": "Không có"}', "not json", '["Ăn uống"]', ""],
 )
 def test_unusable_answer_is_none(content: str) -> None:
-    assert Harness(200, completion(content)).classifier().classify(REQUEST) is None
+    assert Harness(ok(content)).classifier().classify(REQUEST) is None
 
 
 def test_cut_off_answer_is_none() -> None:
-    h = Harness(200, completion('{"category": "Ăn', finish_reason="length"))
+    h = Harness(ok('{"category": "Ăn', finish_reason="length"))
     assert h.classifier().classify(REQUEST) is None
 
 
@@ -128,17 +235,17 @@ def test_transient_errors_retry_later(status: int) -> None:
     # 402 (out of credits) also retries: filing under "Khác" would be wrong, and the job
     # worker alerts Son after repeated failures.
     with pytest.raises(ClassifierUnavailable):
-        Harness(status, error_body(status)).classifier().classify(REQUEST)
+        Harness(err(status)).classifier().classify(REQUEST)
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 413, 422])
 def test_permanent_errors_give_up(status: int) -> None:
-    assert Harness(status, error_body(status)).classifier().classify(REQUEST) is None
+    assert Harness(err(status)).classifier().classify(REQUEST) is None
 
 
 def test_error_inside_a_200_response() -> None:
     with pytest.raises(ClassifierUnavailable):
-        Harness(200, error_body(502)).classifier().classify(REQUEST)
+        Harness((200, error_body(502))).classifier().classify(REQUEST)
 
 
 def test_connection_failure_retries_later() -> None:

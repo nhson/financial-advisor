@@ -37,7 +37,7 @@ backfill on first start). Data lives in SQLite under `/data`.
      | `SEPAY_TEST_WEBHOOK_SECRET` | another random string, for SePay test mode |
      | `SEPAY_API_TOKEN` | from my.sepay.vn |
      | `OPENROUTER_API_KEY` | openrouter.ai → Keys (add credits first) |
-     | `OPENROUTER_MODEL` | optional; default `anthropic/claude-haiku-5.5` |
+     | `OPENROUTER_MODELS` | optional, comma-separated, tried in order; default `z-ai/glm-5.3:free,anthropic/claude-haiku-5.5` |
 
      Leave `DATABASE_PATH`, `TEST_DATABASE_PATH`, `LINKED_ACCOUNTS_FILE`, `HOST` and `PORT` to the
      Dockerfile defaults.

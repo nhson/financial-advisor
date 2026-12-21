@@ -57,13 +57,13 @@
 - 2026-12-19 (PRD grill): private GitHub repo financial-advisor
 - 2026-12-19 (feat-001 build): rules match memo keys only (SePay has no counterpart account); money-in gets Đổi danh mục as a kind picker and keeps Chuyển nội bộ; "Không" to the salary question is learned as an income rule; a Claude outage retries the job instead of filing under Khác; /xoadulieu also wipes raw payloads and blocks re-import of older transactions
 - 2026-12-19 (feat-001 spec): test seams = app with fake ports (primary) + SePay adapter contract (recorded in `CLAUDE.md`); hourly 48 h reconciliation; minimal /start; free text gets a "what I can do" reply; salary question threshold 5.000.000đ until F6 adds payday
-- 2026-12-21: all LLM calls go through OpenRouter, default `anthropic/claude-haiku-5.5`, model by env var, no-data-collection providers only ([ADR 0002](docs/adr/0002-goi-llm-qua-openrouter.md))
+- 2026-12-21: all LLM calls go through OpenRouter; categoriser tries `z-ai/glm-5.3:free` first, then `anthropic/claude-haiku-5.5` (fallback done in the adapter), list by `OPENROUTER_MODELS`; no-data-collection providers only ([ADR 0002](docs/adr/0002-goi-llm-qua-openrouter.md))
 - 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 
-- `./init.sh` (2026-12-21, feat-003): green. ruff, ruff format, mypy strict 27 files, pytest 77 passed
+- `./init.sh` (2026-12-21, feat-003): green. ruff, ruff format, mypy strict 27 files, pytest 98 passed
 
 ## Notes for Next Session
 

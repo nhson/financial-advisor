@@ -236,7 +236,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 2. **One process with a SQLite job table**, not Redis or a managed queue.
 3. **Ports-and-adapters layout** as in section 4.
 4. **Python libraries:** an ASGI framework (Starlette or FastAPI), python-telegram-bot in webhook mode mounted on our own route, `httpx` for SePay, OpenRouter and scrapers. Exact APIs not yet checked against current docs.
-5. **Models:** all through OpenRouter ([ADR 0002](adr/0002-goi-llm-qua-openrouter.md)): `anthropic/claude-haiku-5.5` for categorising, parsing, receipts and scam check; `anthropic/claude-sonnet-5.5` for coach chat.
+5. **Models:** all through OpenRouter ([ADR 0002](adr/0002-goi-llm-qua-openrouter.md)): `z-ai/glm-5.3:free` then `anthropic/claude-haiku-5.5` for categorising, Haiku for parsing, receipts and scam check; `anthropic/claude-sonnet-5.5` for coach chat.
 
 ## 12. Open items to verify in M1
 
