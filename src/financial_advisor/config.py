@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from financial_advisor.adapters.openrouter import DEFAULT_MODEL
 from financial_advisor.app.service import AppConfig, LinkedAccountConfig
 
 
@@ -21,6 +22,8 @@ class Settings:
     telegram_webhook_path: str
     public_base_url: str
     sepay_api_token: str
+    openrouter_api_key: str
+    openrouter_model: str
     database_path: Path
     sepay_test_webhook_secret: str | None
     test_database_path: Path
@@ -69,6 +72,8 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         telegram_webhook_path=env.get("TELEGRAM_WEBHOOK_PATH", "/webhooks/telegram"),
         public_base_url=env.get("PUBLIC_BASE_URL", "").rstrip("/"),
         sepay_api_token=_required(env, "SEPAY_API_TOKEN"),
+        openrouter_api_key=_required(env, "OPENROUTER_API_KEY"),
+        openrouter_model=env.get("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL,
         database_path=Path(env.get("DATABASE_PATH", "data/financial-advisor.db")),
         sepay_test_webhook_secret=env.get("SEPAY_TEST_WEBHOOK_SECRET") or None,
         test_database_path=Path(env.get("TEST_DATABASE_PATH", "data/test-mode.db")),

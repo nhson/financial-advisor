@@ -7,10 +7,9 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 
-import anthropic
 import uvicorn
 
-from financial_advisor.adapters.claude import ClaudeClassifier
+from financial_advisor.adapters.openrouter import OpenRouterClassifier
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import TelegramMessenger
 from financial_advisor.app.service import App
@@ -32,9 +31,10 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
     messenger = TelegramMessenger(settings.telegram_bot_token)
     api = SepayApi(settings.sepay_api_token)
     usage_sink: list[App] = []
-    classifier = ClaudeClassifier(
-        anthropic.Anthropic(),
+    classifier = OpenRouterClassifier(
+        settings.openrouter_api_key,
         lambda model, i, o, cost: usage_sink[0].record_llm_usage(model, i, o, cost),
+        model=settings.openrouter_model,
     )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     source = SepaySource(settings.sepay_webhook_secret, api)

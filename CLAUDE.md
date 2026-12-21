@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 "financial-advisor": A personal AI money coach on Telegram for one user (Son), fed by his own bank transactions through SePay webhooks, to test the product before any public launch.
-Stack: Python 3.13 + uv; backend service for Telegram and SePay webhooks; SQLite; LLM API (provider open). **Current phase: Phase 1.**
+Stack: Python 3.13 + uv; backend service for Telegram and SePay webhooks; SQLite; LLMs via OpenRouter (Claude by default, ADR 0002). **Current phase: Phase 1.**
 Product spec: `PRD personal AI money coach MVP (Telegram + SePay).md` (features F1–F10, milestones M1–M4).
 Status: `progress.md`, `feature_list.json`, `docs/features.md`. System design: `docs/system-design.md`.
 
@@ -71,6 +71,8 @@ Agreed during `/to-spec` for feat-001. `/tdd` works at these seams; add a new on
    its inputs). Assert only what Son could observe: messages and buttons sent, the /export CSV, state after /xoadulieu, what reached the LLM.
 2. **SePay adapter contract.** Recorded real-format webhook payloads and v2 API responses as fixtures: signature verify (good, bad,
    stale timestamp) and payload → transaction. This is what catches a wrong fake in seam 1.
+3. **OpenRouter adapter contract** (feat-003). Fake HTTP transport with documented-format responses: the request we send
+   (privacy routing, JSON schema, masked memo) and how each response maps (category, None, or retry later).
 
 Pure domain helpers (money formatting, budget month) are covered through seam 1; a small table test is fine when it is clearer.
 

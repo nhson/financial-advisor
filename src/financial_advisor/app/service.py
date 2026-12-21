@@ -166,9 +166,12 @@ class App:
         return True
 
     def record_llm_usage(
-        self, model: str, input_tokens: int, output_tokens: int, cost_vnd: int
+        self, model: str, input_tokens: int, output_tokens: int, cost_vnd: float
     ) -> None:
-        """Metered now so the 80% cost alert can be added later from this table."""
+        """Metered now so the 80% cost alert can be added later from this table.
+
+        One call costs well under 1đ, so the cost is kept fractional (SQLite stores it as REAL).
+        """
         with self.db.connect() as conn:
             conn.execute(
                 """INSERT INTO llm_usage

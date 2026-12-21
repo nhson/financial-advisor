@@ -18,7 +18,9 @@ backfill on first start). Data lives in SQLite under `/data`.
 4. **Coolify → New Resource → Private repository (GitHub App)** → `nhson/financial-advisor`,
    branch `main`, build pack **Dockerfile**.
    - **Domains:** `https://money.pitask.io.vn`. **Ports exposes:** `8000`.
-   - **Health check:** path `/healthz`, port `8000`.
+   - **Health check:** leave Coolify's own health check **disabled**. The image has no `curl`/`wget`,
+     so Coolify's HTTP check would always fail; while it is off, Coolify uses the Dockerfile
+     `HEALTHCHECK` (Python, hits `/healthz`).
    - **Persistent storage:** a volume mounted at `/data`.
    - **File mount:** `/config/linked_accounts.toml`, content from
      `config/linked_accounts.example.toml` with the real account number.
@@ -34,7 +36,8 @@ backfill on first start). Data lives in SQLite under `/data`.
      | `SEPAY_WEBHOOK_SECRET` | a long random string; the same value goes into SePay's HMAC key |
      | `SEPAY_TEST_WEBHOOK_SECRET` | another random string, for SePay test mode |
      | `SEPAY_API_TOKEN` | from my.sepay.vn |
-     | `ANTHROPIC_API_KEY` | Claude API key |
+     | `OPENROUTER_API_KEY` | openrouter.ai → Keys (add credits first) |
+     | `OPENROUTER_MODEL` | optional; default `anthropic/claude-haiku-5.5` |
 
      Leave `DATABASE_PATH`, `TEST_DATABASE_PATH`, `LINKED_ACCOUNTS_FILE`, `HOST` and `PORT` to the
      Dockerfile defaults.

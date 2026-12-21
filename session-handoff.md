@@ -2,26 +2,27 @@
 
 ## Current Objective
 
-- Goal: feat-001 First build (spec: issue #2)
-- Current status: built and tested on `feat/001-first-build`; PR open (closes #2); not yet run against live services.
-- Branch: `feat/001-first-build`
+- Goal: feat-003 LLM calls through OpenRouter (ADR 0002), and finish the live deploy of feat-001
+- Current status: OpenRouter adapter built and tested on `feat/003-openrouter`, PR open; bot deployed on Coolify (`/healthz` ok), Telegram and SePay webhooks not yet confirmed
+- Branch: `feat/003-openrouter`
 
 ## Completed This Session
 
-- [x] Grilled the read-only web page (F11, feat-002, ADR 0001); merged in PR #1 (2026-12-19)
-- [x] Published feat-001 spec as issue #2 with the agreed test seams (2026-12-19)
-- [x] Implemented feat-001 with TDD at both seams; code review (standards + spec) and fixes (2026-12-19)
+- [x] Guided the Coolify deploy; app live at https://money.pitask.io.vn (2026-12-21)
+- [x] Found: Coolify's dashboard health check would fail (no curl in image); `docs/deploy.md` fixed
+- [x] Switched the categoriser from the Anthropic SDK to OpenRouter (httpx), 25 contract tests; LLM cost kept fractional
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 52 tests (9 contract, 43 app seam); mypy strict 26 files |
+| Full gate | `./init.sh` | green | 77 tests; mypy strict 27 files |
+| Health | `curl https://money.pitask.io.vn/healthz` | ok | 2026-12-21 |
 
 ## Blockers / Owner actions
 
-- Review and merge the feat-001 PR
-- Before testing for real: SePay webhook (All events, HMAC) and API token; Telegram bot token; Anthropic key; VPS + Caddy
+- Merge the feat-003 PR; in Coolify replace `ANTHROPIC_API_KEY` with `OPENROUTER_API_KEY` (credits added), redeploy
+- Deploy step 6 (`set-telegram-webhook`) and step 7 (SePay test mode, then live) in `docs/deploy.md`
 
 ## Next Session Startup
 
@@ -31,4 +32,4 @@
 
 ## Recommended Next Step
 
-- After merge: deploy, `financial-advisor set-telegram-webhook`, point a SePay test-mode webhook at `/webhooks/sepay-test`, send a test transaction, then the live webhook. Replace SePay fixtures with recorded payloads. Next feature from the backlog: F3 manual entry or F4 budgets, by what daily use asks for.
+- After the first live categorisation: record a real OpenRouter response and a real SePay webhook as fixtures; make the SePay webhook reject the "Test send" mock (id 0); mark feat-001 and feat-003 verified live.

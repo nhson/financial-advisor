@@ -1,0 +1,9 @@
+# Gọi mọi LLM qua OpenRouter thay vì gọi thẳng Anthropic API
+
+PRD chọn Claude Haiku để phân loại và Claude Sonnet cho trò chuyện với coach, gọi thẳng Anthropic API bằng SDK `anthropic`. Son muốn dùng một khoá và một nơi trả tiền cho mọi mô hình, và giữ quyền đổi mô hình mà không phải sửa code.
+
+Decision: Mọi lời gọi LLM (phân loại bây giờ; nhập tay, đọc hoá đơn, coach và kiểm tra lừa đảo về sau) đi qua OpenRouter, endpoint chat completions, gọi bằng `httpx` (bỏ SDK `anthropic`). Mặc định vẫn là Claude: `anthropic/claude-haiku-5.5` để phân loại (cùng giá với Anthropic trực tiếp), mô hình đổi được bằng biến môi trường `OPENROUTER_MODEL`. Mọi yêu cầu gửi kèm `provider.data_collection = "deny"` (chỉ đến nhà cung cấp không lưu hay dùng prompt để huấn luyện) và `provider.require_parameters = true` (chỉ đến nhà cung cấp hỗ trợ JSON schema). Nội dung chuyển khoản vẫn được che số dài trước khi gửi. Chi phí lấy từ `usage.cost` OpenRouter trả về (USD), quy ra đồng và giữ phần lẻ.
+
+Considered and rejected: giữ Anthropic API trực tiếp (hai khoá và hai hoá đơn khi muốn thử mô hình khác); chỉ chuyển phần phân loại, để coach quyết sau (hai nhà cung cấp trong một ứng dụng một người dùng); đổi sang mô hình rẻ hơn ngay (chất lượng với nội dung chuyển khoản tiếng Việt chưa được thử); `provider.zdr = true` (chặt hơn nhưng có thể không còn nhà cung cấp nào cho Claude; xem lại nếu cần).
+
+Consequences: Thêm một bên trung gian thấy nội dung chuyển khoản (đã che số). Khi OpenRouter hết tiền (402) hay quá tải, việc phân loại thử lại sau và báo Son sau 5 lần lỗi, không xếp bừa vào "Khác". Nếu không nhà cung cấp nào thoả điều kiện riêng tư, yêu cầu lỗi thay vì gửi đi nơi khác. Hợp đồng adapter được kiểm bằng `tests/test_openrouter_contract.py`; câu trả lời mẫu theo tài liệu, thay bằng câu trả lời ghi lại từ lần gọi thật đầu tiên.

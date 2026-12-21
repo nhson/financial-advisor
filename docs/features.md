@@ -9,7 +9,8 @@ What the product does, grouped by area, with where each item stands today. Evide
 
 | ID | Feature | Status | Spec / PR |
 |---|---|---|---|
-| F2 + F5 | Auto-tracking, export/delete, plumbing (first build) | 🟡 built and tested; not yet run against live SePay/Telegram/Claude | feat-001, #2 |
+| F2 + F5 | Auto-tracking, export/delete, plumbing (first build) | 🟡 built and tested; deployed; live SePay test pending | feat-001, #2 |
+| — | LLM calls through OpenRouter (ADR 0002) | 🟡 built and tested; not yet called live | feat-003 |
 | F1 | AI money coach | ⛔ | |
 | F3 | Manual and receipt entry | ⛔ | |
 | F4 | Budgets and alerts | ⛔ | |
