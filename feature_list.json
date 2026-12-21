@@ -35,8 +35,8 @@
       "dependencies": [
         "feat-003"
       ],
-      "status": "in-progress",
-      "evidence": "Branch fix/004-haiku-default-and-token-logs. ./init.sh green 2026-12-21: mypy strict 28 files, pytest 100 passed; tests/test_logging.py fails with the fix removed."
+      "status": "done",
+      "evidence": "PR #7 merged 2026-12-21 (00ab175), deployed: 0 log lines with the Telegram token; token rotated (sha256 fingerprint differs from the leaked one); getWebhookInfo url set, 0 pending; OPENROUTER_MODELS unset so Haiku is used. ./init.sh green: mypy strict 28 files, pytest 100 passed."
     }
   ]
 }

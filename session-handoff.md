@@ -2,29 +2,31 @@
 
 ## Current Objective
 
-- Goal: feat-004 (Haiku default model; bot token out of the logs), then the live SePay webhook
-- Current status: feat-003 merged and verified live on the test-mode webhook; feat-004 PR open
-- Branch: `fix/004-haiku-default-and-token-logs`
+- Goal: get SePay webhooks to reach the bot reliably, then the live SePay webhook (PRD M1 done-when)
+- Current status: bot deployed (`00ab175`) and working end to end when a webhook arrives; most SePay deliveries are dropped before they reach crm-vps
+- Branch: none in progress (status docs PR only)
 
 ## Completed This Session
 
-- [x] Deployed on Coolify (crm-vps), https://money.pitask.io.vn (2026-12-21)
-- [x] feat-003 OpenRouter (#6): verified live 14:25 UTC: SePay test webhook 200, free model 429 → Haiku fallback, Telegram message sent
-- [x] Investigated SePay connect timeouts after the redeploy: no firewall/ban; packets arrive now; cause of the 13:59–14:25 UTC outage unknown. Installed tcpdump on crm-vps (owner approved)
-- [x] Found httpx logging Telegram URLs with the bot token at INFO; fixed in feat-004
+- [x] Deployed on Coolify (crm-vps), https://money.pitask.io.vn
+- [x] feat-003 OpenRouter (#6) and feat-004 Haiku default + bot token out of logs (#7), both deployed and checked live
+- [x] Bot token rotated by owner; verified by fingerprint; Telegram webhook re-registered
+- [x] SePay timeout investigation: tcpdump shows no packets from SePay while it reports connect timeouts; upstream drop (Webico or route)
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
 | Full gate | `./init.sh` | green | 100 tests; mypy strict 28 files |
-| Live test webhook | SePay "Gửi giao dịch thử" + bot logs | 200, Telegram sent | 2026-12-21 14:25 UTC |
+| Live test webhook | SePay simulate + bot logs | 200, Haiku, Telegram sent | 2026-12-21 14:25 UTC |
+| Token in logs | `docker logs … \| grep -c api.telegram.org/bot` | 0 | after `00ab175` |
+| SePay reachability | `tcpdump` on eth0, 3 min ×3 | no SePay packets during timeouts | 2026-12-21 ~14:40–14:48 UTC |
 
 ## Blockers / Owner actions
 
-- **Rotate the Telegram bot token** (@BotFather `/revoke`): it is in Coolify's container logs and was shown in a session. Then update `TELEGRAM_BOT_TOKEN`, redeploy, re-run `set-telegram-webhook`
-- Merge the feat-004 PR; check `OPENROUTER_MODELS` is not set in Coolify (so Haiku is used)
-- Live SePay webhook (deploy step 7b) and one real transfer
+- Webico ticket (text in the session: SePay IPs, 103.130.219.206, connect timeouts since ~13:40 UTC 2026-12-21)
+- Ask SePay support which IPs test-mode webhooks use and whether they see a route problem
+- Set up the live SePay webhook (deploy step 7b); hourly reconciliation covers missed deliveries
 
 ## Next Session Startup
 
@@ -34,4 +36,5 @@
 
 ## Recommended Next Step
 
-- Record a real SePay webhook and OpenRouter response as fixtures (from the test DB `raw_webhooks` and a logged response); make the SePay webhook reject the "Test send" mock (id 0); then pick the next feature (F3 or F4) with a grill.
+- After Webico/SePay reply: repeat the tcpdump capture (`ssh crm-vps`, filter on SePay IPs) while simulating. If still blocked, consider a Cloudflare proxy in front of money.pitask.io.vn.
+- Code follow-ups: record a real SePay webhook and OpenRouter response as fixtures; reject the SePay "Test send" mock (id 0).
