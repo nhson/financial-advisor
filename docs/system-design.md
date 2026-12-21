@@ -22,7 +22,7 @@ flowchart LR
     App -->|reconcile: GET /v2/transactions| SePay
     Son((Son)) <-->|messages, buttons, photos| Telegram
     Telegram <-->|webhook in, Bot API out| App
-    App -->|classify, parse, chat| Claude[Claude API]
+    App -->|classify, parse, chat| LLM[OpenRouter → Claude]
     App -->|daily fetch| Prices[SJC, PNJ, bank rate pages]
     App -->|nightly encrypted backup| Store[(Object storage)]
 ```
@@ -196,7 +196,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 | Forged Telegram call | Telegram webhook secret token header checked on every request; random webhook path |
 | Other Telegram users | Only `telegram_id` in `users` is served; everyone else gets no reply |
 | Lost phone / hijacked Telegram | /start recommends Telegram two-step verification; /xoadulieu needs typed “XOÁ” |
-| Data sent to the LLM | Claude adapter masks account numbers (`****8888`) and drops names it doesn’t need; unit test asserts no 6+ digit runs leave the process |
+| Data sent to the LLM | OpenRouter adapter sends only to providers that collect no prompts (`data_collection: deny`) and masks account numbers (`****8888`) and drops names it doesn’t need; unit test asserts no 6+ digit runs leave the process |
 | Disk theft / provider access | Encrypted volume; backups are `age`-encrypted before upload; the key stays off the server |
 | Secrets in git | `.env` on the server only, `.gitignore`d; CI secret scan |
 
@@ -235,8 +235,8 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 1. **Reconcile hourly over the last 48 h**, not daily as the PRD says. SePay advises every 15–30 minutes, because deliveries stop after about 7 retries in 33 minutes. Hourly API calls cost nothing extra.
 2. **One process with a SQLite job table**, not Redis or a managed queue.
 3. **Ports-and-adapters layout** as in section 4.
-4. **Python libraries:** an ASGI framework (Starlette or FastAPI), python-telegram-bot in webhook mode mounted on our own route, the official `anthropic` SDK, `httpx` for SePay and scrapers. Exact APIs not yet checked against current docs.
-5. **Models:** `claude-haiku-5-5` for categorising, parsing, receipts and scam check; `claude-sonnet-5-5` for coach chat.
+4. **Python libraries:** an ASGI framework (Starlette or FastAPI), python-telegram-bot in webhook mode mounted on our own route, `httpx` for SePay, OpenRouter and scrapers. Exact APIs not yet checked against current docs.
+5. **Models:** all through OpenRouter ([ADR 0002](adr/0002-goi-llm-qua-openrouter.md)): `z-ai/glm-5.3:free` then `anthropic/claude-haiku-5.5` for categorising, Haiku for parsing, receipts and scam check; `anthropic/claude-sonnet-5.5` for coach chat.
 
 ## 12. Open items to verify in M1
 

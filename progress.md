@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-19
-**Active Feature:** feat-001 First build (built on `feat/001-first-build`, PR open, awaiting merge and live check)
+**Last Updated:** 2026-12-21
+**Active Feature:** feat-003 LLM calls through OpenRouter (branch `feat/003-openrouter`, PR open)
 
 ## Status
 
@@ -12,13 +12,18 @@
 - [x] uv package skeleton (`src/financial_advisor/`, `tests/test_smoke.py`, ruff/mypy strict/pytest) (2026-12-19)
 - [x] Harness added (2026-12-19): `CLAUDE.md`, `progress.md`, `feature_list.json`, `session-handoff.md`, `init.sh`, `CONTEXT.md`, `docs/`, CI
 
+- [x] feat-001 merged (#4); Dockerfile + Coolify runbook merged (#5) (2026-12-19)
+- [x] Deployed on Coolify (crm-vps) at money.pitask.io.vn: /healthz ok, Let's Encrypt cert (2026-12-21)
+
 ### What's In Progress
 
-- [ ] feat-001 PR review/merge, then the live check: SePay test transaction reaches Telegram categorised, backfill summary arrives (PRD M1 done-when)
+- [ ] feat-003 OpenRouter switch: PR open; after merge set `OPENROUTER_API_KEY` in Coolify and redeploy
+- [ ] Live check for feat-001: Telegram webhook registered, SePay test-mode then live webhook, categorised message arrives (PRD M1 done-when)
 
 ### What's Next
 
-1. Owner merges the feat-001 PR, deploys (VPS + Caddy, `.env`, `config/linked_accounts.toml`), runs `financial-advisor set-telegram-webhook`, sends a SePay test transaction
+1. Owner merges feat-003, adds `OPENROUTER_API_KEY`, redeploys; finishes deploy steps 6–7 (`docs/deploy.md`)
+2. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 3. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
 ## Blockers / Risks
@@ -52,13 +57,16 @@
 - 2026-12-19 (PRD grill): private GitHub repo financial-advisor
 - 2026-12-19 (feat-001 build): rules match memo keys only (SePay has no counterpart account); money-in gets Đổi danh mục as a kind picker and keeps Chuyển nội bộ; "Không" to the salary question is learned as an income rule; a Claude outage retries the job instead of filing under Khác; /xoadulieu also wipes raw payloads and blocks re-import of older transactions
 - 2026-12-19 (feat-001 spec): test seams = app with fake ports (primary) + SePay adapter contract (recorded in `CLAUDE.md`); hourly 48 h reconciliation; minimal /start; free text gets a "what I can do" reply; salary question threshold 5.000.000đ until F6 adds payday
+- 2026-12-21: all LLM calls go through OpenRouter; categoriser tries `z-ai/glm-5.3:free` first, then `anthropic/claude-haiku-5.5` (fallback done in the adapter), list by `OPENROUTER_MODELS`; no-data-collection providers only ([ADR 0002](docs/adr/0002-goi-llm-qua-openrouter.md))
+- 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 
-- `./init.sh` (2026-12-19, feat-001): green. ruff, ruff format, mypy strict 26 files, pytest 52 passed
+- `./init.sh` (2026-12-21, feat-003): green. ruff, ruff format, mypy strict 27 files, pytest 98 passed
 
 ## Notes for Next Session
 
 - Review follow-ups not done in feat-001: split `App` into a SQLite adapter + handlers; confirm the webhook/API shared dedup key once live; measure memo-key rule quality from real use; Chi tiêu totals and budget month arrive with F4
+- LLM cost per call is well under 1đ: `llm_usage.cost_vnd` now keeps the fraction (it rounded to 0 before), ready for the 80% cost alert
 - SePay fixtures are in the documented format, not recorded live payloads: replace them after the first real webhook

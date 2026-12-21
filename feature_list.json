@@ -17,6 +17,16 @@
       ],
       "status": "not-started",
       "evidence": ""
+    },
+    {
+      "id": "feat-003",
+      "name": "LLM calls through OpenRouter",
+      "description": "Small change (no spec issue): replace the Anthropic SDK with an OpenRouter chat-completions adapter; models tried in order, default z-ai/glm-5.3:free then anthropic/claude-haiku-5.5 (OPENROUTER_MODELS); provider data_collection deny + require_parameters; fractional VND cost from usage.cost. ADR 0002.",
+      "dependencies": [
+        "feat-001"
+      ],
+      "status": "in-progress",
+      "evidence": "Branch feat/003-openrouter, PR #6. ./init.sh green 2026-12-21: ruff, format, mypy strict (27 files), pytest 98 passed (46 OpenRouter contract tests incl. fallback). Not yet called live."
     }
   ]
 }
