@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import uvicorn
 
-from financial_advisor.adapters.openrouter import OpenRouterClassifier
+from financial_advisor.adapters.openrouter import OpenRouterClassifier, OpenRouterEntryParser
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import TelegramMessenger
 from financial_advisor.app.service import App
@@ -31,14 +31,27 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
     messenger = TelegramMessenger(settings.telegram_bot_token)
     api = SepayApi(settings.sepay_api_token)
     usage_sink: list[App] = []
+
+    def record_usage(model: str, i: int, o: int, cost: float) -> None:
+        usage_sink[0].record_llm_usage(model, i, o, cost)
+
     classifier = OpenRouterClassifier(
-        settings.openrouter_api_key,
-        lambda model, i, o, cost: usage_sink[0].record_llm_usage(model, i, o, cost),
-        models=settings.openrouter_models,
+        settings.openrouter_api_key, record_usage, models=settings.openrouter_models
+    )
+    entry_parser = OpenRouterEntryParser(
+        settings.openrouter_api_key, record_usage, models=settings.openrouter_models
     )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     source = SepaySource(settings.sepay_webhook_secret, api)
-    app = App(Database(settings.database_path), settings.app, messenger, source, classifier, _now)
+    app = App(
+        Database(settings.database_path),
+        settings.app,
+        messenger,
+        source,
+        classifier,
+        _now,
+        entry_parser,
+    )
     usage_sink.append(app)
     test_app = None
     if settings.sepay_test_webhook_secret:
@@ -52,6 +65,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
             test_source,
             classifier,
             _now,
+            entry_parser,
         )
     return app, test_app, messenger
 

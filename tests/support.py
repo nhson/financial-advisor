@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,13 @@ from financial_advisor.app.service import App, AppConfig, LinkedAccountConfig
 from financial_advisor.app.web import build_asgi
 from financial_advisor.db import Database
 from financial_advisor.domain.ledger import BankTransaction
-from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable, Keyboard
+from financial_advisor.ports import (
+    ClassificationRequest,
+    ClassifierUnavailable,
+    EntryParserUnavailable,
+    Keyboard,
+    ParsedEntry,
+)
 
 OWNER_ID = 111
 STRANGER_ID = 999
@@ -113,6 +119,22 @@ class FakeClassifier:
         return self.answer
 
 
+class FakeEntryParser:
+    """The LLM fallback for Nhập tay: returns scripted entries and records what reached it."""
+
+    def __init__(self) -> None:
+        self.answer: list[ParsedEntry] | None = None
+        self.requests: list[tuple[str, date]] = []
+        self.fail_next = 0
+
+    def parse(self, text: str, today: date) -> list[ParsedEntry] | None:
+        self.requests.append((text, today))
+        if self.fail_next:
+            self.fail_next -= 1
+            raise EntryParserUnavailable("llm unreachable")
+        return self.answer
+
+
 @dataclass
 class Clock:
     now: datetime = field(default_factory=lambda: datetime(2026, 12, 19, 3, 0, tzinfo=UTC))
@@ -133,6 +155,7 @@ class Harness:
     classifier: FakeClassifier
     clock: Clock
     test_app: App
+    parser: FakeEntryParser
     _update_id: int = 0
     _webhook_id: int = 5000
 
@@ -254,6 +277,7 @@ def make_harness(tmp_path: Path) -> Harness:
     messenger = FakeMessenger()
     api = FakeSepayApi()
     classifier = FakeClassifier()
+    parser = FakeEntryParser()
     clock = Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
@@ -261,7 +285,7 @@ def make_harness(tmp_path: Path) -> Harness:
         linked_accounts=[LinkedAccountConfig("TPBank", ACCOUNT, "TPBank cá nhân")],
     )
     source = SepaySource(SEPAY_SECRET, api)
-    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock)
+    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock, parser)
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,
         telegram_webhook_secret=TELEGRAM_SECRET,
@@ -270,9 +294,15 @@ def make_harness(tmp_path: Path) -> Harness:
     )
     test_source = SepaySource(TEST_MODE_SECRET, api)
     test_app = App(
-        Database(tmp_path / "test.db"), test_config, messenger, test_source, classifier, clock
+        Database(tmp_path / "test.db"),
+        test_config,
+        messenger,
+        test_source,
+        classifier,
+        clock,
+        parser,
     )
     app.setup()
     test_app.setup()
     client = TestClient(build_asgi(app, test_app=test_app))
-    return Harness(app, client, messenger, api, classifier, clock, test_app)
+    return Harness(app, client, messenger, api, classifier, clock, test_app, parser)

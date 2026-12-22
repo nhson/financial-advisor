@@ -5,13 +5,23 @@ recorded live responses after the first real call, as with the SePay fixtures.
 """
 
 import json
+from datetime import date
 from typing import Any
 
 import httpx
 import pytest
 
-from financial_advisor.adapters.openrouter import DEFAULT_MODELS, OpenRouterClassifier
-from financial_advisor.ports import ClassificationRequest, ClassifierUnavailable
+from financial_advisor.adapters.openrouter import (
+    DEFAULT_MODELS,
+    OpenRouterClassifier,
+    OpenRouterEntryParser,
+)
+from financial_advisor.ports import (
+    ClassificationRequest,
+    ClassifierUnavailable,
+    EntryParserUnavailable,
+    ParsedEntry,
+)
 
 CATEGORIES = ("Ăn uống", "Đi lại", "Khác")
 REQUEST = ClassificationRequest(
@@ -65,6 +75,14 @@ class Harness:
 
     def classifier(self, models: tuple[str, ...] = (PAID,)) -> OpenRouterClassifier:
         return OpenRouterClassifier(
+            "sk-or-test",
+            lambda *args: self.usage.append(args),
+            models=models,
+            http=httpx.Client(transport=httpx.MockTransport(self.handler)),
+        )
+
+    def parser(self, models: tuple[str, ...] = (PAID,)) -> OpenRouterEntryParser:
+        return OpenRouterEntryParser(
             "sk-or-test",
             lambda *args: self.usage.append(args),
             models=models,
@@ -262,3 +280,73 @@ def test_connection_failure_retries_later() -> None:
     )
     with pytest.raises(ClassifierUnavailable):
         classifier.classify(REQUEST)
+
+
+# --- the Nhập tay parser (feat-005): same transport, routing and error rules -------------------
+
+TODAY = date(2026, 12, 22)
+TYPED = "cafe 45k bánh mì 20k hôm qua"
+
+
+def entries(*items: dict[str, Any]) -> str:
+    return json.dumps({"entries": list(items)})
+
+
+def test_parser_request_shape() -> None:
+    h = Harness(ok(entries()))
+    h.parser().parse(TYPED, TODAY)
+
+    body = h.sent()
+    assert body["model"] == PAID
+    assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
+    assert body["response_format"]["type"] == "json_schema"
+    schema = body["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    item = schema["schema"]["properties"]["entries"]["items"]
+    assert set(item["required"]) == {"direction", "amount_vnd", "memo", "date"}
+    user = body["messages"][1]["content"]
+    assert "2026-12-22" in user and TYPED in user
+
+
+def test_parser_maps_entries_and_dates() -> None:
+    h = Harness(
+        ok(
+            entries(
+                {"direction": "out", "amount_vnd": 45000, "memo": "cafe", "date": "2026-12-21"},
+                {"direction": "out", "amount_vnd": 20000, "memo": "bánh mì", "date": None},
+            )
+        )
+    )
+    assert h.parser().parse(TYPED, TODAY) == [
+        ParsedEntry("out", 45_000, "cafe", date(2026, 12, 21)),
+        ParsedEntry("out", 20_000, "bánh mì", None),
+    ]
+    assert h.usage[0][0] == PAID
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        entries(),
+        "not json",
+        entries({"direction": "sideways", "amount_vnd": 1, "memo": "x", "date": None}),
+        entries({"direction": "out", "amount_vnd": "45k", "memo": "x", "date": None}),
+        entries({"direction": "out", "amount_vnd": 1, "memo": "x", "date": "21/12"}),
+    ],
+)
+def test_parser_unusable_answer_is_none(content: str) -> None:
+    assert Harness(ok(content)).parser().parse(TYPED, TODAY) is None
+
+
+@pytest.mark.parametrize("status", [402, 429, 503])
+def test_parser_transient_errors_are_unavailable(status: int) -> None:
+    with pytest.raises(EntryParserUnavailable):
+        Harness(err(status)).parser().parse(TYPED, TODAY)
+
+
+def test_parser_falls_back_like_the_classifier() -> None:
+    h = Harness(
+        err(429), ok(entries({"direction": "in", "amount_vnd": 5, "memo": "a", "date": None}))
+    )
+    assert h.parser(FALLBACK).parse(TYPED, TODAY) == [ParsedEntry("in", 5, "a", None)]
+    assert h.models_tried() == [FREE, PAID]

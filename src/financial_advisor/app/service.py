@@ -8,21 +8,42 @@ import logging
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from financial_advisor.db import Database
 from financial_advisor.domain.categorise import (
+    FALLBACK_CATEGORY,
     STARTER_CATEGORIES,
+    Categorised,
     Rule,
     RuleOutcome,
     categorise,
 )
+from financial_advisor.domain.entry import (
+    Entry,
+    NotAnEntry,
+    PatternMiss,
+    Retype,
+    at_day,
+    check_entries,
+    parse_entries,
+)
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
-from financial_advisor.ports import BankSource, Button, Classifier, Keyboard, Messenger
+from financial_advisor.ports import (
+    BankSource,
+    Button,
+    ClassificationRequest,
+    Classifier,
+    ClassifierUnavailable,
+    EntryParser,
+    EntryParserUnavailable,
+    Keyboard,
+    Messenger,
+)
 
 log = logging.getLogger(__name__)
 
@@ -30,11 +51,23 @@ MATCH_WINDOW = timedelta(minutes=2)
 BACKFILL_WINDOW = timedelta(days=90)
 RECONCILE_WINDOW = timedelta(hours=48)
 MAX_JOB_ATTEMPTS = 5
+DUPLICATE_WINDOW = timedelta(hours=24)
+MANUAL = "manual"  # transactions.source of a Nhập tay entry
+
+ENTRY_HINT = "• Gõ 'cafe 45k' để ghi chi tiêu bằng tiền mặt hoặc ví; thêm '+' ở đầu cho tiền vào.\n"
+RETYPE_TEXTS = {
+    "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
+    "future": "Ngày đó chưa tới. Gõ lại giúp mình, ví dụ 'hôm qua cafe 45k'.",
+    "date": "Ngày không hợp lệ. Gõ lại giúp mình, ví dụ '12/12 cafe 45k'.",
+}
+UNREADABLE_TEXT = "Mình chưa đọc được. Gõ lại giúp mình, ví dụ 'cafe 45k'."
+UNCLASSIFIED_NOTE = "(chưa phân loại được, bấm Đổi danh mục)"
 
 START_TEXT = (
     "Chào bạn! Mình là trợ lý tiền bạc của bạn trên Telegram.\n\n"
     "• Mỗi khi tài khoản liên kết có tiền vào hoặc ra, mình gửi một tin ngắn kèm danh mục. "
     "Đoán sai thì bấm nút để sửa, lần sau mình nhớ.\n"
+    f"{ENTRY_HINT}"
     "• /export: gửi toàn bộ giao dịch dạng file CSV (mở được bằng Excel).\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     "Lưu ý: việc phân loại có dùng AI (Claude), nên đôi khi có thể sai. Mình chỉ đọc được giao "
@@ -47,6 +80,7 @@ HELP_TEXT = (
     "Hiện mình mới làm được mấy việc này:\n"
     "• Báo từng giao dịch của tài khoản liên kết, kèm nút Đổi danh mục, Chuyển nội bộ, "
     "Hoàn tiền.\n"
+    f"{ENTRY_HINT}"
     "• /export: gửi file CSV toàn bộ giao dịch.\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     'Hỏi bằng lời (ví dụ "tháng này tiêu bao nhiêu?") sẽ có ở bản sau.'
@@ -76,6 +110,7 @@ CSV_COLUMNS = [
     "Loại",
     "Danh mục hoàn tiền",
     "Nội dung",
+    "Nguồn",
 ]
 
 
@@ -118,6 +153,7 @@ class App:
         source: BankSource,
         classifier: Classifier,
         clock: Callable[[], datetime],
+        entry_parser: EntryParser,
     ) -> None:
         self.db = db
         self.config = config
@@ -125,6 +161,7 @@ class App:
         self.source = source
         self.classifier = classifier
         self.clock = clock
+        self.entry_parser = entry_parser
 
     # --- start-up ------------------------------------------------------------------------------
     def setup(self) -> None:
@@ -231,14 +268,18 @@ class App:
             self._on_button(str(callback.get("data", "")), message_id)
         elif message and isinstance(message.get("text"), str):
             text = str(message["text"]).strip()
-            self._log_interaction("command" if text.startswith("/") else "message")
+            if text.startswith("/"):
+                self._log_interaction("command")
             self._on_text(text)
         return 200
 
     def _on_text(self, text: str) -> None:
+        if not text.startswith("/"):
+            self._on_plain_text(text)
+            return
         if self._answer_pending_delete(text):
             return
-        command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+        command = text.split()[0].split("@")[0].lower()
         if command == "/start":
             self._reply(START_TEXT)
         elif command == "/export":
@@ -256,6 +297,230 @@ class App:
         else:
             self._reply(HELP_TEXT)
 
+    # --- F3: Nhập tay ------------------------------------------------------------------------
+    def _on_plain_text(self, text: str) -> None:
+        """A delete confirmation, a Nhập tay entry, or anything else (help for now)."""
+        if self._delete_waiting():
+            self._log_interaction("message")
+            self._answer_pending_delete(text)
+            return
+        result = self._read_entries(text)
+        if isinstance(result, list):
+            self._log_interaction("manual_entry")
+            self._save_entries(result)
+            return
+        self._log_interaction("message")
+        if isinstance(result, Retype):
+            self._reply(RETYPE_TEXTS[result.reason])
+        elif isinstance(result, PatternMiss):
+            self._reply(UNREADABLE_TEXT)
+        else:
+            self._reply(HELP_TEXT)
+
+    def _read_entries(self, text: str) -> list[Entry] | Retype | PatternMiss | NotAnEntry:
+        """The pattern first; the LLM parser only for what it cannot read (PatternMiss)."""
+        now = self.clock()
+        result = parse_entries(text, now)
+        if not isinstance(result, PatternMiss):
+            return result
+        today = now.astimezone(VIETNAM).date()
+        try:
+            parsed = self.entry_parser.parse(mask_digits(text), today)
+        except EntryParserUnavailable as exc:
+            log.warning("entry parser unavailable: %s", exc)
+            return result
+        if not parsed:
+            return result
+        entries = [
+            Entry(
+                p.direction,
+                p.amount_vnd,
+                p.memo.strip(),
+                now if p.day is None or p.day == today else at_day(p.day, now),
+            )
+            for p in parsed
+        ]
+        return check_entries(entries, now)
+
+    def _save_entries(self, entries: list[Entry]) -> None:
+        """Save every entry at once, then one reply listing them with Đổi danh mục and Xoá."""
+        with self.db.connect() as conn:
+            user_id = self._owner_id(conn)
+            rules = self._rules(conn, user_id)
+            categories = self._categories(conn, user_id)
+        unclassified: set[int] = set()
+        ids: list[int] = []
+        for entry in entries:
+            try:
+                result = self._categorise_entry(entry, rules, categories)
+                failed = False
+            except ClassifierUnavailable as exc:
+                # Son is waiting for the reply: file it under Khác now, he can fix it with a tap.
+                log.warning("categoriser unavailable for a manual entry: %s", exc)
+                result, failed = Categorised(Kind.SPENDING, FALLBACK_CATEGORY, learned=False), True
+            with self.db.connect() as conn:
+                cur = conn.execute(
+                    """INSERT INTO transactions (user_id, source, direction, amount_vnd, content,
+                           occurred_at, category, kind, learned, notified, in_list, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                    (
+                        user_id,
+                        MANUAL,
+                        entry.direction,
+                        entry.amount_vnd,
+                        entry.memo,
+                        _iso(entry.occurred_at),
+                        result.category,
+                        result.kind.value,
+                        int(result.learned),
+                        int(len(entries) > 1),
+                        _iso(self.clock()),
+                    ),
+                )
+            tx_id = int(cur.lastrowid or 0)
+            ids.append(tx_id)
+            if failed:
+                unclassified.add(tx_id)
+        rows = self._rows_by_id(ids)
+        message_id = self.messenger.send_message(
+            self.config.owner_telegram_id,
+            self._render_entries(rows, unclassified),
+            self._entries_keyboard(rows, first=True),
+        )
+        with self.db.connect() as conn:
+            conn.executemany(
+                "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
+                [(message_id, i) for i in ids],
+            )
+
+    def _categorise_entry(
+        self, entry: Entry, rules: list[Rule], categories: list[str]
+    ) -> Categorised:
+        def classify(request: ClassificationRequest) -> str | None:
+            return self.classifier.classify(request) if request.memo.strip() else None
+
+        result = categorise(
+            direction=entry.direction,
+            amount_vnd=entry.amount_vnd,
+            memo=entry.memo,
+            rules=rules,
+            categories=categories,
+            classify=classify,
+            salary_threshold_vnd=self.config.salary_threshold_vnd,
+        )
+        return replace(result, ask_salary=False)  # the kind picker already offers Lương
+
+    def _rows_by_id(self, ids: list[int]) -> list[sqlite3.Row]:
+        with self.db.connect() as conn:
+            marks = ",".join("?" * len(ids))
+            return list(
+                conn.execute(f"SELECT * FROM transactions WHERE id IN ({marks}) ORDER BY id", ids)
+            )
+
+    def _reply_rows(self, message_id: int) -> list[sqlite3.Row]:
+        """The manual entries shown in one reply, in the order they were typed."""
+        with self.db.connect() as conn:
+            return list(
+                conn.execute(
+                    """SELECT * FROM transactions WHERE user_id = ? AND source = ?
+                           AND telegram_message_id = ? ORDER BY id""",
+                    (self._owner_id(conn), MANUAL, message_id),
+                )
+            )
+
+    def _render_entries(self, rows: list[sqlite3.Row], unclassified: set[int] | None = None) -> str:
+        unclassified = unclassified or set()
+        as_list = len(rows) > 1 or any(r["in_list"] for r in rows)
+        lines = [f"Đã ghi {len(rows)} khoản:"] if as_list else []
+        for number, row in enumerate(rows, start=1):
+            summary = f"{format_signed(int(row['amount_vnd']), row['direction'])} · "
+            summary += self._label(row) + self._day_suffix(row)
+            memo = shorten(mask_digits(str(row["content"])))
+            notes = []
+            if int(row["id"]) in unclassified:
+                notes.append(UNCLASSIFIED_NOTE)
+            if duplicate := self._bank_duplicate(row):
+                notes.append(duplicate)
+            if as_list:
+                lines.append(f"{number}. {summary}" + (f" · {memo}" if memo else ""))
+                lines.extend(f"   {note}" for note in notes)
+            else:
+                lines.append(f"Đã ghi: {summary}")
+                if memo:
+                    lines.append(memo)
+                lines.extend(notes)
+        return self._with_prefix("\n".join(lines))
+
+    def _entries_keyboard(self, rows: list[sqlite3.Row], *, first: bool = False) -> Keyboard:
+        as_list = len(rows) > 1 or any(r["in_list"] for r in rows)
+        if not as_list:
+            tx_id = int(rows[0]["id"])
+            if first and rows[0]["direction"] == "in":
+                # A new money-in entry starts with the kind picker, as for bank money in.
+                return [*self._kind_picker(tx_id), [Button("Xoá", f"del:{tx_id}")]]
+            return [[Button("Đổi danh mục", f"cat:{tx_id}"), Button("Xoá", f"del:{tx_id}")]]
+        return [
+            [Button(f"Đổi danh mục {n}", f"cat:{r['id']}"), Button(f"Xoá {n}", f"del:{r['id']}")]
+            for n, r in enumerate(rows, start=1)
+        ]
+
+    def _delete_entry(self, row: sqlite3.Row, tapped_message_id: int) -> None:
+        """Xoá: delete a manual entry at once and update the messages that showed it."""
+        reply_id = row["telegram_message_id"]
+        gone = f"Đã xoá: {format_signed(int(row['amount_vnd']), row['direction'])}"
+        if memo := shorten(mask_digits(str(row["content"]))):
+            gone += f" · {memo}"
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
+        if reply_id:
+            remaining = self._reply_rows(int(reply_id))
+            if remaining:
+                self._edit(remaining[0])
+            else:
+                self.messenger.edit_message(
+                    self.config.owner_telegram_id, int(reply_id), self._with_prefix(gone)
+                )
+        if tapped_message_id and tapped_message_id != reply_id:
+            # Tapped on a bank message's duplicate note: redraw it without the note.
+            with self.db.connect() as conn:
+                bank = conn.execute(
+                    """SELECT * FROM transactions WHERE user_id = ? AND source != ?
+                           AND telegram_message_id = ?""",
+                    (self._owner_id(conn), MANUAL, tapped_message_id),
+                ).fetchone()
+            if bank is not None:
+                self._edit(bank)
+
+    # --- duplicates between Nhập tay and a linked account ------------------------------------
+    def _bank_duplicate(self, row: sqlite3.Row) -> str | None:
+        """For a manual money-out: a linked-account money-out of the same amount within ±24 h."""
+        if row["direction"] != "out":
+            return None
+        with self.db.connect() as conn:
+            candidates = conn.execute(
+                """SELECT t.occurred_at, a.bank FROM transactions t
+                       JOIN linked_accounts a ON a.id = t.linked_account_id
+                   WHERE t.user_id = ? AND t.source != ? AND t.direction = 'out'
+                       AND t.amount_vnd = ?""",
+                (row["user_id"], MANUAL, row["amount_vnd"]),
+            ).fetchall()
+        match = _nearest(candidates, row["occurred_at"])
+        if match is None:
+            return None
+        return f"Có thể trùng với giao dịch {match['bank']} lúc {_when(match, row)}"
+
+    def _manual_duplicate(self, row: sqlite3.Row) -> sqlite3.Row | None:
+        """For a linked-account money-out: a manual money-out of the same amount within ±24 h."""
+        if row["direction"] != "out" or row["source"] == MANUAL:
+            return None
+        with self.db.connect() as conn:
+            candidates = conn.execute(
+                """SELECT id, content, occurred_at FROM transactions
+                   WHERE user_id = ? AND source = ? AND direction = 'out' AND amount_vnd = ?""",
+                (row["user_id"], MANUAL, row["amount_vnd"]),
+            ).fetchall()
+        return _nearest(candidates, row["occurred_at"])
+
     def _take_pending_delete(self) -> bool:
         """Clear a waiting /xoadulieu confirmation; True if one was still within its window."""
         with self.db.connect() as conn:
@@ -267,6 +532,14 @@ class App:
             ).fetchone()
             conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user_id,))
         return pending is not None and datetime.fromisoformat(pending["expires_at"]) >= self.clock()
+
+    def _delete_waiting(self) -> bool:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM pending_actions WHERE user_id = ? AND action = 'delete_all'",
+                (self._owner_id(conn),),
+            ).fetchone()
+        return row is not None
 
     def _answer_pending_delete(self, text: str) -> bool:
         """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel)."""
@@ -315,15 +588,13 @@ class App:
         if row is None:
             return
         tx_id = int(row["id"])
+        if action == "del":
+            if row["source"] == MANUAL:  # bank transactions would come back with reconciliation
+                self._delete_entry(row, message_id)
+            return
         if action == "cat" and row["direction"] == "in":
             # Money in has no spending category: "Đổi danh mục" picks what kind of money it is.
-            self._edit(
-                row,
-                [
-                    [Button("Thu nhập", f"kin:{tx_id}"), Button("Lương", f"sal:{tx_id}:1")],
-                    [Button("Hoàn tiền", f"ref:{tx_id}"), Button("Chuyển nội bộ", f"int:{tx_id}")],
-                ],
-            )
+            self._edit(row, self._kind_picker(tx_id))
         elif action == "cat":
             self._edit(row, self._category_keyboard("setcat", tx_id))
         elif action == "ref" and row["direction"] == "in":
@@ -357,6 +628,13 @@ class App:
             updated = self._owned_transaction(tx_id)
             if updated is not None:
                 self._edit(updated)
+
+    @staticmethod
+    def _kind_picker(tx_id: int) -> Keyboard:
+        return [
+            [Button("Thu nhập", f"kin:{tx_id}"), Button("Lương", f"sal:{tx_id}:1")],
+            [Button("Hoàn tiền", f"ref:{tx_id}"), Button("Chuyển nội bộ", f"int:{tx_id}")],
+        ]
 
     def _set_kind(
         self, tx_id: int, *, kind: Kind, category: str | None, refund_category: str | None
@@ -405,13 +683,20 @@ class App:
         return [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
 
     def _edit(self, row: sqlite3.Row, keyboard: Keyboard | None = None) -> None:
-        if row["telegram_message_id"]:
-            self.messenger.edit_message(
-                self.config.owner_telegram_id,
-                int(row["telegram_message_id"]),
-                self._render(row),
-                keyboard if keyboard is not None else self._keyboard(row),
-            )
+        if not row["telegram_message_id"]:
+            return
+        message_id = int(row["telegram_message_id"])
+        if row["source"] == MANUAL:
+            rows = self._reply_rows(message_id)
+            text, default = self._render_entries(rows), self._entries_keyboard(rows)
+        else:
+            text, default = self._render(row), self._keyboard(row)
+        self.messenger.edit_message(
+            self.config.owner_telegram_id,
+            message_id,
+            text,
+            keyboard if keyboard is not None else default,
+        )
 
     def _reply(self, text: str) -> None:
         self.messenger.send_message(self.config.owner_telegram_id, text)
@@ -436,7 +721,9 @@ class App:
     def _export(self) -> None:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM transactions WHERE user_id = ? ORDER BY occurred_at, id",
+                """SELECT t.*, a.label AS account_label FROM transactions t
+                       LEFT JOIN linked_accounts a ON a.id = t.linked_account_id
+                   WHERE t.user_id = ? ORDER BY t.occurred_at, t.id""",
                 (self._owner_id(conn),),
             ).fetchall()
         out = io.StringIO()
@@ -452,6 +739,7 @@ class App:
                     KIND_LABELS[Kind(r["kind"])],
                     r["refund_category"] or "",
                     mask_digits(str(r["content"])),
+                    "Nhập tay" if r["source"] == MANUAL else (r["account_label"] or ""),
                 ]
             )
         today = self.clock().astimezone(VIETNAM).strftime("%Y%m%d")
@@ -722,14 +1010,23 @@ class App:
                 (message_id, tx_id),
             )
 
-    def _render(self, row: sqlite3.Row) -> str:
+    @staticmethod
+    def _label(row: sqlite3.Row) -> str:
         kind = Kind(row["kind"])
         if kind is Kind.SPENDING:
-            label = str(row["category"])
-        elif kind is Kind.REFUND:
-            label = f"{KIND_LABELS[kind]} · {row['refund_category']}"
-        else:
-            label = KIND_LABELS[kind]
+            return str(row["category"])
+        if kind is Kind.REFUND:
+            return f"{KIND_LABELS[kind]} · {row['refund_category']}"
+        return KIND_LABELS[kind]
+
+    def _day_suffix(self, row: sqlite3.Row) -> str:
+        """' · dd/mm' when the entry is not from today (Vietnam time)."""
+        day = _vn(row["occurred_at"]).date()
+        today = self.clock().astimezone(VIETNAM).date()
+        return "" if day == today else f" · {day:%d/%m}"
+
+    def _render(self, row: sqlite3.Row) -> str:
+        label = self._label(row)
         lines = [f"{format_signed(int(row['amount_vnd']), row['direction'])} · {label}"]
         if row["content"]:
             lines.append(shorten(mask_digits(str(row["content"]))))
@@ -737,6 +1034,9 @@ class App:
             lines.append(f"Số dư: {format_vnd(int(row['balance_vnd']))}")
         if row["asking_salary"]:
             lines.append("Đây có phải lương không?")
+        if manual := self._manual_duplicate(row):
+            memo = shorten(mask_digits(str(manual["content"])), 40)
+            lines.append(f"Có thể trùng với khoản nhập tay '{memo}' lúc {_when(manual, row)}")
         return self._with_prefix("\n".join(lines))
 
     def _keyboard(self, row: sqlite3.Row) -> Keyboard:
@@ -757,6 +1057,8 @@ class App:
             rows.append(
                 [Button("Đúng, là lương", f"sal:{tx_id}:1"), Button("Không", f"sal:{tx_id}:0")]
             )
+        if manual := self._manual_duplicate(row):
+            rows[0].append(Button("Xoá khoản nhập tay", f"del:{manual['id']}"))
         return rows
 
     def _quiet_now(self) -> bool:
@@ -779,3 +1081,22 @@ def _iso(value: datetime) -> str:
 
 def _vn(stored: str) -> datetime:
     return datetime.fromisoformat(stored).astimezone(VIETNAM)
+
+
+def _nearest(candidates: list[sqlite3.Row], occurred_at: str) -> sqlite3.Row | None:
+    """The candidate closest in time to ``occurred_at``, if within the duplicate window."""
+    at = datetime.fromisoformat(occurred_at)
+    best = min(
+        candidates,
+        key=lambda c: abs(datetime.fromisoformat(c["occurred_at"]) - at),
+        default=None,
+    )
+    if best is None or abs(datetime.fromisoformat(best["occurred_at"]) - at) > DUPLICATE_WINDOW:
+        return None
+    return best
+
+
+def _when(other: sqlite3.Row, row: sqlite3.Row) -> str:
+    """HH:MM of the other transaction, with dd/mm when it is on a different day."""
+    theirs, ours = _vn(other["occurred_at"]), _vn(row["occurred_at"])
+    return f"{theirs:%H:%M}" if theirs.date() == ours.date() else f"{theirs:%d/%m %H:%M}"
