@@ -6,7 +6,7 @@
       "description": "PRD M1: Telegram bot locked to Son, linked-account config, SePay webhook (HMAC, dedupe, test mode), F2 categorising with fix button, 90-day backfill, daily reconciliation, F5 export/delete, interaction log. Spec issue: #2 (ready-for-agent).",
       "dependencies": [],
       "status": "done",
-      "evidence": "Branch feat/001-first-build, PR closes #2. ./init.sh green 2026-12-19: ruff, format, mypy strict (26 files), pytest 52 passed (9 SePay contract, 43 app-with-fake-ports). Code review (standards + spec) done; fixes applied. Not yet verified live: SePay test transaction, real Telegram bot, Claude categoriser. Live 2026-12-21: deployed on Coolify (crm-vps); SePay test-mode webhooks delivered, stored, categorised and sent to Telegram (14:25 UTC). Live (non-test) webhook not yet checked."
+      "evidence": "Branch feat/001-first-build, PR closes #2. ./init.sh green 2026-12-19: ruff, format, mypy strict (26 files), pytest 52 passed (9 SePay contract, 43 app-with-fake-ports). Code review (standards + spec) done; fixes applied. Not yet verified live: SePay test transaction, real Telegram bot, Claude categoriser. Live 2026-12-21: deployed on Coolify (crm-vps); SePay test-mode webhooks delivered, stored, categorised and sent to Telegram (14:25 UTC). M1 verified live 2026-12-22: live SePay webhook, 3 real transfers (02:24–02:31 UTC) delivered 200, stored once, categorised (Haiku for the money-out one), Telegram sent; 90-day backfill ran 2026-12-21 10:04 UTC."
     },
     {
       "id": "feat-002",
