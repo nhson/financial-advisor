@@ -52,7 +52,17 @@ backfill on first start). Data lives in SQLite under `/data`.
 
 ## Redeploying
 
-Merge to `main`, then **Redeploy** in Coolify (or turn on auto-deploy). The `/data` volume survives.
+**Auto-deploy is on:** a push to `main` (a merged PR) makes Coolify build and roll out that commit
+within about a minute. It gets the push through its GitHub App (`cmr-harness-app`), and the setting is
+Application → Advanced → Auto Deploy. First seen working on 2026-12-22: PR #13 merged at 07:04:15 UTC,
+deploy started at 07:04:50, new container healthy about a minute later.
+
+So **merging is deploying**: migrations run on start against the live database. Say so in the PR when a
+change adds one. The `/data` volume survives. Use **Redeploy** in Coolify only to roll out again without
+a new commit (e.g. after changing an environment variable).
+
+Check what is running: `ssh crm-vps "docker ps --format '{{.Image}} {{.Status}}' | grep uvtbo9"`
+(the image tag is the commit SHA).
 
 ## Known gaps
 
