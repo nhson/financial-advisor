@@ -96,6 +96,7 @@ Pure domain helpers (money formatting, budget month) are covered through seam 1;
 <!-- Add one line each time something bites twice: a flaky test, a port clash, a tool quirk. -->
 - SePay has no counterpart-account field (webhook or v2 API): categorisation rules can only match the memo.
 - SePay `accumulated` = 0 means the bank sent no balance; never show it as 0đ.
+- Coolify auto-deploys every push to `main` (`docs/deploy.md`): merging a PR is deploying it, migrations included. Flag a migration in the PR body.
 - SePay's v2 API lists every bank account in the SePay company, other projects' too: ignore unknown accounts there; only an unknown account arriving by webhook is worth an alert.
 
 ## Definition of done

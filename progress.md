@@ -26,7 +26,7 @@
 ### What's Next
 
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
-2. feat-005 F3 slice 1 (typed manual entries): built 2026-12-22 on `feat/005-manual-entry`, PR closes #10. After merge: redeploy, then try the 10 sample entries live and check a duplicate with a real TPBank payment
+2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`, auto-deploy on 2026-12-22)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
