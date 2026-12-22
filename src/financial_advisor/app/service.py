@@ -300,9 +300,7 @@ class App:
     # --- F3: Nhập tay ------------------------------------------------------------------------
     def _on_plain_text(self, text: str) -> None:
         """A delete confirmation, a Nhập tay entry, or anything else (help for now)."""
-        if self._delete_waiting():
-            self._log_interaction("message")
-            self._answer_pending_delete(text)
+        if self._answer_pending_delete(text, interaction="message"):  # expired: falls through
             return
         result = self._read_entries(text)
         if isinstance(result, list):
@@ -330,7 +328,7 @@ class App:
             log.warning("entry parser unavailable: %s", exc)
             return result
         if not parsed:
-            return result
+            return NotAnEntry()  # the LLM sees no entry either: help, as for any other text
         entries = [
             Entry(
                 p.direction,
@@ -430,12 +428,11 @@ class App:
 
     def _render_entries(self, rows: list[sqlite3.Row], unclassified: set[int] | None = None) -> str:
         unclassified = unclassified or set()
-        as_list = len(rows) > 1 or any(r["in_list"] for r in rows)
+        as_list = _is_list(rows)
         lines = [f"Đã ghi {len(rows)} khoản:"] if as_list else []
         for number, row in enumerate(rows, start=1):
-            summary = f"{format_signed(int(row['amount_vnd']), row['direction'])} · "
-            summary += self._label(row) + self._day_suffix(row)
-            memo = shorten(mask_digits(str(row["content"])))
+            summary = f"{_signed(row)} · {self._label(row)}{self._day_suffix(row)}"
+            memo = _memo(row)
             notes = []
             if int(row["id"]) in unclassified:
                 notes.append(UNCLASSIFIED_NOTE)
@@ -452,8 +449,7 @@ class App:
         return self._with_prefix("\n".join(lines))
 
     def _entries_keyboard(self, rows: list[sqlite3.Row], *, first: bool = False) -> Keyboard:
-        as_list = len(rows) > 1 or any(r["in_list"] for r in rows)
-        if not as_list:
+        if not _is_list(rows):
             tx_id = int(rows[0]["id"])
             if first and rows[0]["direction"] == "in":
                 # A new money-in entry starts with the kind picker, as for bank money in.
@@ -467,19 +463,19 @@ class App:
     def _delete_entry(self, row: sqlite3.Row, tapped_message_id: int) -> None:
         """Xoá: delete a manual entry at once and update the messages that showed it."""
         reply_id = row["telegram_message_id"]
-        gone = f"Đã xoá: {format_signed(int(row['amount_vnd']), row['direction'])}"
-        if memo := shorten(mask_digits(str(row["content"]))):
-            gone += f" · {memo}"
+        gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         with self.db.connect() as conn:
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
         if reply_id:
             remaining = self._reply_rows(int(reply_id))
-            if remaining:
-                self._edit(remaining[0])
-            else:
-                self.messenger.edit_message(
-                    self.config.owner_telegram_id, int(reply_id), self._with_prefix(gone)
-                )
+            text = f"{self._render_entries(remaining)}\n{gone}" if remaining else gone
+            keyboard = self._entries_keyboard(remaining) if remaining else None
+            self.messenger.edit_message(
+                self.config.owner_telegram_id,
+                int(reply_id),
+                text if remaining else self._with_prefix(text),
+                keyboard,
+            )
         if tapped_message_id and tapped_message_id != reply_id:
             # Tapped on a bank message's duplicate note: redraw it without the note.
             with self.db.connect() as conn:
@@ -493,7 +489,8 @@ class App:
 
     # --- duplicates between Nhập tay and a linked account ------------------------------------
     def _bank_duplicate(self, row: sqlite3.Row) -> str | None:
-        """For a manual money-out: a linked-account money-out of the same amount within ±24 h."""
+        """For a manual money-out: a linked-account money-out of the same amount within ±24 h
+        that arrived before it (the note goes on whichever message came second)."""
         if row["direction"] != "out":
             return None
         with self.db.connect() as conn:
@@ -501,8 +498,8 @@ class App:
                 """SELECT t.occurred_at, a.bank FROM transactions t
                        JOIN linked_accounts a ON a.id = t.linked_account_id
                    WHERE t.user_id = ? AND t.source != ? AND t.direction = 'out'
-                       AND t.amount_vnd = ?""",
-                (row["user_id"], MANUAL, row["amount_vnd"]),
+                       AND t.amount_vnd = ? AND t.id < ?""",
+                (row["user_id"], MANUAL, row["amount_vnd"], row["id"]),
             ).fetchall()
         match = _nearest(candidates, row["occurred_at"])
         if match is None:
@@ -510,14 +507,16 @@ class App:
         return f"Có thể trùng với giao dịch {match['bank']} lúc {_when(match, row)}"
 
     def _manual_duplicate(self, row: sqlite3.Row) -> sqlite3.Row | None:
-        """For a linked-account money-out: a manual money-out of the same amount within ±24 h."""
+        """For a linked-account money-out: a manual money-out of the same amount within ±24 h
+        that arrived before it."""
         if row["direction"] != "out" or row["source"] == MANUAL:
             return None
         with self.db.connect() as conn:
             candidates = conn.execute(
                 """SELECT id, content, occurred_at FROM transactions
-                   WHERE user_id = ? AND source = ? AND direction = 'out' AND amount_vnd = ?""",
-                (row["user_id"], MANUAL, row["amount_vnd"]),
+                   WHERE user_id = ? AND source = ? AND direction = 'out' AND amount_vnd = ?
+                       AND id < ?""",
+                (row["user_id"], MANUAL, row["amount_vnd"], row["id"]),
             ).fetchall()
         return _nearest(candidates, row["occurred_at"])
 
@@ -533,18 +532,13 @@ class App:
             conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user_id,))
         return pending is not None and datetime.fromisoformat(pending["expires_at"]) >= self.clock()
 
-    def _delete_waiting(self) -> bool:
-        with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM pending_actions WHERE user_id = ? AND action = 'delete_all'",
-                (self._owner_id(conn),),
-            ).fetchone()
-        return row is not None
-
-    def _answer_pending_delete(self, text: str) -> bool:
-        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel)."""
+    def _answer_pending_delete(self, text: str, *, interaction: str | None = None) -> bool:
+        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel).
+        ``interaction`` is logged before a wipe, which clears the interaction log too."""
         if not self._take_pending_delete():
             return False
+        if interaction:
+            self._log_interaction(interaction)
         if unicodedata.normalize("NFC", text) == unicodedata.normalize("NFC", DELETE_WORD):
             with self.db.connect() as conn:
                 user_id = self._owner_id(conn)
@@ -1035,7 +1029,7 @@ class App:
         if row["asking_salary"]:
             lines.append("Đây có phải lương không?")
         if manual := self._manual_duplicate(row):
-            memo = shorten(mask_digits(str(manual["content"])), 40)
+            memo = _memo(manual, 40)
             lines.append(f"Có thể trùng với khoản nhập tay '{memo}' lúc {_when(manual, row)}")
         return self._with_prefix("\n".join(lines))
 
@@ -1081,6 +1075,19 @@ def _iso(value: datetime) -> str:
 
 def _vn(stored: str) -> datetime:
     return datetime.fromisoformat(stored).astimezone(VIETNAM)
+
+
+def _signed(row: sqlite3.Row) -> str:
+    return format_signed(int(row["amount_vnd"]), row["direction"])
+
+
+def _memo(row: sqlite3.Row, limit: int = 80) -> str:
+    return shorten(mask_digits(str(row["content"])), limit)
+
+
+def _is_list(rows: list[sqlite3.Row]) -> bool:
+    """A reply that listed several entries stays a numbered list after Xoá leaves one."""
+    return len(rows) > 1 or any(r["in_list"] for r in rows)
 
 
 def _nearest(candidates: list[sqlite3.Row], occurred_at: str) -> sqlite3.Row | None:

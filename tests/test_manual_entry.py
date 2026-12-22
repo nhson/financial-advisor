@@ -122,7 +122,11 @@ def test_xoa_one_of_several_keeps_the_others(h: Harness) -> None:
     h.tap(reply, "Xoá 1")
 
     edit = h.messenger.last_edit()
-    assert edit.text.splitlines() == ["Đã ghi 1 khoản:", "1. −50.000đ · Ăn uống · phở"]
+    assert edit.text.splitlines() == [
+        "Đã ghi 1 khoản:",
+        "1. −50.000đ · Ăn uống · phở",
+        "Đã xoá: −45.000đ · cafe",
+    ]
     assert labels(edit) == ["Đổi danh mục 1", "Xoá 1"]
     assert [r["Nội dung"] for r in h.export_rows()] == ["phở"]
 
@@ -228,13 +232,19 @@ def test_llm_parser_dates_and_checks(h: Harness) -> None:
     assert "chưa tới" in entry(h, "cafe 45k bánh 10k").text
 
 
-@pytest.mark.parametrize("fail", [True, False])
-def test_llm_parser_down_or_empty_asks_to_retype(h: Harness, fail: bool) -> None:
-    h.parser.fail_next = int(fail)
-    h.parser.answer = None
+def test_llm_parser_down_asks_to_retype(h: Harness) -> None:
+    h.parser.fail_next = 1
     reply = entry(h, "cafe 45k bánh mì 20k")
 
     assert reply.text == "Mình chưa đọc được. Gõ lại giúp mình, ví dụ 'cafe 45k'."
+    assert h.export_rows() == []
+
+
+def test_llm_parser_finding_no_entry_gets_the_help_reply(h: Harness) -> None:
+    h.parser.answer = None
+    reply = entry(h, "hẹn Minh 3 giờ, nhớ nha")
+
+    assert "Gõ 'cafe 45k' để ghi chi tiêu" in reply.text
     assert h.export_rows() == []
 
 
@@ -258,3 +268,38 @@ def test_xoadulieu_removes_entries(h: Harness) -> None:
     h.say("/xoadulieu")
     h.say("XOÁ")
     assert h.export_rows() == []
+
+
+def test_an_expired_delete_confirmation_does_not_swallow_the_next_message(h: Harness) -> None:
+    h.say("/xoadulieu")
+    h.clock.advance(minutes=6)  # the 5-minute window has passed
+
+    reply = entry(h, "cafe 45k")
+
+    assert reply.text.splitlines()[0] == "Đã ghi: −45.000đ · Cà phê"
+    assert len(h.export_rows()) == 1
+
+
+def test_duplicate_note_stays_on_the_later_message_only(h: Harness) -> None:
+    reply = entry(h, "cafe 45k")  # the entry comes first
+    h.clock.advance(minutes=2)
+    msg = h.bank(content="HIGHLANDS COFFEE LE LOI", transferAmount=45_000)
+    assert "Có thể trùng" in msg.text
+
+    h.tap(reply, "Đổi danh mục")  # redraw the entry's reply
+    h.tap(reply, "Ăn uống")
+
+    assert "Có thể trùng" not in h.messenger.last_edit().text
+
+
+def test_duplicate_note_not_added_to_an_earlier_bank_message_on_redraw(h: Harness) -> None:
+    msg = h.bank(content="HIGHLANDS COFFEE LE LOI", transferAmount=45_000)  # bank first
+    h.clock.advance(minutes=30)
+    assert "Có thể trùng" in entry(h, "cafe 45k").text
+
+    h.tap(msg, "Đổi danh mục")
+    h.tap(msg, "Ăn uống")
+
+    redrawn = h.messenger.last_edit()
+    assert "Có thể trùng" not in redrawn.text
+    assert "Xoá khoản nhập tay" not in labels(redrawn)

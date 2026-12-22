@@ -50,10 +50,12 @@ ParseResult = list[Entry] | NotAnEntry | PatternMiss | Retype
 _SPLIT = re.compile(r"\n|,(?!\d)")
 _DAY_WORD = re.compile(r"\bh[ôo]m\s+(qua|kia)\b", re.IGNORECASE)
 _DATE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?(?![\d/])")
-_UNIT = r"k|nghìn|nghin|ngàn|ngan|tr|triệu|trieu"
+# Millions may carry a tail: "1tr2" = 1.200.000đ, and "1tr 2" too when it ends the entry.
+# A letter may touch the amount only when a unit follows ("cafe45k", but not "covid19").
 _AMOUNT = re.compile(
-    r"(?<![\w.,])(?P<num>\d{1,3}(?:[.,]\d{3})+(?![.,]?\d)|\d+(?:[.,]\d+)?)"
-    rf"(?:\s*(?P<unit>{_UNIT})(?P<tail>\d{{1,3}})?)?(?!\w)",
+    r"(?<![\d.,])(?P<num>\d{1,3}(?:[.,]\d{3})+(?![.,]?\d)|\d+(?:[.,]\d+)?)"
+    r"(?:\s*(?P<mil>triệu|trieu|tr)(?P<tail>\d{1,3}(?!\w)|\s+\d{1,3}\s*$)?"
+    r"|\s*(?P<kilo>nghìn|nghin|ngàn|ngan|k))?(?!\w)",
     re.IGNORECASE,
 )
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
@@ -107,8 +109,8 @@ def _parse_piece(piece: str, now: datetime) -> Entry | PatternMiss | Retype:
         day = parsed
         piece = _cut(piece, match.span())
 
-    amounts = list(_AMOUNT.finditer(piece))
-    with_unit = [m for m in amounts if m.group("unit")]
+    amounts = [m for m in _AMOUNT.finditer(piece) if _has_unit(m) or not _after_letter(m)]
+    with_unit = [m for m in amounts if _has_unit(m)]
     if len(with_unit) > 1 or not amounts:
         return PatternMiss()
     chosen = with_unit[0] if with_unit else amounts[-1]
@@ -122,16 +124,26 @@ def _parse_piece(piece: str, now: datetime) -> Entry | PatternMiss | Retype:
     return Entry(direction, amount, memo, now if day == today else at_day(day, now))
 
 
+def _has_unit(match: re.Match[str]) -> bool:
+    return bool(match.group("mil") or match.group("kilo"))
+
+
+def _after_letter(match: re.Match[str]) -> bool:
+    start = match.start()
+    return start > 0 and match.string[start - 1].isalpha()
+
+
 def _amount(match: re.Match[str]) -> int:
-    num, unit, tail = match.group("num"), (match.group("unit") or "").lower(), match.group("tail")
+    num = match.group("num")
     if _THOUSANDS.fullmatch(num):
         value = float(num.replace(".", "").replace(",", ""))
     else:
         value = float(num.replace(",", "."))
-    if unit in ("tr", "triệu", "trieu"):
+    if match.group("mil"):
+        tail = (match.group("tail") or "").strip()
         millions = value + (int(tail) / 10 ** len(tail) if tail else 0)
         return round(millions * 1_000_000)
-    if unit:
+    if match.group("kilo"):
         return round(value * 1_000)
     return round(value * 1_000) if value < 1_000 else round(value)
 

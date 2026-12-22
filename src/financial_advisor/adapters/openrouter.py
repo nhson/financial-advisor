@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from financial_advisor.domain.ledger import Direction
 from financial_advisor.domain.text import mask_digits
 from financial_advisor.ports import (
     ClassificationRequest,
@@ -245,7 +246,7 @@ def _entries(content: str) -> list[ParsedEntry] | None:
         result = [
             ParsedEntry(
                 direction=_direction(item["direction"]),
-                amount_vnd=_int(item["amount_vnd"]),
+                amount_vnd=_whole_number(item["amount_vnd"]),
                 memo=str(item["memo"]),
                 day=date.fromisoformat(item["date"]) if item["date"] else None,
             )
@@ -256,13 +257,15 @@ def _entries(content: str) -> list[ParsedEntry] | None:
     return result or None
 
 
-def _direction(value: object) -> Any:
-    if value not in ("in", "out"):
-        raise ValueError(f"direction {value!r}")
-    return value
+def _direction(value: object) -> Direction:
+    if value == "in":
+        return "in"
+    if value == "out":
+        return "out"
+    raise ValueError(f"direction {value!r}")
 
 
-def _int(value: object) -> int:
+def _whole_number(value: object) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"amount {value!r}")
     return value

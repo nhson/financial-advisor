@@ -39,6 +39,10 @@ def one(text: str) -> Entry:
         ("phở 2 tô 90k", 90_000, "phở 2 tô"),  # the number with a unit is the amount
         ("2 ly trà sữa 70", 70_000, "2 ly trà sữa"),  # no unit: the last number
         ("45k", 45_000, ""),
+        ("cafe45k", 45_000, "cafe"),  # no space before the amount
+        ("xe 1tr 2", 1_200_000, "xe"),  # "1tr 2" at the end reads as 1tr2
+        ("tiền nhà 1 tr 2", 1_200_000, "tiền nhà"),
+        ("điện 1tr 2 tháng", 1_000_000, "điện 2 tháng"),  # but not mid-sentence
     ],
 )
 def test_amounts_and_memo(text: str, amount: int, memo: str) -> None:
