@@ -51,9 +51,24 @@ def test_amounts_and_memo(text: str, amount: int, memo: str) -> None:
     assert entry.occurred_at == NOW
 
 
-def test_plus_means_money_in() -> None:
-    entry = one("+150k Minh trả tiền ăn")
-    assert (entry.direction, entry.amount_vnd, entry.memo) == ("in", 150_000, "Minh trả tiền ăn")
+@pytest.mark.parametrize(
+    ("text", "direction", "memo"),
+    [
+        ("+150k Minh trả tiền ăn", "in", "Minh trả tiền ăn"),
+        ("Minh trả +150k", "in", "Minh trả"),  # "+" right before the amount
+        ("Minh trả + 150k", "in", "Minh trả"),
+        ("+ Minh trả 150k", "in", "Minh trả"),
+        ("cafe -150k", "out", "cafe"),
+        ("-150k cafe", "out", "cafe"),
+        ("cafe −150k", "out", "cafe"),  # the typographic minus too
+        ("cafe - 150k", "out", "cafe"),
+        ("+lương -150k", "out", "lương"),  # the sign at the amount wins
+        ("phở 2-3 người 150k", "out", "phở 2-3 người"),  # a dash elsewhere is text
+    ],
+)
+def test_plus_is_money_in_and_minus_money_out(text: str, direction: str, memo: str) -> None:
+    entry = one(text)
+    assert (entry.direction, entry.amount_vnd, entry.memo) == (direction, 150_000, memo)
 
 
 @pytest.mark.parametrize(

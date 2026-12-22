@@ -303,3 +303,10 @@ def test_duplicate_note_not_added_to_an_earlier_bank_message_on_redraw(h: Harnes
     redrawn = h.messenger.last_edit()
     assert "Có thể trùng" not in redrawn.text
     assert "Xoá khoản nhập tay" not in labels(redrawn)
+
+
+def test_plus_before_the_amount_is_money_in(h: Harness) -> None:
+    reply = entry(h, "Minh trả +100k")
+
+    assert reply.text.splitlines()[0] == "Đã ghi: +100.000đ · Thu nhập"
+    assert labels(reply) == ["Thu nhập", "Lương", "Hoàn tiền", "Chuyển nội bộ", "Xoá"]

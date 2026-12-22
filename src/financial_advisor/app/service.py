@@ -54,7 +54,10 @@ MAX_JOB_ATTEMPTS = 5
 DUPLICATE_WINDOW = timedelta(hours=24)
 MANUAL = "manual"  # transactions.source of a Nhập tay entry
 
-ENTRY_HINT = "• Gõ 'cafe 45k' để ghi chi tiêu bằng tiền mặt hoặc ví; thêm '+' ở đầu cho tiền vào.\n"
+ENTRY_HINT = (
+    "• Gõ 'cafe 45k' để ghi chi tiêu bằng tiền mặt hoặc ví; "
+    "'+' trước số tiền là tiền vào ('Minh trả +100k').\n"
+)
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
     "future": "Ngày đó chưa tới. Gõ lại giúp mình, ví dụ 'hôm qua cafe 45k'.",

@@ -32,7 +32,7 @@ Một lần tiền vào hoặc ra của người dùng, dù đến tự động 
 _Avoid_: khoản chi (chỉ là giao dịch tiền ra không phải chuyển nội bộ), transaction
 
 **Nhập tay** *(manual entry)*:
-Giao dịch người dùng tự gõ vào bot (ví dụ "cafe 45k"), cho tiền mặt, ví điện tử hay ngân hàng chưa liên kết. Mặc định là tiền ra; dấu "+" ở đầu là tiền vào. Được lưu ngay, kèm nút Đổi danh mục và Xoá. Không phải giao dịch từ tài khoản liên kết: nhập tay một khoản đã trả bằng TPBank sẽ bị tính hai lần, nên bot cảnh báo khi có thể trùng.
+Giao dịch người dùng tự gõ vào bot (ví dụ "cafe 45k"), cho tiền mặt, ví điện tử hay ngân hàng chưa liên kết. Mặc định là tiền ra; dấu "+" ở đầu hoặc ngay trước số tiền là tiền vào ("Minh trả +100k"), dấu "-" là tiền ra. Được lưu ngay, kèm nút Đổi danh mục và Xoá. Không phải giao dịch từ tài khoản liên kết: nhập tay một khoản đã trả bằng TPBank sẽ bị tính hai lần, nên bot cảnh báo khi có thể trùng.
 _Avoid_: giao dịch thủ công, ghi chép, manual
 
 **Chuyển nội bộ** *(internal transfer)*:
