@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-22
-**Active Feature:** feat-005 F3 slice 1 (typed entries): built, PR open, waiting for owner review/merge, then deploy (migration 2 runs on start)
+**Active Feature:** feat-007 F4 slice 1 (budgets, alerts, /chi): grilled 2026-12-22, spec #16; next `/implement`. Previously: feat-005 F3 slice 1 (typed entries): built, PR open, waiting for owner review/merge, then deploy (migration 2 runs on start)
 
 ## Status
 
