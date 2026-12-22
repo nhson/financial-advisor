@@ -152,7 +152,15 @@ The system prompt fixes the tone from the PRD: plain words, explain each financi
 
 ### 5.5 Manual and receipt entry (F3)
 
-“cơm trưa 50k” → a regex fast path for `<words> <amount>[k|tr]`; otherwise Claude Haiku with a JSON schema `{amount_vnd, memo, category, occurred_at?}`. Receipt photo → Claude Haiku vision with the same schema. The bot always echoes the parsed result with a fix button before it counts.
+Grilled 2026-12-22 (F3 slice 1 = typed entries; receipt photos are slice 2). A message that contains a money amount is a Nhập tay entry; other text gets the help reply (later the coach). “cơm trưa 50k” → a pattern fast path for `<words> <amount>` / `<amount> <words>` with `k`/`tr`/`triệu`/`.000`; only when it fails, Claude Haiku with a JSON schema `{amount_vnd, memo, occurred_at?}`. The category comes from the usual categoriser on the memo (rules → keywords → Haiku), and a fix writes a rule. Money out by default; a leading `+` makes it money in, followed by the existing kind picker. Time is now, or “hôm qua” / “hôm kia” / dd/mm. The entry is saved at once and the reply carries Đổi danh mục and Xoá (no confirm step). A manual money-out entry with the same amount as a linked-account money-out within ±24 h is still saved, with a “có thể trùng” note and its Xoá button. A manual money-out entry with the same amount as a linked-account money-out within ±24 h, in either order, gets a “có thể trùng” note: on the entry's reply when the bank one came first, on the bank transaction's message when the entry came first (with Xoá for the entry).
+
+Amount rules: `45k`/`45K`/`45.000`/`45,000`/`45000` → 45.000đ; `1tr`/`1 triệu`/`1tr2`/`1,2tr`/`1.5tr` → millions; a bare number under 1,000 means thousands (`cafe 45` → 45.000đ); with several numbers the amount is the one with a money unit, else the last one; the rest is the memo. Amount 0 or a future date → ask again, save nothing. One message may hold several entries, split on new lines and commas: one saved entry each, one reply listing them with a Xoá per entry. Xoá deletes at once and edits the reply to “Đã xoá”; only manual entries have it (bank transactions would come back with the hourly reconciliation). No “paid from” field in slice 1. `/export` gains a `Nguồn` column (linked account name or `Nhập tay`).
+
+If the categoriser cannot reach the LLM, the entry is saved at once under Khác with a “chưa phân loại được, bấm Đổi danh mục” note, no retry (Son is waiting for the reply). A wrong amount is fixed by Xoá and retyping (no edit-amount in slice 1). Each message with entries logs one `manual_entry` interaction. /start and the help reply gain one line: “Gõ 'cafe 45k' để ghi chi tiêu bằng tiền mặt hoặc ví; thêm '+' ở đầu cho tiền vào.”
+
+Acceptance sample (9 of 10 must parse to the right amount and category; swap in real wording after the first week): `cafe 45k` (45k, Cà phê) · `phở 2 tô 90k` (90k, Ăn uống) · `grab 32.000` (32k, Di chuyển) · `đổ xăng 80k` (80k, Di chuyển) · `tiền nhà 5tr` (5tr, Nhà ở & Hoá đơn) · `+150k Minh trả tiền ăn` (150k in, Hoàn tiền → Ăn uống) · `hôm qua siêu thị 356k` (356k yesterday, Đi chợ/Siêu thị) · `cafe 45` (45k, Cà phê) · `quà cưới 500k` (500k, Gia đình & Hiếu hỉ) · `12/12 thuốc 120k` (120k on 12/12, Sức khoẻ).
+
+Receipt photo (slice 2) → Claude Haiku vision with the same schema.
 
 ### 5.6 Web page (F11, after feat-001)
 
@@ -184,7 +192,7 @@ Additions to the PRD tables, needed by this design:
 | `jobs` (id, type, payload, status, attempts, run_after, last_error) | durable background work and retries |
 | `llm_usage` (user_id, model, input_tokens, output_tokens, cost_vnd, created_at) | the 80% cost alert |
 | `transactions.external_ids` (webhook id, API id, reference code) | cross-source dedup (5.3) |
-| `transactions.status` (pending_confirm, confirmed) | manual entries wait for the echo confirm |
+| (none for manual entries) | saved at once with Đổi danh mục + Xoá, no confirm status (F3 grill 2026-12-22) |
 
 Migrations: numbered SQL files applied at start-up, recorded in a `schema_version` table.
 
