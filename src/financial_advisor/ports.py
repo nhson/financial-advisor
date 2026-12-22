@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import NamedTuple, Protocol
 
 from financial_advisor.domain.ledger import BankTransaction, Direction
@@ -69,4 +69,24 @@ class ClassifierUnavailable(RuntimeError):
 class Classifier(Protocol):
     def classify(self, request: ClassificationRequest) -> str | None:
         """One of ``request.categories``, or None when unsure. Raises ClassifierUnavailable."""
+        ...
+
+
+@dataclass(frozen=True)
+class ParsedEntry:
+    """One Nhập tay entry read by the LLM parser; the app applies the same checks as the pattern."""
+
+    direction: Direction
+    amount_vnd: int
+    memo: str
+    day: date | None = None  # None: today
+
+
+class EntryParserUnavailable(RuntimeError):
+    """The LLM could not be reached; Son is asked to retype (nothing is saved)."""
+
+
+class EntryParser(Protocol):
+    def parse(self, text: str, today: date) -> list[ParsedEntry] | None:
+        """Entries in ``text`` (already masked), or None when it holds none. Raises Unavailable."""
         ...

@@ -49,8 +49,10 @@ def test_export_sends_an_excel_friendly_csv_of_all_transactions(h: Harness) -> N
         "Loại",
         "Danh mục hoàn tiền",
         "Nội dung",
+        "Nguồn",
     ]
     coffee, repayment = rows
+    assert coffee["Nguồn"] == "TPBank cá nhân"
     assert coffee["Ngày giờ"] == "2026-12-19 10:00"  # Vietnam time
     assert (coffee["Chiều"], coffee["Số tiền (VND)"]) == ("Tiền ra", "45000")
     assert (coffee["Danh mục"], coffee["Loại"]) == ("Cà phê", "Chi tiêu")

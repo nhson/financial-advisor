@@ -160,6 +160,14 @@ If the categoriser cannot reach the LLM, the entry is saved at once under Khác 
 
 Acceptance sample (9 of 10 must parse to the right amount and category; swap in real wording after the first week): `cafe 45k` (45k, Cà phê) · `phở 2 tô 90k` (90k, Ăn uống) · `grab 32.000` (32k, Di chuyển) · `đổ xăng 80k` (80k, Di chuyển) · `tiền nhà 5tr` (5tr, Nhà ở & Hoá đơn) · `+150k Minh trả tiền ăn` (150k in, Hoàn tiền → Ăn uống) · `hôm qua siêu thị 356k` (356k yesterday, Đi chợ/Siêu thị) · `cafe 45` (45k, Cà phê) · `quà cưới 500k` (500k, Gia đình & Hiếu hỉ) · `12/12 thuốc 120k` (120k on 12/12, Sức khoẻ).
 
+Built in feat-005 (#10), with these details settled during implementation and review:
+
+- **Order of handling a text:** an unexpired /xoadulieu confirmation → command → entry → help. If the pattern cannot read a piece, the `EntryParser` port (Haiku via OpenRouter, same privacy routing and model fallback as the categoriser) gets the text with 6+ digit runs masked. Its schema is `{entries: [{direction, amount_vnd, memo, date|null}]}`: `direction` carries the `+`. Strict mode needs every field, so `date` is required and nullable. The parser's answers go through the same zero/future checks. Parser unavailable → "Mình chưa đọc được…", nothing saved. Parser finds no entry → the help reply. Known limit: a 6+ digit amount with no separator (`grab 1500000`) is already read by the pattern; the masking only affects texts the pattern missed.
+- **Pattern extras:** `cafe45k` (a letter may touch the amount only when a unit follows); `1tr 2` / `1 tr 2` = 1.200.000đ when it ends the entry; an impossible date (31/02) asks to retype ("Ngày không hợp lệ").
+- **Reply layout:** one entry → "Đã ghi: −45.000đ · Cà phê", plus " · dd/mm" when it is not today, memo on the next line. Several → "Đã ghi N khoản:" and numbered lines with "Đổi danh mục n" / "Xoá n". `transactions.in_list` (migration 2) keeps a list numbered after Xoá leaves one entry. Xoá in a list re-draws the rest and adds "Đã xoá: …"; Xoá of a single entry replaces the reply. A new single money-in entry shows the kind picker plus Xoá. Money in inside a list gets "Đổi danh mục n", which opens the picker.
+- **Duplicate note:** worked out when a message is drawn, on the message that arrived second only (row id order). The bank message's button reads "Xoá khoản nhập tay". Tapping it deletes the entry and re-draws both messages.
+- **Keywords:** `thuoc` → Sức khoẻ and `qua cuoi` → Gia đình & Hiếu hỉ, so the acceptance sample needs no LLM call (10/10). "thuốc lá" also lands in Sức khoẻ until Son fixes it once.
+
 Receipt photo (slice 2) → Claude Haiku vision with the same schema.
 
 ### 5.6 Web page (F11, after feat-001)

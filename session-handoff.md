@@ -2,9 +2,9 @@
 
 ## Current Objective
 
-- Goal: M1 done (2026-12-22); start daily use and pick the next feature
-- Current status: bot deployed (`00ab175`); live SePay webhook delivers, categorises and sends to Telegram
-- Branch: none in progress
+- Goal: F3 slice 1, typed manual entries (feat-005, spec #10)
+- Current status: built and reviewed on `feat/005-manual-entry`, PR open; production still runs `00ab175`
+- Branch: `feat/005-manual-entry`
 
 ## Completed This Session
 
@@ -13,11 +13,13 @@
 - [x] Bot token rotated by owner; verified by fingerprint; Telegram webhook re-registered
 - [x] SePay timeout investigation: tcpdump shows no packets from SePay while it reports connect timeouts; upstream drop (Webico or route)
 
+- [x] feat-005 implemented test-first; two-axis code review; fixed: expired /xoadulieu confirmation swallowing a message, duplicate note only on the later message, "Đã xoá" line in lists, help reply when the LLM finds no entry, `cafe45k` / `1tr 2`
+
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 100 tests; mypy strict 28 files |
+| Full gate | `./init.sh` | green | 189 tests; mypy strict 31 files (feat-005 branch) |
 | Live test webhook | SePay simulate + bot logs | 200, Haiku, Telegram sent | 2026-12-21 14:25 UTC |
 | Token in logs | `docker logs … \| grep -c api.telegram.org/bot` | 0 | after `00ab175` |
 | Live webhook (M1) | 3 real transfers + bot logs/DB | 200, stored, Telegram sent | 2026-12-22 02:24–02:31 UTC |
@@ -26,7 +28,8 @@
 ## Blockers / Owner actions
 
 - Webico ticket and SePay support question sent 2026-12-21; deliveries fine on 2026-12-22, keep watching SePay alerts
-- Choose the next feature (F3 manual entry or F4 budgets) and grill it
+- Review and merge the feat-005 PR; then redeploy in Coolify (migration 2 adds `transactions.in_list` on start) and try the sample entries live
+- Next feature after F3 slice 1: F4 budgets or F3 slice 2 (receipt photos); grill first
 
 ## Next Session Startup
 

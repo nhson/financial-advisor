@@ -46,8 +46,8 @@
         "feat-001",
         "feat-003"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/005-manual-entry (PR closes #10): ./init.sh green, 189 tests, mypy strict 31 files. Seam 1 tests/test_manual_entry.py (36, incl. the 10-entry acceptance sample at 10/10 with no LLM call), parser table tests/test_entry_parser.py (42), seam 3 OpenRouterEntryParser contract (+11). Two-axis code review done; findings fixed. Not yet deployed."
     }
   ]
 }

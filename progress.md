@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-22
-**Active Feature:** none. **M1 done (2026-12-22)**; next: pick F3 or F4 (grill first)
+**Active Feature:** feat-005 F3 slice 1 (typed entries): built, PR open, waiting for owner review/merge, then deploy (migration 2 runs on start)
 
 ## Status
 
@@ -19,12 +19,13 @@
 
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
 - [x] feat-004 merged (#7) and deployed (`00ab175`): Haiku default, no bot token in logs (0 lines), token rotated (fingerprint differs), Telegram webhook re-registered, /start answered (2026-12-21)
+- [x] feat-005 F3 slice 1 built (2026-12-22): pattern parser + LLM EntryParser fallback, Đổi danh mục/Xoá, multi-entry lists, duplicate note, Nguồn export column; 189 tests green; code review (standards + spec) findings fixed
 - [x] **M1 done (2026-12-22):** live SePay webhook set up; 3 real transfers 02:24–02:31 UTC (2 in, 1 out) delivered 200 on first try, stored once, jobs done on attempt 1, Telegram sent; the money-out one categorised by Claude Haiku via OpenRouter (Khác, 1.9đ). Backfill loaded 90 days on first deploy (2026-12-21 10:04 UTC)
 
 ### What's Next
 
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
-2. feat-005 F3 slice 1 (typed manual entries): grilled 2026-12-22, spec #10; next `/implement`
+2. feat-005 F3 slice 1 (typed manual entries): built 2026-12-22 on `feat/005-manual-entry`, PR closes #10. After merge: redeploy, then try the 10 sample entries live and check a duplicate with a real TPBank payment
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 

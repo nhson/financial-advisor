@@ -126,6 +126,12 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     );
     """,
+    # 2 (feat-005, Nhập tay): entries typed in one message share its reply; a reply that listed
+    # several entries keeps its numbered list after Xoá leaves one.
+    """
+    ALTER TABLE transactions ADD COLUMN in_list INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX transactions_reply ON transactions (user_id, telegram_message_id);
+    """,
 ]
 
 
