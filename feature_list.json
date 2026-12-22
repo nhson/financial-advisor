@@ -37,6 +37,17 @@
       ],
       "status": "done",
       "evidence": "PR #7 merged 2026-12-21 (00ab175), deployed: 0 log lines with the Telegram token; token rotated (sha256 fingerprint differs from the leaked one); getWebhookInfo url set, 0 pending; OPENROUTER_MODELS unset so Haiku is used. ./init.sh green: mypy strict 28 files, pytest 100 passed."
+    },
+    {
+      "id": "feat-005",
+      "name": "F3 slice 1: typed manual entries (Nhập tay)",
+      "description": "PRD F3, typed entries only (receipt photos = slice 2, voice = P1). Message with an amount = entry; saved at once with Đổi danh mục + Xoá; + for money in; hôm qua/hôm kia/dd/mm; multi-entry; duplicate note both ways; export Nguồn column. Spec issue: #10 (ready-for-agent).",
+      "dependencies": [
+        "feat-001",
+        "feat-003"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }

@@ -24,7 +24,7 @@
 ### What's Next
 
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
-2. Next feature: F3 manual entry or F4 budgets, by what daily use asks for (grill first)
+2. feat-005 F3 slice 1 (typed manual entries): grilled 2026-12-22, spec #10; next `/implement`
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
@@ -61,6 +61,7 @@
 - 2026-12-19 (feat-001 build): rules match memo keys only (SePay has no counterpart account); money-in gets Đổi danh mục as a kind picker and keeps Chuyển nội bộ; "Không" to the salary question is learned as an income rule; a Claude outage retries the job instead of filing under Khác; /xoadulieu also wipes raw payloads and blocks re-import of older transactions
 - 2026-12-19 (feat-001 spec): test seams = app with fake ports (primary) + SePay adapter contract (recorded in `CLAUDE.md`); hourly 48 h reconciliation; minimal /start; free text gets a "what I can do" reply; salary question threshold 5.000.000đ until F6 adds payday
 - 2026-12-21: all LLM calls go through OpenRouter; categoriser tries `z-ai/glm-5.3:free` first, then `anthropic/claude-haiku-5.5` (fallback done in the adapter), list by `OPENROUTER_MODELS`; no-data-collection providers only ([ADR 0002](docs/adr/0002-goi-llm-qua-openrouter.md))
+- 2026-12-22 (F3 grill, spec #10): typed entries first, photos later; a message with an amount is an entry; saved at once with Đổi danh mục + Xoá (no confirm step); `+` = money in; bare number <1000 = thousands; duplicate note in both orders; Haiku down → Khác, parse down → ask again; no paid-from field
 - 2026-12-21: categoriser default back to Claude Haiku only; the free model returned 429 on its first live call (free first stays possible via `OPENROUTER_MODELS`)
 - 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
