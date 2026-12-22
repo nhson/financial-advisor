@@ -132,6 +132,26 @@ MIGRATIONS: list[str] = [
     ALTER TABLE transactions ADD COLUMN in_list INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX transactions_reply ON transactions (user_id, telegram_message_id);
     """,
+    # 3 (feat-007, Ngân sách): every Gợi ý is saved when sent (ADR 0001); which budget thresholds
+    # have alerted (or count as passed) per category and month.
+    """
+    CREATE TABLE suggestions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        source TEXT NOT NULL,
+        text TEXT NOT NULL,
+        month TEXT NOT NULL,
+        telegram_message_id INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE budget_alerts (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        category TEXT NOT NULL,
+        month TEXT NOT NULL,
+        threshold INTEGER NOT NULL,
+        PRIMARY KEY (user_id, category, month, threshold)
+    );
+    """,
 ]
 
 

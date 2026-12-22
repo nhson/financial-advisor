@@ -11,7 +11,7 @@ import uvicorn
 
 from financial_advisor.adapters.openrouter import OpenRouterClassifier, OpenRouterEntryParser
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
-from financial_advisor.adapters.telegram import TelegramMessenger
+from financial_advisor.adapters.telegram import BOT_COMMANDS, TelegramMessenger
 from financial_advisor.app.service import App
 from financial_advisor.app.web import build_asgi
 from financial_advisor.config import Settings, load_settings
@@ -111,7 +111,8 @@ def main() -> None:
             settings.public_base_url + settings.telegram_webhook_path,
             settings.app.telegram_webhook_secret,
         )
-        print("Telegram webhook registered.")
+        messenger.set_commands(BOT_COMMANDS)
+        print("Telegram webhook and command menu registered.")
         return
     if command != "serve":
         raise SystemExit("usage: financial-advisor [serve | set-telegram-webhook]")

@@ -67,8 +67,8 @@
         "feat-001",
         "feat-005"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "Branch feat/007-budgets."
     }
   ]
 }
