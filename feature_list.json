@@ -67,8 +67,8 @@
         "feat-001",
         "feat-005"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/007-budgets (PR closes #16): ./init.sh green, 272 tests, mypy strict 37 files. Seam 1 tests/test_budgets.py (37), budget arithmetic table tests/test_budget_math.py (35), Telegram setMyCommands request test (1). Two-axis code review done; findings fixed. Migration 3 (suggestions, budget_alerts). Not yet deployed."
     }
   ]
 }

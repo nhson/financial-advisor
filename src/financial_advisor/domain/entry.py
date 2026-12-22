@@ -78,6 +78,13 @@ def parse_entries(text: str, now: datetime) -> ParseResult:
     return [r for r in results if isinstance(r, Entry)]
 
 
+def bare_amount(text: str) -> int | None:
+    """The amount when the whole text is one amount ("3tr", "500k", "0"), else None."""
+    text = text.strip()
+    match = _AMOUNT.fullmatch(text)
+    return _amount(match) if match else None
+
+
 def check_entries(entries: Sequence[Entry], now: datetime) -> list[Entry] | Retype:
     """The same validity rules for entries the LLM parser read."""
     today = now.astimezone(VIETNAM).date()

@@ -10,6 +10,16 @@ from financial_advisor.ports import Keyboard
 log = logging.getLogger(__name__)
 
 
+# The "/" menu in Telegram (setMyCommands): commands without the slash, Vietnamese descriptions.
+BOT_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("start", "Giới thiệu và hướng dẫn"),
+    ("chi", "Chi tiêu tháng này theo danh mục"),
+    ("ngansach", "Xem và đặt ngân sách"),
+    ("export", "Tải file CSV toàn bộ giao dịch"),
+    ("xoadulieu", "Xoá toàn bộ dữ liệu"),
+)
+
+
 class TelegramError(RuntimeError):
     pass
 
@@ -67,6 +77,12 @@ class TelegramMessenger:
             self._call("answerCallbackQuery", json=payload)
         except TelegramError as exc:  # an expired query must not block the actual change
             log.warning("answerCallbackQuery: %s", exc)
+
+    def set_commands(self, commands: tuple[tuple[str, str], ...]) -> None:
+        self._call(
+            "setMyCommands",
+            json={"commands": [{"command": c, "description": d} for c, d in commands]},
+        )
 
     def set_webhook(self, url: str, secret_token: str) -> None:
         self._call(

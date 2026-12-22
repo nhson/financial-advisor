@@ -12,7 +12,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from financial_advisor.app import suggestions
+from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.db import Database
+from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.categorise import (
     FALLBACK_CATEGORY,
     STARTER_CATEGORIES,
@@ -58,6 +61,9 @@ ENTRY_HINT = (
     "• Gõ 'cafe 45k' để ghi chi tiêu bằng tiền mặt hoặc ví; "
     "'+' trước số tiền là tiền vào ('Minh trả +100k').\n"
 )
+BUDGET_HINT = (
+    "• /chi: chi tiêu tháng này theo danh mục.\n• /ngansach: xem và đặt ngân sách từng danh mục.\n"
+)
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
     "future": "Ngày đó chưa tới. Gõ lại giúp mình, ví dụ 'hôm qua cafe 45k'.",
@@ -71,6 +77,7 @@ START_TEXT = (
     "• Mỗi khi tài khoản liên kết có tiền vào hoặc ra, mình gửi một tin ngắn kèm danh mục. "
     "Đoán sai thì bấm nút để sửa, lần sau mình nhớ.\n"
     f"{ENTRY_HINT}"
+    f"{BUDGET_HINT}"
     "• /export: gửi toàn bộ giao dịch dạng file CSV (mở được bằng Excel).\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     "Lưu ý: việc phân loại có dùng AI (Claude), nên đôi khi có thể sai. Mình chỉ đọc được giao "
@@ -84,6 +91,7 @@ HELP_TEXT = (
     "• Báo từng giao dịch của tài khoản liên kết, kèm nút Đổi danh mục, Chuyển nội bộ, "
     "Hoàn tiền.\n"
     f"{ENTRY_HINT}"
+    f"{BUDGET_HINT}"
     "• /export: gửi file CSV toàn bộ giao dịch.\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     'Hỏi bằng lời (ví dụ "tháng này tiêu bao nhiêu?") sẽ có ở bản sau.'
@@ -94,6 +102,7 @@ DELETE_CONFIRM_TEXT = (
     "• tất cả giao dịch\n"
     "• các quy tắc phân loại bot đã học\n"
     "• ngân sách và mục tiêu tiết kiệm\n"
+    "• các gợi ý bot đã gửi\n"
     "• lịch sử trò chuyện và nhật ký sử dụng\n\n"
     "Việc này không thể hoàn tác. Cấu hình tài khoản liên kết và Telegram của bạn vẫn được giữ "
     "để bot tiếp tục chạy. Bản dữ liệu SePay lưu riêng không bị ảnh hưởng (bạn tự quản lý ở "
@@ -165,6 +174,12 @@ class App:
         self.classifier = classifier
         self.clock = clock
         self.entry_parser = entry_parser
+        self.budgets = Budgets(
+            db,
+            Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
+            clock,
+            self._owner_id,
+        )
 
     # --- start-up ------------------------------------------------------------------------------
     def setup(self) -> None:
@@ -265,7 +280,7 @@ class App:
         if callback:
             self._log_interaction("button")
             self.messenger.answer_callback(str(callback["id"]))
-            if self._take_pending_delete():
+            if self._take_pending() == "delete_all":
                 self._reply(DELETE_CANCELLED_TEXT)  # any other reply cancels the delete
             message_id = int(callback.get("message", {}).get("message_id", 0))
             self._on_button(str(callback.get("data", "")), message_id)
@@ -280,11 +295,17 @@ class App:
         if not text.startswith("/"):
             self._on_plain_text(text)
             return
-        if self._answer_pending_delete(text):
+        if self._take_pending() == "delete_all":  # a command cancels any wait
+            self._reply(DELETE_CANCELLED_TEXT)
             return
-        command = text.split()[0].split("@")[0].lower()
+        command, _, args = text.partition(" ")
+        command = command.split("@")[0].lower()
         if command == "/start":
             self._reply(START_TEXT)
+        elif command == "/chi":
+            self.budgets.command_chi()
+        elif command == "/ngansach":
+            self.budgets.command_ngansach(args)
         elif command == "/export":
             self._export()
         elif command == "/xoadulieu":
@@ -302,8 +323,14 @@ class App:
 
     # --- F3: Nhập tay ------------------------------------------------------------------------
     def _on_plain_text(self, text: str) -> None:
-        """A delete confirmation, a Nhập tay entry, or anything else (help for now)."""
-        if self._answer_pending_delete(text, interaction="message"):  # expired: falls through
+        """A delete confirmation, a budget amount, a Nhập tay entry, or anything else (help)."""
+        waiting = self._take_pending()  # any text ends a wait; an expired one is ignored
+        if waiting == "delete_all":
+            self._log_interaction("message")  # before a wipe, which clears the log too
+            self._answer_delete(text)
+            return
+        if waiting and self.budgets.answer_wait(waiting, text):
+            self._log_interaction("message")
             return
         result = self._read_entries(text)
         if isinstance(result, list):
@@ -393,6 +420,16 @@ class App:
                 "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
                 [(message_id, i) for i in ids],
             )
+        # One check per category, after the reply, with an entry from this month if it has one
+        # (a back-dated entry in the same message must not hide this month's alert).
+        this_month = month_of(self.clock())
+        checks: dict[str, datetime] = {}
+        for row in rows:
+            if category := _spending_category(row):
+                if category not in checks or month_of(_at(row)) == this_month:
+                    checks[category] = _at(row)
+        for category, occurred_at in checks.items():
+            self.budgets.spending_went_up(category, occurred_at)
 
     def _categorise_entry(
         self, entry: Entry, rules: list[Rule], categories: list[str]
@@ -469,6 +506,10 @@ class App:
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         with self.db.connect() as conn:
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
+        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+            refunded = str(row["refund_category"])  # without the refund, spending goes back up
+        else:
+            refunded = None
         if reply_id:
             remaining = self._reply_rows(int(reply_id))
             text = f"{self._render_entries(remaining)}\n{gone}" if remaining else gone
@@ -489,6 +530,8 @@ class App:
                 ).fetchone()
             if bank is not None:
                 self._edit(bank)
+        if refunded:
+            self.budgets.spending_went_up(refunded, _at(row))
 
     # --- duplicates between Nhập tay and a linked account ------------------------------------
     def _bank_duplicate(self, row: sqlite3.Row) -> str | None:
@@ -523,25 +566,21 @@ class App:
             ).fetchall()
         return _nearest(candidates, row["occurred_at"])
 
-    def _take_pending_delete(self) -> bool:
-        """Clear a waiting /xoadulieu confirmation; True if one was still within its window."""
+    def _take_pending(self) -> str | None:
+        """Clear whatever Son's next message was awaited for (the /xoadulieu confirmation or a
+        budget amount); its action if still within its window."""
         with self.db.connect() as conn:
             user_id = self._owner_id(conn)
             pending = conn.execute(
-                "SELECT expires_at FROM pending_actions "
-                "WHERE user_id = ? AND action = 'delete_all'",
-                (user_id,),
+                "SELECT action, expires_at FROM pending_actions WHERE user_id = ?", (user_id,)
             ).fetchone()
             conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user_id,))
-        return pending is not None and datetime.fromisoformat(pending["expires_at"]) >= self.clock()
+        if pending is None or datetime.fromisoformat(pending["expires_at"]) < self.clock():
+            return None
+        return str(pending["action"])
 
-    def _answer_pending_delete(self, text: str, *, interaction: str | None = None) -> bool:
-        """If a delete is waiting for confirmation, this text answers it (XOÁ or cancel).
-        ``interaction`` is logged before a wipe, which clears the interaction log too."""
-        if not self._take_pending_delete():
-            return False
-        if interaction:
-            self._log_interaction(interaction)
+    def _answer_delete(self, text: str) -> None:
+        """The /xoadulieu confirmation: XOÁ wipes, anything else cancels."""
         if unicodedata.normalize("NFC", text) == unicodedata.normalize("NFC", DELETE_WORD):
             with self.db.connect() as conn:
                 user_id = self._owner_id(conn)
@@ -549,7 +588,6 @@ class App:
             self._reply(DELETE_DONE_TEXT)
         else:
             self._reply(DELETE_CANCELLED_TEXT)
-        return True
 
     def _delete_all_data(self, user_id: int) -> None:
         """Wipe everything about the user's money; keep the user row and linked accounts."""
@@ -568,6 +606,8 @@ class App:
                 "messages",
                 "interactions",
                 "pending_actions",
+                "suggestions",
+                "budget_alerts",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             conn.executemany(
@@ -580,11 +620,18 @@ class App:
 
     def _on_button(self, data: str, message_id: int) -> None:
         action, _, rest = data.partition(":")
+        if self.budgets.on_button(action, rest, message_id):
+            return
         parts = rest.split(":")
         row = self._owned_transaction(int(parts[0])) if parts[0].isdigit() else None
         if row is None:
             return
         tx_id = int(row["id"])
+        raised: list[str] = []  # categories whose spending this tap may raise
+        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+            left_refund: str | None = str(row["refund_category"])
+        else:
+            left_refund = None
         if action == "del":
             if row["source"] == MANUAL:  # bank transactions would come back with reconciliation
                 self._delete_entry(row, message_id)
@@ -603,6 +650,7 @@ class App:
             if action == "setcat" and row["direction"] == "out":
                 self._set_kind(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
                 self._learn(row, RuleOutcome.CATEGORY, category)
+                raised.append(category)
             elif action == "refcat":
                 # A refund is a one-off: stored on the transaction, never learned as a rule.
                 self._set_kind(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
@@ -625,6 +673,13 @@ class App:
             updated = self._owned_transaction(tx_id)
             if updated is not None:
                 self._edit(updated)
+                if left_refund and (
+                    updated["kind"] != Kind.REFUND.value
+                    or updated["refund_category"] != left_refund
+                ):
+                    raised.append(left_refund)  # the refund no longer lowers that category
+                for category in raised:
+                    self.budgets.spending_went_up(category, _at(updated))
 
     @staticmethod
     def _kind_picker(tx_id: int) -> Keyboard:
@@ -704,6 +759,11 @@ class App:
                 "INSERT INTO interactions (user_id, kind, created_at) VALUES (?, ?, ?)",
                 (self._owner_id(conn), kind, _iso(self.clock())),
             )
+
+    def suggestion_log(self) -> list[tuple[str, str]]:
+        """(source, text) of every saved Gợi ý: what the web page (F11) will show."""
+        with self.db.connect() as conn:
+            return suggestions.saved(conn, self._owner_id(conn))
 
     def interaction_log(self) -> list[tuple[str, str]]:
         """(kind, Vietnam date) of every interaction Son started: the 5-days-a-week measure."""
@@ -995,17 +1055,21 @@ class App:
         """Send the transaction message once (safe to call again after a failed send)."""
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
-        if row is None or row["notified"]:
+        if row is None:
             return
-        silent = bool(row["learned"]) or self._quiet_now()
-        message_id = self.messenger.send_message(
-            self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
-        )
-        with self.db.connect() as conn:
-            conn.execute(
-                "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
-                (message_id, tx_id),
+        if not row["notified"]:
+            silent = bool(row["learned"]) or self._quiet_now()
+            message_id = self.messenger.send_message(
+                self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
             )
+            with self.db.connect() as conn:
+                conn.execute(
+                    "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
+                    (message_id, tx_id),
+                )
+        # Also on a retry after the message went out: an alert that failed to send comes now.
+        if category := _spending_category(row):
+            self.budgets.spending_went_up(category, _at(row))
 
     @staticmethod
     def _label(row: sqlite3.Row) -> str:
@@ -1074,6 +1138,17 @@ class App:
 
 def _iso(value: datetime) -> str:
     return value.isoformat()
+
+
+def _spending_category(row: sqlite3.Row) -> str | None:
+    """The category a transaction adds Chi tiêu to (money out of kind spending), else None."""
+    if row["direction"] == "out" and row["kind"] == Kind.SPENDING.value and row["category"]:
+        return str(row["category"])
+    return None
+
+
+def _at(row: sqlite3.Row) -> datetime:
+    return datetime.fromisoformat(row["occurred_at"])
 
 
 def _vn(stored: str) -> datetime:
