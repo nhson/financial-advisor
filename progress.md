@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-21
-**Active Feature:** none in code. Blocked on SePay → crm-vps connectivity (see Blockers)
+**Last Updated:** 2026-12-22
+**Active Feature:** none. **M1 done (2026-12-22)**; next: pick F3 or F4 (grill first)
 
 ## Status
 
@@ -19,18 +19,18 @@
 
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
 - [x] feat-004 merged (#7) and deployed (`00ab175`): Haiku default, no bot token in logs (0 lines), token rotated (fingerprint differs), Telegram webhook re-registered, /start answered (2026-12-21)
-- [ ] Live (non-test) SePay webhook: real transfer reaches Telegram categorised (PRD M1 done-when)
+- [x] **M1 done (2026-12-22):** live SePay webhook set up; 3 real transfers 02:24–02:31 UTC (2 in, 1 out) delivered 200 on first try, stored once, jobs done on attempt 1, Telegram sent; the money-out one categorised by Claude Haiku via OpenRouter (Khác, 1.9đ). Backfill loaded 90 days on first deploy (2026-12-21 10:04 UTC)
 
 ### What's Next
 
-1. Owner: Webico ticket and SePay support question about the webhook timeouts (see Blockers); set up the live SePay webhook anyway (deploy step 7b), hourly reconciliation covers misses
-   - If Webico cannot fix it: Cloudflare proxy in front of money.pitask.io.vn (moves pitask.io.vn DNS from Tino, affects the CRM too)
-2. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-3. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
+1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
+2. Next feature: F3 manual entry or F4 budgets, by what daily use asks for (grill first)
+3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
+4. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
 
 ## Blockers / Risks
 
-- [ ] **SePay webhooks mostly cannot reach crm-vps (2026-12-21).** SePay logs "Connection timed out after 15001 ms" (connect phase). Deliveries got through only at 13:31, 13:33 and 14:25 UTC (from 172.236.138.20). tcpdump on eth0 (14:4x UTC, 3 min each): no packets from SePay's 7 published IPs, and no SYN from any unknown SePay address, while SePay reported timeouts. ufw allows 443 from anywhere; no fail2ban/CrowdSec; Traefik and bot never see the requests. So traffic is dropped upstream (host Webico, or the route from SePay). Not caused by the OpenRouter change: the bot only calls OpenRouter after replying 200. Owner to open a Webico ticket and ask SePay support. Live transactions still arrive via the hourly reconciliation (up to 1 h late); test-mode simulations do not.
+- [x] **Resolved or intermittent (2026-12-22):** owner opened a Webico ticket and asked SePay support (2026-12-21); all 3 live deliveries on 2026-12-22 got through first try. Keep watching. Original finding: **SePay webhooks mostly cannot reach crm-vps (2026-12-21).** SePay logs "Connection timed out after 15001 ms" (connect phase). Deliveries got through only at 13:31, 13:33 and 14:25 UTC (from 172.236.138.20). tcpdump on eth0 (14:4x UTC, 3 min each): no packets from SePay's 7 published IPs, and no SYN from any unknown SePay address, while SePay reported timeouts. ufw allows 443 from anywhere; no fail2ban/CrowdSec; Traefik and bot never see the requests. So traffic is dropped upstream (host Webico, or the route from SePay). Not caused by the OpenRouter change: the bot only calls OpenRouter after replying 200. Owner to open a Webico ticket and ask SePay support. Live transactions still arrive via the hourly reconciliation (up to 1 h late); test-mode simulations do not.
 - [x] GitHub repo created 2026-12-19: private nhson/financial-advisor, triage labels added
 
 ## Decisions Made
