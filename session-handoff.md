@@ -2,8 +2,8 @@
 
 ## Current Objective
 
-- Goal: F3 slice 1 live (feat-005, feat-006); auto-deploy confirmed
-- Current status: production runs `fd5c62a` (auto-deployed from main)
+- Goal: F3 slice 1 live (feat-005, feat-006); deploys stay manual
+- Current status: production runs `fd5c62a`; main is ahead by docs only
 - Branch: none in progress
 
 ## Completed This Session
@@ -28,7 +28,7 @@
 ## Blockers / Owner actions
 
 - Webico ticket and SePay support question sent 2026-12-21; deliveries fine on 2026-12-22, keep watching SePay alerts
-- feat-005 (#12) and feat-006 (#13) merged and live (`fd5c62a`); Coolify auto-deploys on merge to main. Try the sample entries live; Son to say what was typed for the 1.000đ 'siêu thị' entry
+- feat-005 (#12) and feat-006 (#13) merged and live (`fd5c62a`); deploy by Coolify Redeploy after each merge (auto-deploy does not reach Coolify). Try the sample entries live; Son to say what was typed for the 1.000đ 'siêu thị' entry
 - Next feature after F3 slice 1: F4 budgets or F3 slice 2 (receipt photos); grill first
 
 ## Next Session Startup
