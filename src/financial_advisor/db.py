@@ -141,6 +141,8 @@ MIGRATIONS: list[str] = [
         source TEXT NOT NULL,
         text TEXT NOT NULL,
         month TEXT NOT NULL,
+        category TEXT,
+        threshold INTEGER,
         telegram_message_id INTEGER,
         created_at TEXT NOT NULL
     );

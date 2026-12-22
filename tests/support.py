@@ -57,6 +57,7 @@ class FakeMessenger:
         self.documents: list[Document] = []
         self.answered: list[str] = []
         self.fail_next = 0
+        self.fail_once_containing: str | None = None  # fail the next send whose text has this
         self._next_id = 1000
 
     def send_message(
@@ -64,6 +65,9 @@ class FakeMessenger:
     ) -> int:
         if self.fail_next:
             self.fail_next -= 1
+            raise ConnectionError("telegram unreachable")
+        if self.fail_once_containing and self.fail_once_containing in text:
+            self.fail_once_containing = None
             raise ConnectionError("telegram unreachable")
         self._next_id += 1
         self.sent.append(Sent(chat_id, self._next_id, text, keyboard, silent))

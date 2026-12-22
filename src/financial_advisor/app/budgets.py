@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import (
+    THRESHOLDS,
     days_left,
     month_label,
     month_of,
@@ -55,7 +56,7 @@ class Budgets:
         owner_id: Callable[[sqlite3.Connection], int],
     ) -> None:
         self.db = db
-        self.out = outbox
+        self.outbox = outbox
         self.clock = clock
         self.owner_id = owner_id
 
@@ -67,7 +68,7 @@ class Budgets:
             return
         tokens = args.split()
         amount, words = None, tokens
-        for n in (1, 2):
+        for n in (2, 1):  # "3tr 5" and "3 triệu" are one amount
             if len(tokens) > n and (found := read_amount(" ".join(tokens[-n:]))) is not None:
                 amount, words = found, tokens[:-n]
                 break
@@ -92,10 +93,10 @@ class Budgets:
             return True
         if action == "chi":
             if len(rest) == 7 and rest[4] == "-":
-                self.out.messenger.edit_message(
-                    self.out.chat_id,
+                self.outbox.messenger.edit_message(
+                    self.outbox.chat_id,
                     message_id,
-                    self.out.with_prefix(self._chi_text(rest)),
+                    self.outbox.with_prefix(self._chi_text(rest)),
                     self._chi_keyboard(rest),
                 )
             return True
@@ -119,28 +120,31 @@ class Budgets:
             return  # past months never alert
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
-            limit = _limit(conn, user_id, category, month)
+            limit = _limits(conn, user_id, month).get(category)
             if limit is None:
                 return
-            spent = _spending(conn, user_id, month).get(category, 0)
+            spent = spending_by_category(conn, user_id, month).get(category, 0)
             reached = status(spent, limit).reached
             if not reached or _alerted(conn, user_id, category, month, reached):
                 return
-            _mark(conn, user_id, category, month, up_to=reached)
             categories = _category_names(conn, user_id)
         text, keyboard = self._alert(category, spent, limit, categories)
         save_and_send(
             self.db,
-            self.out.messenger,
+            self.outbox.messenger,
             user_id=user_id,
-            chat_id=self.out.chat_id,
+            chat_id=self.outbox.chat_id,
             source=SOURCE,
-            text=self.out.with_prefix(text),
+            text=self.outbox.with_prefix(text),
             month=month,
             now=self.clock(),
             keyboard=keyboard,
-            silent=self.out.quiet_now(),
+            silent=self.outbox.quiet_now(),
+            category=category,
+            threshold=reached,
         )
+        with self.db.connect() as conn:  # only once sent: a failed send is retried by the job
+            _mark(conn, user_id, category, month, up_to=reached)
 
     # --- setting ----------------------------------------------------------------------------
     def _ask(self, category: str) -> None:
@@ -176,12 +180,12 @@ class Budgets:
             if amount == 0:
                 text = f"Đã bỏ ngân sách {category}."
             else:
-                spent = _spending(conn, user_id, month).get(category, 0)
-                now = status(spent, amount)
-                _mark(conn, user_id, category, month, up_to=now.reached)
+                spent = spending_by_category(conn, user_id, month).get(category, 0)
+                state = status(spent, amount)
+                _mark(conn, user_id, category, month, up_to=state.reached)
                 text = (
                     f"Ngân sách {category}: {format_vnd(amount)}/tháng. "
-                    f"Tháng này đã chi {format_vnd(max(0, spent))} ({now.percent}%)."
+                    f"Tháng này đã chi {format_vnd(max(0, spent))} ({state.percent}%)."
                 )
         self._send(text)
 
@@ -202,7 +206,7 @@ class Budgets:
         month = self._month()
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
-            spending = _spending(conn, user_id, month)
+            spending = spending_by_category(conn, user_id, month)
             limits = _limits(conn, user_id, month)
             categories = _category_names(conn, user_id)
         lines = []
@@ -221,7 +225,7 @@ class Budgets:
     def _chi_text(self, month: str) -> str:
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
-            spending = _spending(conn, user_id, month)
+            spending = spending_by_category(conn, user_id, month)
             limits = _limits(conn, user_id, month)
         rows = sorted(((n, s) for n, s in spending.items() if s > 0), key=lambda r: -r[1])
         if not rows:
@@ -245,26 +249,28 @@ class Budgets:
     def _alert(
         self, category: str, spent: int, limit: int, categories: list[str]
     ) -> tuple[str, Keyboard | None]:
-        now = status(spent, limit)
+        state = status(spent, limit)
         days = days_left(self.clock().astimezone(VIETNAM).date())
         amounts = f"{format_vnd(spent)} / {format_vnd(limit)}"
-        if now.reached < 100:
-            text = (
-                f"{category}: đã chi {amounts} ({now.percent}%). Còn {format_vnd(now.left)} "
-                f"cho {days} ngày, khoảng {format_vnd(per_day(now.left, days))}/ngày."
-            )
+        if state.reached < 100:
+            text = f"{category}: đã chi {amounts} ({state.percent}%). "
+            text += f"Còn {format_vnd(state.left)} cho {days} ngày"
+            daily = per_day(state.left, days)
+            text += f", khoảng {format_vnd(daily)}/ngày." if daily else "."
             return text, None
-        if now.left == 0:
+        if state.left == 0:
             text = f"{category}: đã dùng hết ngân sách ({amounts}), còn {days} ngày."
         else:
-            text = f"{category}: đã vượt {format_vnd(-now.left)} ({amounts}), còn {days} ngày."
+            text = f"{category}: đã vượt {format_vnd(-state.left)} ({amounts}), còn {days} ngày."
         index = categories.index(category) if category in categories else None
         keyboard = None if index is None else [[Button("Tăng ngân sách", f"bud:{index}")]]
         return text, keyboard
 
     # --- helpers ----------------------------------------------------------------------------
     def _send(self, text: str, keyboard: Keyboard | None = None) -> None:
-        self.out.messenger.send_message(self.out.chat_id, self.out.with_prefix(text), keyboard)
+        self.outbox.messenger.send_message(
+            self.outbox.chat_id, self.outbox.with_prefix(text), keyboard
+        )
 
     def _month(self) -> str:
         return month_of(self.clock())
@@ -289,8 +295,9 @@ def _category_names(conn: sqlite3.Connection, user_id: int) -> list[str]:
     return [str(r["name_vi"]) for r in rows]
 
 
-def _spending(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int]:
-    """Chi tiêu per category in a budget month: money out of kind spending, minus Hoàn tiền
+def spending_by_category(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int]:
+    """The one Chi tiêu query (for /chi, /ngansach, alerts, the summary and the web page): per
+    category in a budget month: money out of kind spending, minus Hoàn tiền
     into that category; Chuyển nội bộ never counts. Every source, Nhập tay included."""
     rows = conn.execute(
         """SELECT kind, category, refund_category, amount_vnd, occurred_at FROM transactions
@@ -322,10 +329,6 @@ def _limits(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int
     return {str(r["category"]): int(r["limit_vnd"]) for r in rows if r["limit_vnd"] > 0}
 
 
-def _limit(conn: sqlite3.Connection, user_id: int, category: str, month: str) -> int | None:
-    return _limits(conn, user_id, month).get(category)
-
-
 def _alerted(
     conn: sqlite3.Connection, user_id: int, category: str, month: str, threshold: int
 ) -> bool:
@@ -339,7 +342,7 @@ def _alerted(
 
 def _mark(conn: sqlite3.Connection, user_id: int, category: str, month: str, *, up_to: int) -> None:
     """Thresholds up to ``up_to`` count as alerted for the month (a jump to 100% skips 80%)."""
-    for threshold in (80, 100):
+    for threshold in THRESHOLDS:
         if threshold <= up_to:
             conn.execute(
                 "INSERT OR IGNORE INTO budget_alerts VALUES (?, ?, ?, ?)",

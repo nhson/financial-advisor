@@ -22,16 +22,28 @@ def save_and_send(
     now: datetime,
     keyboard: Keyboard | None = None,
     silent: bool = False,
+    category: str | None = None,
+    threshold: int | None = None,
 ) -> int:
-    """Save the Gợi ý, send it, and remember its message; returns the suggestion id."""
+    """Save the Gợi ý, send it, and remember its message; returns the suggestion id.
+
+    If the send fails the row is removed again and the error raised, so the caller can retry and
+    the web page never shows a Gợi ý Son did not get.
+    """
     with db.connect() as conn:
         cur = conn.execute(
-            """INSERT INTO suggestions (user_id, source, text, month, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (user_id, source, text, month, now.isoformat()),
+            """INSERT INTO suggestions (user_id, source, text, month, category, threshold,
+                   created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, source, text, month, category, threshold, now.isoformat()),
         )
     suggestion_id = int(cur.lastrowid or 0)
-    message_id = messenger.send_message(chat_id, text, keyboard, silent)
+    try:
+        message_id = messenger.send_message(chat_id, text, keyboard, silent)
+    except Exception:
+        with db.connect() as conn:
+            conn.execute("DELETE FROM suggestions WHERE id = ?", (suggestion_id,))
+        raise
     with db.connect() as conn:
         conn.execute(
             "UPDATE suggestions SET telegram_message_id = ? WHERE id = ?",

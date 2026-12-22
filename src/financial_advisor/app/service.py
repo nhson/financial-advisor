@@ -15,6 +15,7 @@ from typing import Any
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.db import Database
+from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.categorise import (
     FALLBACK_CATEGORY,
     STARTER_CATEGORIES,
@@ -419,12 +420,16 @@ class App:
                 "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
                 [(message_id, i) for i in ids],
             )
-        latest: dict[str, sqlite3.Row] = {}  # one check per category, after the reply
+        # One check per category, after the reply, with an entry from this month if it has one
+        # (a back-dated entry in the same message must not hide this month's alert).
+        this_month = month_of(self.clock())
+        checks: dict[str, datetime] = {}
         for row in rows:
-            if row["direction"] == "out" and row["kind"] == Kind.SPENDING.value:
-                latest[str(row["category"])] = row
-        for category, row in latest.items():
-            self.budgets.spending_went_up(category, _at(row))
+            if category := _spending_category(row):
+                if category not in checks or month_of(_at(row)) == this_month:
+                    checks[category] = _at(row)
+        for category, occurred_at in checks.items():
+            self.budgets.spending_went_up(category, occurred_at)
 
     def _categorise_entry(
         self, entry: Entry, rules: list[Rule], categories: list[str]
@@ -501,6 +506,10 @@ class App:
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         with self.db.connect() as conn:
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
+        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+            refunded = str(row["refund_category"])  # without the refund, spending goes back up
+        else:
+            refunded = None
         if reply_id:
             remaining = self._reply_rows(int(reply_id))
             text = f"{self._render_entries(remaining)}\n{gone}" if remaining else gone
@@ -521,6 +530,8 @@ class App:
                 ).fetchone()
             if bank is not None:
                 self._edit(bank)
+        if refunded:
+            self.budgets.spending_went_up(refunded, _at(row))
 
     # --- duplicates between Nhập tay and a linked account ------------------------------------
     def _bank_duplicate(self, row: sqlite3.Row) -> str | None:
@@ -616,7 +627,11 @@ class App:
         if row is None:
             return
         tx_id = int(row["id"])
-        spent_more: str | None = None  # a category this tap added spending to
+        raised: list[str] = []  # categories whose spending this tap may raise
+        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+            left_refund: str | None = str(row["refund_category"])
+        else:
+            left_refund = None
         if action == "del":
             if row["source"] == MANUAL:  # bank transactions would come back with reconciliation
                 self._delete_entry(row, message_id)
@@ -635,7 +650,7 @@ class App:
             if action == "setcat" and row["direction"] == "out":
                 self._set_kind(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
                 self._learn(row, RuleOutcome.CATEGORY, category)
-                spent_more = category
+                raised.append(category)
             elif action == "refcat":
                 # A refund is a one-off: stored on the transaction, never learned as a rule.
                 self._set_kind(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
@@ -658,8 +673,13 @@ class App:
             updated = self._owned_transaction(tx_id)
             if updated is not None:
                 self._edit(updated)
-                if spent_more:
-                    self.budgets.spending_went_up(spent_more, _at(updated))
+                if left_refund and (
+                    updated["kind"] != Kind.REFUND.value
+                    or updated["refund_category"] != left_refund
+                ):
+                    raised.append(left_refund)  # the refund no longer lowers that category
+                for category in raised:
+                    self.budgets.spending_went_up(category, _at(updated))
 
     @staticmethod
     def _kind_picker(tx_id: int) -> Keyboard:
@@ -1035,19 +1055,21 @@ class App:
         """Send the transaction message once (safe to call again after a failed send)."""
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
-        if row is None or row["notified"]:
+        if row is None:
             return
-        silent = bool(row["learned"]) or self._quiet_now()
-        message_id = self.messenger.send_message(
-            self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
-        )
-        with self.db.connect() as conn:
-            conn.execute(
-                "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
-                (message_id, tx_id),
+        if not row["notified"]:
+            silent = bool(row["learned"]) or self._quiet_now()
+            message_id = self.messenger.send_message(
+                self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
             )
-        if row["direction"] == "out" and row["kind"] == Kind.SPENDING.value and row["category"]:
-            self.budgets.spending_went_up(str(row["category"]), _at(row))
+            with self.db.connect() as conn:
+                conn.execute(
+                    "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
+                    (message_id, tx_id),
+                )
+        # Also on a retry after the message went out: an alert that failed to send comes now.
+        if category := _spending_category(row):
+            self.budgets.spending_went_up(category, _at(row))
 
     @staticmethod
     def _label(row: sqlite3.Row) -> str:
@@ -1116,6 +1138,13 @@ class App:
 
 def _iso(value: datetime) -> str:
     return value.isoformat()
+
+
+def _spending_category(row: sqlite3.Row) -> str | None:
+    """The category a transaction adds Chi tiêu to (money out of kind spending), else None."""
+    if row["direction"] == "out" and row["kind"] == Kind.SPENDING.value and row["category"]:
+        return str(row["category"])
+    return None
 
 
 def _at(row: sqlite3.Row) -> datetime:

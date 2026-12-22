@@ -330,6 +330,95 @@ def test_test_mode_keeps_its_own_budgets(h: Harness) -> None:
     assert len(h.messenger.sent) == before + 1  # the test instance has no budget
 
 
+def test_a_back_dated_entry_in_the_same_message_does_not_hide_the_alert(h: Harness) -> None:
+    h.clock.advance(days=13)  # 1/1/2027
+    set_budget(h, "ăn uống", "100k")
+
+    sent = say(h, "phở 90k\nhôm qua bún 5k")  # the bún is from December
+
+    assert len(sent) == 2
+    assert sent[1].text.startswith("Ăn uống: đã chi 90.000đ / 100.000đ (90%).")
+
+
+def test_no_per_day_figure_when_it_would_round_to_nothing(h: Harness) -> None:
+    set_budget(h, "ăn uống", "100k")
+
+    _, alert = say(h, "phở 95k")
+
+    assert alert.text == "Ăn uống: đã chi 95.000đ / 100.000đ (95%). Còn 5.000đ cho 13 ngày."
+
+
+def test_shortcut_reads_a_two_word_amount(h: Harness) -> None:
+    reply = set_budget(h, "ăn uống", "3tr 5")
+    assert reply.text.startswith("Ngân sách Ăn uống: 3.500.000đ/tháng.")
+
+
+def test_an_alert_that_failed_to_send_comes_with_the_retry(h: Harness) -> None:
+    set_budget(h, "cà phê", "50k")
+    h.messenger.fail_once_containing = "Cà phê: đã chi"
+
+    sent = bank(h, transferAmount=45_000)
+    assert [s.text.splitlines()[0] for s in sent] == ["−45.000đ · Cà phê"]
+
+    h.clock.advance(minutes=3)
+    before = len(h.messenger.sent)
+    h.app.run_jobs()
+    assert [s.text for s in h.messenger.sent[before:]][0].startswith("Cà phê: đã chi 45.000đ")
+
+
+def test_a_reconciled_transaction_alerts(h: Harness) -> None:
+    h.app.run_backfill()
+    set_budget(h, "cà phê", "50k")
+    h.api.transactions = [
+        BankTransaction(
+            account_number=ACCOUNT,
+            direction="out",
+            amount_vnd=45_000,
+            content="HIGHLANDS COFFEE",
+            occurred_at=h.clock.now - timedelta(minutes=30),
+            reference_code="FT9",
+            balance_vnd=None,
+            api_id="uuid-9",
+        )
+    ]
+    before = len(h.messenger.sent)
+
+    h.app.reconcile()
+    h.app.run_jobs()
+
+    assert h.messenger.texts()[-1].startswith("Cà phê: đã chi 45.000đ / 50.000đ (90%).")
+    assert len(h.messenger.sent) == before + 3  # the reconcile note, the message, the alert
+
+
+def test_a_refund_turned_into_income_checks_the_category_it_left(h: Harness) -> None:
+    set_budget(h, "ăn uống", "100k")
+    (refund,) = say(h, "+60k Minh trả")
+    h.tap(refund, "Hoàn tiền")
+    h.tap(refund, "Ăn uống")
+    assert len(say(h, "phở 135k")) == 1  # 75%
+
+    h.tap(refund, "Đổi danh mục")
+    sent = tap(h, refund, "Thu nhập")
+
+    assert [s.text for s in sent] == [
+        "Ăn uống: đã vượt 35.000đ (135.000đ / 100.000đ), còn 13 ngày."
+    ]
+
+
+def test_deleting_a_refund_checks_its_category(h: Harness) -> None:
+    set_budget(h, "ăn uống", "100k")
+    (refund,) = say(h, "+60k Minh trả")
+    h.tap(refund, "Hoàn tiền")
+    h.tap(refund, "Ăn uống")
+    say(h, "phở 135k")
+
+    sent = tap(h, refund, "Xoá")
+
+    assert [s.text for s in sent] == [
+        "Ăn uống: đã vượt 35.000đ (135.000đ / 100.000đ), còn 13 ngày."
+    ]
+
+
 # --- /chi --------------------------------------------------------------------------------------
 
 
