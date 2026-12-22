@@ -58,6 +58,9 @@ _AMOUNT = re.compile(
     r"|\s*(?P<kilo>nghìn|nghin|ngàn|ngan|k))?(?!\w)",
     re.IGNORECASE,
 )
+# "+" means money in and "-" money out, at the start of the entry or right before the amount.
+_SIGNS: dict[str, Direction] = {"+": "in", "-": "out", "−": "out"}
+_SIGN_BEFORE = re.compile(r"([+\-−])\s*$")
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
 _MEMO_TRIM = " \t,.;:-"
 
@@ -94,8 +97,8 @@ def at_day(day: date, now: datetime) -> datetime:
 
 def _parse_piece(piece: str, now: datetime) -> Entry | PatternMiss | Retype:
     direction: Direction = "out"
-    if piece.startswith("+"):
-        direction, piece = "in", piece[1:].strip()
+    if piece[:1] in _SIGNS:
+        direction, piece = _SIGNS[piece[0]], piece[1:].strip()
 
     today = now.astimezone(VIETNAM).date()
     day = today
@@ -120,7 +123,10 @@ def _parse_piece(piece: str, now: datetime) -> Entry | PatternMiss | Retype:
         return Retype("zero")
     if day > today:
         return Retype("future")
-    memo = _cut(piece, chosen.span()).strip(_MEMO_TRIM)
+    span = chosen.span()
+    if sign := _SIGN_BEFORE.search(piece, 0, chosen.start()):
+        direction, span = _SIGNS[sign.group(1)], (sign.start(), chosen.end())
+    memo = _cut(piece, span).strip(_MEMO_TRIM)
     return Entry(direction, amount, memo, now if day == today else at_day(day, now))
 
 

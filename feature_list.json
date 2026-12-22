@@ -48,6 +48,16 @@
       ],
       "status": "done",
       "evidence": "Branch feat/005-manual-entry (PR closes #10): ./init.sh green, 189 tests, mypy strict 31 files. Seam 1 tests/test_manual_entry.py (36, incl. the 10-entry acceptance sample at 10/10 with no LLM call), parser table tests/test_entry_parser.py (42), seam 3 OpenRouterEntryParser contract (+11). Two-axis code review done; findings fixed. Not yet deployed."
+    },
+    {
+      "id": "feat-006",
+      "name": "Nhập tay: + before the amount is money in, - is money out",
+      "description": "Small tweak after the first live entries (2026-12-22): 'Minh trả +100k' was saved as money out because only a leading '+' counted. Now '+' at the start or right before the amount = money in, '-'/'−' = money out. No spec issue (small tweak).",
+      "dependencies": [
+        "feat-005"
+      ],
+      "status": "done",
+      "evidence": "Branch feat/006-entry-sign: ./init.sh green, 199 tests; parser table +10 sign cases, seam 1 'Minh trả +100k' → money in with kind picker. Not yet deployed."
     }
   ]
 }
