@@ -71,6 +71,14 @@ _Avoid_: rule, mapping
 Tháng dương lịch, từ ngày 1 đến cuối tháng, giờ Việt Nam. Chi tiêu, ngân sách và điểm sức khoẻ tài chính đều tính theo tháng này, không theo kỳ lương.
 _Avoid_: kỳ lương, chu kỳ
 
+**Ngân sách** *(budget)*:
+Số tiền tối đa người dùng định chi cho một danh mục trong một tháng ngân sách, ví dụ 3 triệu cho Ăn uống. Đặt một lần thì lặp lại mỗi tháng cho đến khi đổi; đổi thì áp dụng từ tháng hiện tại, các tháng trước giữ hạn mức cũ. Tiền chưa tiêu không cộng dồn sang tháng sau. Chỉ theo danh mục, chưa có ngân sách tổng.
+_Avoid_: hạn mức chi tiêu (dài), budget
+
+**Cảnh báo ngân sách** *(budget alert)*:
+Gợi ý gửi khi chi tiêu của một danh mục trong tháng hiện tại vượt 80% hoặc 100% ngân sách, mỗi ngưỡng tối đa một lần mỗi danh mục mỗi tháng. Kèm một bước tiếp theo cụ thể: ở 80% là số còn lại mỗi ngày đến cuối tháng; ở 100% là số đã vượt và nút Tăng ngân sách.
+_Avoid_: thông báo (quá chung: mọi tin nhắn giao dịch cũng là thông báo)
+
 ### Gợi ý
 
 **Gợi ý** *(suggestion)*:

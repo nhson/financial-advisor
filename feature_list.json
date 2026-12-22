@@ -58,6 +58,17 @@
       ],
       "status": "done",
       "evidence": "Branch feat/006-entry-sign: ./init.sh green, 199 tests; parser table +10 sign cases, seam 1 'Minh trả +100k' → money in with kind picker. Not yet deployed."
+    },
+    {
+      "id": "feat-007",
+      "name": "F4 slice 1: budgets, alerts and /chi (Ngân sách)",
+      "description": "PRD F4 slice 1 (summary = slice 2). /ngansach view and set (buttons, 5-minute amount wait, shortcut); budget repeats monthly; 80%/100% alerts once per threshold per category per month, saved as Gợi ý (suggestions table, ADR 0001); /chi with Tháng trước; Telegram command menu. Spec issue: #16 (ready-for-agent).",
+      "dependencies": [
+        "feat-001",
+        "feat-005"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }
