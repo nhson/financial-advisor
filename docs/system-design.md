@@ -191,6 +191,18 @@ Grilled 2026-12-22. **Slice 1:** `/ngansach`, budget alerts and `/chi`. **Slice 
   - Budget buttons carry the category's position, like Đổi danh mục; a rename between showing and tapping would pick the wrong one (single user, accepted).
 - **Finding the commands:** /start and the help reply gain "• /chi: chi tiêu tháng này theo danh mục." and "• /ngansach: xem và đặt ngân sách từng danh mục." The bot registers its command menu with Telegram (`/start`, `/chi`, `/ngansach`, `/export`, `/xoadulieu`) in the same CLI step as `set-telegram-webhook`, run once after the deploy.
 
+### 5.8 Daily / weekly summary (F4 slice 2)
+
+Grilled 2026-12-22.
+
+- **Choice:** Hàng ngày, Hàng tuần or Tắt. It starts as daily at 21:00. `/tomtat` shows the setting with buttons [Hàng ngày] [Hàng tuần] [Tắt] and a time row [07:00] [12:00] [18:00] [20:00] [21:00], so a quiet-hours time cannot be picked. A tap edits the message to the new setting. The weekly summary arrives Sunday at the chosen time and covers Monday–Sunday. `/tomtat` joins the help text and the Telegram command menu.
+- **Daily text** (numbers only, no LLM): "Hôm nay dd/mm: chi X (N khoản)", one line of today's categories, "Tháng này: X", one line per budgeted category (spent / short limit (%)), then "Bước tiếp: …" and the footer "Đổi giờ hoặc tắt: /tomtat". Bước tiếp names the budgeted category with the highest percent still under 100% and its amount left per day ("Cà phê còn 155.000đ cho 10 ngày, khoảng 15.000đ/ngày."). If every budget is over, it names the biggest overrun. With no budgets there is no Bước tiếp line.
+- **A day with no spending** still gets a summary: "Hôm nay dd/mm: chưa ghi khoản chi nào. Có chi tiền mặt không? Gõ 'cafe 45k' để ghi." then the month lines and the footer.
+- **Busy days:** the daily category line shows up to 5 categories, largest first, then "và N danh mục khác"; the total always covers everything.
+- **Weekly text:** this week's total against last week ("tăng/giảm N%"; left out when last week had no spending), the top 3 categories of the week, then the same month, Bước tiếp and footer lines.
+- **Gợi ý:** a summary with a Bước tiếp line goes through `save_and_send` (source `daily_summary` / `weekly_summary`); without one it is a plain message.
+- **Delivery:** with sound (Son chose the time). If the server was down at that time, the summary goes out when it is back, if that is less than 2 hours late and outside quiet hours; otherwise that day is skipped. Never twice for one day. The test-mode instance never sends summaries. /xoadulieu keeps the summary setting (it is how the bot runs, not money data).
+
 ### 5.6 Web page (F11, after feat-001)
 
 `/web` → bot creates a one-time token (stored hashed, 15-minute expiry) and replies with the link → Son opens it → the web layer swaps the token for a server-side session (30 days, cookie Secure + HttpOnly + SameSite=Lax) → server-rendered pages: Gợi ý by month, and spending by category per month from the same domain query as /chi. Đăng xuất, `/dangxuat` and /xoadulieu revoke sessions. Responses send `X-Robots-Tag: noindex`. A page view writes `interactions` (kind `web`) at most once a day. Gợi ý are written by `save_and_send` in `app/suggestions.py` (it does I/O, so it sits in the app layer; built in feat-007): one function saves the row, then sends it through the Messenger port, and removes the row again if the send fails (architecture rule in `CLAUDE.md`, ADR 0001).
