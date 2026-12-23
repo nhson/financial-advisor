@@ -16,6 +16,7 @@
 {% for m in pills %}<a class="pill" href="{{ link(m=m) }}"{% if m == month %} aria-current="true"{% endif %}>Th {{ m[5:]|int }}{% if m[:4] != month[:4] %}/{{ m[2:4] }}{% endif %}</a>{% endfor %}
 </nav>
 {% endif %}
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
 </header>
 {% block tab %}{% endblock %}
 </div>

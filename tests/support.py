@@ -278,6 +278,19 @@ class Harness:
     def page(self, path: str = "/", **params: str) -> Any:
         return self.client.get(path, params=params)
 
+    def csrf(self) -> str:
+        """The session's CSRF token, as every write form on the pages carries it."""
+        import re
+
+        found = re.search(r'name="csrf" value="([^"]+)"', self.page("/", tab="settings").text)
+        assert found, "no CSRF token: not signed in?"
+        return found.group(1)
+
+    def web_post(self, path: str, data: dict[str, str], *, csrf: str | None = None) -> Any:
+        """Submit a form on the web app (with the session's CSRF token unless one is given)."""
+        token = self.csrf() if csrf is None else csrf
+        return self.client.post(path, data={"csrf": token, **data}, follow_redirects=False)
+
     def export_rows(self) -> list[dict[str, str]]:
         import csv
         import io

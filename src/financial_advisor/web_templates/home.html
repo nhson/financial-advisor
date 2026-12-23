@@ -88,9 +88,9 @@
 
 <div class="col">
 {% if o.review_count %}
-<a href="{{ link(tab='tx', cat='Khác') }}" style="display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:20px;background:var(--warn-soft);color:var(--text)">
+<a href="{{ link(tab='tx', kind='review') }}" style="display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:20px;background:var(--warn-soft);color:var(--text)">
 <span class="ico num warn" style="background:var(--card);font-weight:800">{{ o.review_count }}</span>
-<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700;font-size:15px">Cần xem lại</span><span class="muted" style="font-size:13px">Giao dịch đang ở Khác. Sửa danh mục trong Telegram.</span></span>
+<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700;font-size:15px">Cần xem lại</span><span class="muted" style="font-size:13px">Đang ở Khác hoặc chờ xác nhận lương. Chạm để sửa.</span></span>
 {{ svg('M9 6l6 6-6 6', 18) }}
 </a>
 {% endif %}
