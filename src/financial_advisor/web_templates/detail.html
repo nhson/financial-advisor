@@ -18,12 +18,12 @@
 </div>
 </section>
 
-{% if tx.duplicate %}
+{% if dup %}
 <div class="note">
-<span>{{ tx.duplicate.text }}</span>
+<span>{{ dup.text }}</span>
 <div style="display:flex;gap:8px;flex-wrap:wrap">
-<a class="chip" href="/tx/{{ tx.duplicate.id }}?back={{ here|urlq }}">Xem giao dịch đó</a>
-{% if tx.duplicate.manual %}<a class="chip" href="/tx/{{ tx.duplicate.id }}/xoa?back={{ here|urlq }}">Xoá khoản nhập tay</a>{% endif %}
+<a class="chip" href="/tx/{{ dup.id }}?back={{ here|urlq }}">Xem giao dịch đó</a>
+{% if dup.manual %}<a class="chip" href="/tx/{{ dup.id }}/xoa?back={{ here|urlq }}">Xoá khoản nhập tay</a>{% endif %}
 </div>
 </div>
 {% endif %}
@@ -44,7 +44,7 @@
 <h2>Loại tiền vào</h2>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
 <div class="btn-grid">
-{% for key, (name, _) in MONEY_IN.items() if key != 'refund' %}
+{% for key, name in MONEY_IN.items() if key != 'refund' %}
 <button class="btn btn-soft" name="action" value="{{ key }}" aria-pressed="{{ 'true' if tx.kind == key else 'false' }}">{{ name }}</button>
 {% endfor %}
 </div>

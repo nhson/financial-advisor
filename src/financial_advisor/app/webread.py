@@ -10,7 +10,7 @@ from financial_advisor.domain.budgets import month_label, month_of, previous_mon
 from financial_advisor.domain.categorise import FALLBACK_CATEGORY
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Kind
 from financial_advisor.domain.summary import FOOTER, STEP_PREFIX
-from financial_advisor.domain.text import fold, mask_digits, shorten
+from financial_advisor.domain.text import fold, mask_digits
 from financial_advisor.domain.webmath import (
     PRESETS,
     Badge,
@@ -40,7 +40,6 @@ KIND_FILTERS = {  # Giao dịch: the kind buttons, Thu nhập covering Lương t
     "refund": ("Hoàn tiền", (Kind.REFUND,)),
     "review": ("Cần xem lại", ()),  # what the Cần xem lại card counts, see needs_review
 }
-DUPLICATE_WINDOW_HOURS = 24  # as the bot's duplicate note
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
 
 
@@ -102,15 +101,6 @@ class TxRow:
 
 
 @dataclass(frozen=True)
-class Duplicate:
-    """The other side of a possible double count between a Nhập tay and a bank transaction."""
-
-    id: int
-    manual: bool  # the other one is the Nhập tay (shown with Xoá khoản nhập tay)
-    text: str
-
-
-@dataclass(frozen=True)
 class TxDetail:
     id: int
     amount: int
@@ -126,7 +116,6 @@ class TxDetail:
     manual: bool
     balance: int | None
     salary_question: bool
-    duplicate: Duplicate | None
 
 
 @dataclass(frozen=True)
@@ -400,39 +389,7 @@ def detail(conn: sqlite3.Connection, user_id: int, tx_id: int) -> TxDetail | Non
         manual=manual,
         balance=int(r["balance_vnd"]) if r["balance_vnd"] else None,  # 0 = the bank sent none
         salary_question=bool(r["asking_salary"]),
-        duplicate=_duplicate(conn, r, at),
     )
-
-
-def _duplicate(conn: sqlite3.Connection, r: sqlite3.Row, at: datetime) -> Duplicate | None:
-    """The nearest money out of the same amount from the other side (Nhập tay vs bank) within
-    ±24 h, whichever arrived first: the web shows the pair on both pages."""
-    if r["direction"] != "out":
-        return None
-    manual = r["source"] == "manual"
-    others = conn.execute(
-        f"""SELECT t.id, t.content, t.occurred_at, a.bank FROM transactions t
-                LEFT JOIN linked_accounts a ON a.id = t.linked_account_id
-            WHERE t.user_id = ? AND t.direction = 'out' AND t.amount_vnd = ?
-              AND t.source {"!=" if manual else "="} 'manual'""",
-        (r["user_id"], r["amount_vnd"]),
-    ).fetchall()
-    window = DUPLICATE_WINDOW_HOURS * 3600
-
-    def gap(o: sqlite3.Row) -> float:
-        return abs((datetime.fromisoformat(o["occurred_at"]) - at).total_seconds())
-
-    best = min(others, key=gap, default=None)
-    if best is None or gap(best) > window:
-        return None
-    theirs = datetime.fromisoformat(best["occurred_at"]).astimezone(VIETNAM)
-    when = f"{theirs:%H:%M}" if theirs.date() == at.date() else f"{theirs:%d/%m %H:%M}"
-    if manual:
-        return Duplicate(
-            int(best["id"]), False, f"Có thể trùng với giao dịch {best['bank']} lúc {when}"
-        )
-    memo = shorten(mask_digits(str(best["content"])), 40)
-    return Duplicate(int(best["id"]), True, f"Có thể trùng với khoản nhập tay '{memo}' lúc {when}")
 
 
 def _icon_key(r: sqlite3.Row) -> str:

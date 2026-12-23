@@ -10,6 +10,7 @@ import re
 from typing import Any
 from urllib.parse import quote
 
+import pytest
 from support import Harness, Sent, labels
 
 LIST = "/?tab=tx&m=2026-12"
@@ -157,6 +158,52 @@ def test_web_and_telegram_end_the_same(h: Harness) -> None:
     assert h.messenger.last_edit().message_id == by_web.message_id
     assert h.messenger.last_edit().text.splitlines()[0] == tapped.splitlines()[0]
     assert [r["Danh mục"] for r in h.export_rows()] == ["Di chuyển", "Di chuyển"]
+
+
+@pytest.mark.parametrize(
+    ("taps", "action", "category"),
+    [
+        (["Chuyển nội bộ"], "internal_transfer", ""),
+        (["Đổi danh mục", "Thu nhập"], "income", ""),
+        (["Đổi danh mục", "Lương"], "salary", ""),
+        (["Hoàn tiền", "Ăn uống"], "refund", "Ăn uống"),
+    ],
+)
+def test_every_money_in_action_ends_as_its_telegram_twin(
+    h: Harness, taps: list[str], action: str, category: str
+) -> None:
+    by_tap = h.bank(transferType="in", transferAmount=300_000, content="NGUYEN VAN A CK")
+    for label in taps:
+        h.tap(by_tap, label)
+    tapped = h.messenger.last_edit()
+    by_web = h.bank(transferType="in", transferAmount=300_000, content="TRAN THI B CK")
+    h.web_login()
+
+    act(h, latest(h), action, category)
+
+    redrawn = h.messenger.last_edit()
+    assert redrawn.message_id == by_web.message_id
+    assert redrawn.text.splitlines()[0] == tapped.text.splitlines()[0]
+    assert labels(redrawn) == labels(tapped)
+    web_row, tap_row = h.export_rows()[::-1][:2]
+    assert (web_row["Loại"], web_row["Danh mục hoàn tiền"]) == (
+        tap_row["Loại"],
+        tap_row["Danh mục hoàn tiền"],
+    )
+
+
+def test_xoa_ends_as_its_telegram_twin(h: Harness) -> None:
+    (by_tap,) = say(h, "cafe 45k")
+    h.tap(by_tap, "Xoá")
+    tapped = h.messenger.last_edit().text
+    (by_web,) = say(h, "trà sữa 45k")
+    h.web_login()
+
+    act(h, latest(h), "delete")
+
+    assert h.messenger.last_edit().message_id == by_web.message_id
+    assert h.messenger.last_edit().text == tapped.replace("cafe", "trà sữa")
+    assert h.export_rows() == []
 
 
 def test_a_memo_without_words_learns_nothing(h: Harness) -> None:
@@ -321,7 +368,9 @@ def test_a_bank_transaction_cannot_be_deleted(h: Harness) -> None:
     h.web_login()
     tx_id = latest(h)
 
-    assert h.page(f"/tx/{tx_id}/xoa").status_code == 404
+    confirm = h.page(f"/tx/{tx_id}/xoa", back=LIST)
+    assert confirm.status_code == 200  # sent back to its page, which has no Xoá
+    assert "Giao dịch ngân hàng không xoá được" in text_of(confirm.text)
     response = act(h, tx_id, "delete")
 
     assert response.headers["location"].startswith(f"/tx/{tx_id}?")
@@ -384,7 +433,10 @@ def test_adding_an_entry_opens_its_page_and_sends_nothing_to_telegram(h: Harness
     assert "lần sau mình nhớ" not in page  # Tự động teaches nothing
     assert "Nhập tay" in page and "Xoá" in page
     assert len(h.messenger.sent) == sends
-    (row,) = h.export_rows()
+    h.classifier.answer = "Giải trí"  # Tự động taught no rule: the LLM is asked again
+    (reply,) = say(h, "bánh mì 20k")
+    assert reply.text.startswith("Đã ghi: −20.000đ · Giải trí")
+    row = h.export_rows()[0]
     assert (row["Số tiền (VND)"], row["Nội dung"], row["Nguồn"]) == ("45000", "bánh mì", "Nhập tay")
     assert h.classifier.requests[-1].memo == "bánh mì"
 
@@ -539,3 +591,36 @@ def test_giao_dich_offers_thêm(h: Harness) -> None:
     for label in ("Tiền ra", "Tiền vào", "Số tiền", "Nội dung", "Ngày", "Danh mục", "Loại"):
         assert label in page
     assert 'max="2026-12-19"' in form.text
+
+
+def test_telegram_refusing_the_edit_does_not_fail_the_web_change(h: Harness) -> None:
+    bank_out(h, 120_000, "CK 8812 NGUYEN VAN A")
+    h.web_login()
+    h.messenger.refuse_edits = True
+
+    page = landed(h, act(h, latest(h), "category", "Di chuyển"))
+
+    assert "Đã đổi sang Di chuyển · lần sau mình nhớ" in page
+    assert h.export_rows()[0]["Danh mục"] == "Di chuyển"
+
+
+def test_a_stale_telegram_button_acts_on_the_current_state(h: Harness) -> None:
+    (reply,) = say(h, "cafe 45k")
+    h.web_login()
+    act(h, latest(h), "delete")
+
+    edits = len(h.messenger.edits)
+
+    # Buttons still showing on an old copy of the message: nothing left for them to act on.
+    for label in ("Xoá", "Đổi danh mục"):
+        data = next(b.data for row in reply.keyboard or [] for b in row if b.text == label)
+        callback = {
+            "id": f"cb-{label}",
+            "from": {"id": reply.chat_id, "is_bot": False, "first_name": "Son"},
+            "message": {"message_id": reply.message_id, "chat": {"id": reply.chat_id}},
+            "data": data,
+        }
+        assert h._post_update({"callback_query": callback}).status_code == 200
+
+    assert h.export_rows() == []
+    assert len(h.messenger.edits) == edits

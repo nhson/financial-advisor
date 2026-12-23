@@ -59,6 +59,7 @@ class FakeMessenger:
         self.answered: list[str] = []
         self.fail_next = 0
         self.fail_once_containing: str | None = None  # fail the next send whose text has this
+        self.refuse_edits = False  # Telegram will not edit (e.g. the message is gone)
         self._next_id = 1000
 
     def send_message(
@@ -77,6 +78,8 @@ class FakeMessenger:
     def edit_message(
         self, chat_id: int, message_id: int, text: str, keyboard: Keyboard | None = None
     ) -> None:
+        if self.refuse_edits:
+            raise RuntimeError("Bad Request: message can't be edited")
         self.edits.append(Sent(chat_id, message_id, text, keyboard, False))
 
     def send_document(self, chat_id: int, filename: str, content: bytes, caption: str) -> None:

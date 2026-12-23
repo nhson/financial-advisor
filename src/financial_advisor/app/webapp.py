@@ -19,11 +19,11 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from financial_advisor.app import webread
-from financial_advisor.app.service import App, NewEntry, TxChange
+from financial_advisor.app.service import CHANGES, App, NewEntry, TxChange
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
 from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.entry import at_day, bare_amount
-from financial_advisor.domain.ledger import VIETNAM, Direction
+from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
 from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.webmath import PRESETS, compact_vnd
 
@@ -35,10 +35,8 @@ NOT_FOUND = "Không tìm thấy giao dịch"
 MEMO_LIMIT = 200
 # The money-in Loại field of the form, and the kind buttons of a money-in page.
 MONEY_IN_CHOICES = {
-    "income": ("Thu nhập", TxChange.INCOME),
-    "salary": ("Lương", TxChange.SALARY),
-    "refund": ("Hoàn tiền", TxChange.REFUND),
-    "internal_transfer": ("Chuyển nội bộ", TxChange.INTERNAL_TRANSFER),
+    change: KIND_LABELS[CHANGES[change][0]]
+    for change in (TxChange.INCOME, TxChange.SALARY, TxChange.REFUND, TxChange.INTERNAL_TRANSFER)
 }
 TABS = {"home": "Tổng quan", "tx": "Giao dịch", "tips": "Gợi ý", "settings": "Cài đặt"}
 REFUSED = "Đường dẫn đã hết hạn hoặc đã được dùng."
@@ -224,7 +222,7 @@ def web_routes(app: App) -> list[Route]:
         flash = _flash(request)
         here = f"/tx/{tx_id}?back={quote(back, safe='')}"
         values: dict[str, Any] = {"tx": tx, "back": back, "here": here, "csrf": session.csrf}
-        values.update(flash=flash, categories=app.categories())
+        values.update(flash=flash, categories=app.categories(), dup=app.possible_duplicate(tx_id))
         return _shown_once(_html("detail.html", **values), flash)
 
     async def delete_page(request: Request) -> Response:
@@ -237,8 +235,10 @@ def web_routes(app: App) -> list[Route]:
         back = _back(request.query_params.get("back"))
         with app.db.connect() as conn:
             tx = webread.detail(conn, session.user_id, int(request.path_params["tx_id"]))
-        if tx is None or not tx.manual:
+        if tx is None:
             return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
+        if not tx.manual:  # a bank transaction has no Xoá: back to its page
+            return _redirect(f"/tx/{tx.id}?back={quote(back, safe='')}")
         return _html("delete.html", tx=tx, back=back, csrf=session.csrf)
 
     async def tx_action(request: Request) -> Response:
@@ -366,7 +366,7 @@ def read_entry_form(
         if v["kind"] not in MONEY_IN_CHOICES:
             errors["kind"] = "Chọn một loại trong danh sách."
         else:
-            choice = MONEY_IN_CHOICES[v["kind"]][1]
+            choice = TxChange(v["kind"])
             if choice is TxChange.REFUND and category is None and "category" not in errors:
                 errors["category"] = "Hoàn tiền: chọn danh mục được hoàn."
     if errors or amount is None or day is None:
@@ -379,7 +379,13 @@ def read_entry_form(
 
 def _back(value: str | None) -> str:
     """Where to return after an action: a path on this app only (never another site)."""
-    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
+    if (
+        value
+        and value.startswith("/")
+        and not value.startswith("//")
+        and "\\" not in value
+        and value.isprintable()
+    ):
         return value
     return "/?tab=tx"
 

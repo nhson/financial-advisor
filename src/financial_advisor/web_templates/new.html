@@ -37,7 +37,7 @@
 <label for="kind">Loại</label>
 <select id="kind" name="kind"{{ described('kind') }}>
 <option value="">Tự động</option>
-{% for key, (name, _) in MONEY_IN.items() %}<option value="{{ key }}"{% if f.values.kind == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+{% for key, name in MONEY_IN.items() %}<option value="{{ key }}"{% if f.values.kind == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
 </select>
 {{ error('kind') }}<p class="hint">Chỉ cho tiền vào. Tự động: Thu nhập, trừ khi bot đã nhớ khác.</p>
 </div>
