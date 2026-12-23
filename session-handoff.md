@@ -32,7 +32,7 @@
 ## Blockers / Owner actions
 
 - Merge docs PR #20 and the feat-008 PR; redeploy in Coolify (migration 4 runs on start); then in the Coolify terminal run `/app/.venv/bin/financial-advisor set-telegram-webhook` once so the menu shows /tomtat; try `/tomtat`, then check the 21:00 summary
-- Owner to confirm small copy choices not in the spec: a time tap while off turns daily back on; "bằng" for a 0% week change; "Nhiều nhất:" before the weekly top 3; the empty-week line; "đã dùng hết ngân sách" Bước tiếp at exactly 100%
+- Copy choices not in the spec confirmed by the owner (2026-12-23); recorded in system-design §5.8
 
 - Webico ticket and SePay support question sent 2026-12-21; deliveries fine on 2026-12-22, keep watching SePay alerts
 - feat-005 (#12) and feat-006 (#13) merged and live (`fd5c62a`); deploy by Coolify Redeploy after each merge (auto-deploy does not reach Coolify). Try the sample entries live; Son to say what was typed for the 1.000đ 'siêu thị' entry
