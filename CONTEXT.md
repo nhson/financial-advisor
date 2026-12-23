@@ -32,7 +32,7 @@ Một lần tiền vào hoặc ra của người dùng, dù đến tự động 
 _Avoid_: khoản chi (chỉ là giao dịch tiền ra không phải chuyển nội bộ), transaction
 
 **Nhập tay** *(manual entry)*:
-Giao dịch người dùng tự gõ vào bot (ví dụ "cafe 45k"), cho tiền mặt, ví điện tử hay ngân hàng chưa liên kết. Mặc định là tiền ra; dấu "+" ở đầu hoặc ngay trước số tiền là tiền vào ("Minh trả +100k"), dấu "-" là tiền ra. Được lưu ngay, kèm nút Đổi danh mục và Xoá. Không phải giao dịch từ tài khoản liên kết: nhập tay một khoản đã trả bằng TPBank sẽ bị tính hai lần, nên bot cảnh báo khi có thể trùng.
+Giao dịch người dùng tự gõ vào bot (ví dụ "cafe 45k") hoặc thêm bằng form trên web (số tiền, tiền ra/vào, nội dung, ngày, danh mục), cho tiền mặt, ví điện tử hay ngân hàng chưa liên kết. Không sửa được số tiền, nội dung hay ngày: Xoá rồi nhập lại. Mặc định là tiền ra; dấu "+" ở đầu hoặc ngay trước số tiền là tiền vào ("Minh trả +100k"), dấu "-" là tiền ra. Được lưu ngay, kèm nút Đổi danh mục và Xoá. Không phải giao dịch từ tài khoản liên kết: nhập tay một khoản đã trả bằng TPBank sẽ bị tính hai lần, nên bot cảnh báo khi có thể trùng.
 _Avoid_: giao dịch thủ công, ghi chép, manual
 
 **Chuyển nội bộ** *(internal transfer)*:
@@ -62,7 +62,7 @@ Nhóm chi tiêu một cấp (không có danh mục con), ví dụ Ăn uống, Di
 _Avoid_: nhóm, loại, tag
 
 **Quy tắc phân loại** *(categorisation rule)*:
-Ghi nhớ của bot rằng giao dịch có một tài khoản nhận hoặc từ khoá nội dung nhất định thuộc một danh mục, chuyển nội bộ hay lương. Sinh ra mỗi khi người dùng sửa danh mục hoặc xác nhận lương.
+Ghi nhớ của bot rằng giao dịch có một tài khoản nhận hoặc từ khoá nội dung nhất định thuộc một danh mục, chuyển nội bộ hay lương. Sinh ra mỗi khi người dùng sửa danh mục, đánh dấu chuyển nội bộ hay thu nhập, hoặc xác nhận lương, dù trên Telegram hay web (hoàn tiền không sinh quy tắc). Chỉ áp cho giao dịch mới, không xếp lại giao dịch cũ. Khi học được, xác nhận ghi "lần sau mình nhớ".
 _Avoid_: rule, mapping
 
 ### Ngân sách

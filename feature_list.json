@@ -80,6 +80,16 @@
       ],
       "status": "done",
       "evidence": "Branch feat/008-summary (PR closes #19): ./init.sh green, 313 tests, mypy strict 41 files. Seam 1 tests/test_summary.py (24: default 21:00, never twice incl. time/kind change, empty day, 5-category cap, budget lines + Bước tiếp choices, Gợi ý saved, refunds, catch-up < 2 h, skip at 2 h, quiet hours, failed send retried with no leftover Gợi ý, test mode, weekly with tăng/giảm, /tomtat edits, Tắt, /xoadulieu keeps setting, help), table tests/test_summary_text.py (17), setMyCommands test gains tomtat. Two-axis code review done; findings fixed. Migration 4 (summary_settings, summary_sends): owner redeploys, then runs set-telegram-webhook for the menu."
+    },
+    {
+      "id": "feat-009",
+      "name": "F11 S2: manage transactions on the web",
+      "description": "PRD F11 / ADR 0003, slice S2. Detail page per Giao dịch with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form (bot parser, date rule, Tự động categorisation), one shared App function per action (rule learning, budget re-check, silent Telegram edit), PRG with confirmation, no JS. Spec issue: #25 (ready-for-agent).",
+      "dependencies": [
+        "feat-002"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }
