@@ -1,11 +1,16 @@
-"""The web app's routes (F11 S1, ADR 0003): login by one-time link, then four read-only tabs.
+"""The web app's routes (F11, ADR 0003): login by one-time link, four tabs (S1), and managing
+transactions (S2): a page per transaction, its actions and the Nhập tay form.
 
 Server-rendered HTML; every view is a plain link (state in the query string), so the back button
-and deep links work and no JavaScript is needed. Only the main instance serves it.
+and deep links work and no JavaScript is needed. Every change is a POST form carrying the session's
+CSRF token, answered with a redirect back to where Son was and a one-line confirmation (a cookie
+read once). Only the main instance serves it.
 """
 
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, quote, unquote, urlencode
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 from starlette.concurrency import run_in_threadpool
@@ -14,14 +19,25 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from financial_advisor.app import webread
-from financial_advisor.app.service import App
+from financial_advisor.app.service import CHANGES, App, NewEntry, TxChange
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
 from financial_advisor.domain.budgets import month_of
-from financial_advisor.domain.ledger import VIETNAM
-from financial_advisor.domain.money import format_vnd
+from financial_advisor.domain.entry import at_day, bare_amount
+from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
+from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.webmath import PRESETS, compact_vnd
 
 COOKIE = "fa_session"
+FLASH = "fa_flash"  # the one-line confirmation after a change, shown once
+LEARNED = " · lần sau mình nhớ"
+UNCLASSIFIED = " (chưa phân loại được, chọn danh mục bên dưới)"
+NOT_FOUND = "Không tìm thấy giao dịch"
+MEMO_LIMIT = 200
+# The money-in Loại field of the form, and the kind buttons of a money-in page.
+MONEY_IN_CHOICES = {
+    change: KIND_LABELS[CHANGES[change][0]]
+    for change in (TxChange.INCOME, TxChange.SALARY, TxChange.REFUND, TxChange.INTERNAL_TRANSFER)
+}
 TABS = {"home": "Tổng quan", "tx": "Giao dịch", "tips": "Gợi ý", "settings": "Cài đặt"}
 REFUSED = "Đường dẫn đã hết hạn hoặc đã được dùng."
 # Category icons (stroke paths) and hues; anything else gets Khác's.
@@ -67,7 +83,10 @@ _env = Environment(
 )
 _env.filters["vnd"] = format_vnd
 _env.filters["short"] = compact_vnd
-_env.globals.update(ICONS=ICONS, NAV_ICONS=NAV_ICONS, TABS=TABS, PRESETS=PRESETS)
+_env.globals.update(
+    ICONS=ICONS, NAV_ICONS=NAV_ICONS, TABS=TABS, PRESETS=PRESETS, MONEY_IN=MONEY_IN_CHOICES
+)
+_env.filters["urlq"] = lambda value: quote(str(value), safe="")
 
 
 def icon(name: str) -> tuple[str, str]:
@@ -99,6 +118,7 @@ def web_routes(app: App) -> list[Route]:
         if session is None:
             return _refused()
         app.log_web_visit()
+        flash = _flash(request)
         q = request.query_params
         now = app.clock()
         tab = q.get("tab", "home") if q.get("tab", "home") in TABS else "home"
@@ -115,6 +135,7 @@ def web_routes(app: App) -> list[Route]:
                 "csrf": session.csrf,
                 "until": session.expires_at.astimezone(VIETNAM).strftime("%d/%m/%Y"),
                 "link": _linker(tab, month, q),
+                "flash": flash,
             }
             if tab == "home":
                 values["o"] = webread.overview(
@@ -147,7 +168,7 @@ def web_routes(app: App) -> list[Route]:
                 )
             elif tab == "tips":
                 values["tips"] = webread.suggestions(conn, session.user_id, month)
-        return _html(f"{tab}.html", **values)
+        return _shown_once(_html(f"{tab}.html", **values), flash)
 
     async def login_page(request: Request) -> Response:
         token = request.query_params.get("t", "")
@@ -183,12 +204,210 @@ def web_routes(app: App) -> list[Route]:
         response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
+    # --- S2: one transaction ------------------------------------------------------------------
+    async def tx_page(request: Request) -> Response:
+        return await run_in_threadpool(_tx_page, request)
+
+    def _tx_page(request: Request) -> Response:
+        _, session = current_session(request)
+        if session is None:
+            return _refused()
+        app.log_web_visit()
+        back = _back(request.query_params.get("back"))
+        tx_id = int(request.path_params["tx_id"])
+        with app.db.connect() as conn:
+            tx = webread.detail(conn, session.user_id, tx_id)
+        if tx is None:
+            return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
+        flash = _flash(request)
+        here = f"/tx/{tx_id}?back={quote(back, safe='')}"
+        values: dict[str, Any] = {"tx": tx, "back": back, "here": here, "csrf": session.csrf}
+        values.update(flash=flash, categories=app.categories(), dup=app.possible_duplicate(tx_id))
+        return _shown_once(_html("detail.html", **values), flash)
+
+    async def delete_page(request: Request) -> Response:
+        return await run_in_threadpool(_delete_page, request)
+
+    def _delete_page(request: Request) -> Response:
+        _, session = current_session(request)
+        if session is None:
+            return _refused()
+        back = _back(request.query_params.get("back"))
+        with app.db.connect() as conn:
+            tx = webread.detail(conn, session.user_id, int(request.path_params["tx_id"]))
+        if tx is None:
+            return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
+        if not tx.manual:  # a bank transaction has no Xoá: back to its page
+            return _redirect(f"/tx/{tx.id}?back={quote(back, safe='')}")
+        return _html("delete.html", tx=tx, back=back, csrf=session.csrf)
+
+    async def tx_action(request: Request) -> Response:
+        form = await _form(request)
+        return await run_in_threadpool(_tx_action, request, form)
+
+    def _tx_action(request: Request, form: dict[str, str]) -> Response:
+        _, session = current_session(request)
+        if session is None:
+            return _refused()
+        if not app.web.csrf_ok(session, form.get("csrf") or None):
+            return HTMLResponse("Forbidden", status_code=403)
+        tx_id = int(request.path_params["tx_id"])
+        back = _back(form.get("back"))
+        if app.transaction(tx_id) is None:
+            return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
+        action = form.get("action", "")
+        if action == "delete":
+            gone = app.delete_manual_entry(tx_id)
+            if gone is None:  # a bank transaction: refused, nothing changes
+                return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}")
+            app.log_web_edit()
+            return _redirect(back, gone)
+        try:
+            change = TxChange(action)
+        except ValueError:
+            change = None
+        changed = (
+            app.change_transaction(tx_id, change, form.get("category") or None) if change else None
+        )
+        if changed is None:
+            return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}")
+        app.log_web_edit()
+        verb = "Đã đổi sang" if change is TxChange.CATEGORY else "Đã ghi là"
+        return _redirect(back, f"{verb} {changed.label}" + (LEARNED if changed.learned else ""))
+
+    # --- S2: Nhập tay ---------------------------------------------------------------------------
+    async def new_page(request: Request) -> Response:
+        return await run_in_threadpool(_new_page, request)
+
+    def _new_page(request: Request) -> Response:
+        _, session = current_session(request)
+        if session is None:
+            return _refused()
+        back = _back(request.query_params.get("back"))
+        today = app.clock().astimezone(VIETNAM).date().isoformat()
+        form = EntryForm(values={"direction": "out", "day": today}, today=today)
+        return _html("new.html", f=form, back=back, csrf=session.csrf, categories=app.categories())
+
+    async def new_entry(request: Request) -> Response:
+        form = await _form(request)
+        return await run_in_threadpool(_new_entry, request, form)
+
+    def _new_entry(request: Request, raw: dict[str, str]) -> Response:
+        _, session = current_session(request)
+        if session is None:
+            return _refused()
+        if not app.web.csrf_ok(session, raw.get("csrf") or None):
+            return HTMLResponse("Forbidden", status_code=403)
+        back = _back(raw.get("back"))
+        categories = app.categories()
+        form, entry = read_entry_form(raw, app.clock(), categories)
+        if entry is None:
+            values = {"f": form, "back": back, "csrf": session.csrf, "categories": categories}
+            return _html("new.html", status=400, **values)
+        added = app.add_manual_entry(entry)
+        text = f"Đã ghi: {format_signed(entry.amount_vnd, entry.direction)} · {added.label}"
+        text += (LEARNED if added.learned else "") + (UNCLASSIFIED if added.unclassified else "")
+        return _redirect(f"/tx/{added.tx_id}?back={quote(back, safe='')}", text)
+
     return [
         Route("/", home, methods=["GET"]),
         Route("/login", login_page, methods=["GET"]),
         Route("/login", login, methods=["POST"]),
         Route("/logout", logout, methods=["POST"]),
+        Route("/tx/new", new_page, methods=["GET"]),
+        Route("/tx/new", new_entry, methods=["POST"]),
+        Route("/tx/{tx_id:int}", tx_page, methods=["GET"]),
+        Route("/tx/{tx_id:int}", tx_action, methods=["POST"]),
+        Route("/tx/{tx_id:int}/xoa", delete_page, methods=["GET"]),
     ]
+
+
+@dataclass
+class EntryForm:
+    """The Nhập tay form as Son filled it in, with a message per field that needs fixing."""
+
+    values: dict[str, str]
+    today: str
+    errors: dict[str, str] = field(default_factory=dict)
+
+
+def read_entry_form(
+    raw: dict[str, str], now: datetime, categories: list[str]
+) -> tuple[EntryForm, NewEntry | None]:
+    """Check the form with the bot's rules: its amount notation, any past day (keeping the time
+    of day), a known Danh mục; Hoàn tiền needs the Danh mục it refunds."""
+    today = now.astimezone(VIETNAM).date()
+    keys = ("direction", "amount", "memo", "day", "category", "kind")
+    form = EntryForm({k: raw.get(k, "").strip() for k in keys}, today.isoformat())
+    v, errors = form.values, form.errors
+    direction: Direction = "in" if v["direction"] == "in" else "out"
+    v["direction"] = direction
+    amount = bare_amount(v["amount"]) if v["amount"] else None
+    if amount is None:
+        errors["amount"] = "Nhập số tiền, ví dụ 45k, 2tr hoặc 45.000."
+    elif amount <= 0:
+        errors["amount"] = "Số tiền phải lớn hơn 0."
+    if len(v["memo"]) > MEMO_LIMIT:
+        errors["memo"] = f"Nội dung tối đa {MEMO_LIMIT} ký tự."
+    try:
+        day = date.fromisoformat(v["day"]) if v["day"] else today
+    except ValueError:
+        day = None
+        errors["day"] = "Chọn một ngày."
+    if day is not None and day > today:
+        errors["day"] = "Không ghi được ngày trong tương lai."
+    category = v["category"] or None
+    if category is not None and category not in categories:
+        errors["category"] = "Chọn một danh mục trong danh sách."
+    choice: TxChange | None = None
+    if direction == "out":
+        choice = TxChange.CATEGORY if category else None
+    elif v["kind"]:
+        if v["kind"] not in MONEY_IN_CHOICES:
+            errors["kind"] = "Chọn một loại trong danh sách."
+        else:
+            choice = TxChange(v["kind"])
+            if choice is TxChange.REFUND and category is None and "category" not in errors:
+                errors["category"] = "Hoàn tiền: chọn danh mục được hoàn."
+    if errors or amount is None or day is None:
+        return form, None
+    occurred_at = now if day == today else at_day(day, now)
+    keep_category = category if choice in (TxChange.CATEGORY, TxChange.REFUND) else None
+    entry = NewEntry(direction, amount, v["memo"], occurred_at, choice, keep_category)
+    return form, entry
+
+
+def _back(value: str | None) -> str:
+    """Where to return after an action: a path on this app only (never another site)."""
+    if (
+        value
+        and value.startswith("/")
+        and not value.startswith("//")
+        and "\\" not in value
+        and value.isprintable()
+    ):
+        return value
+    return "/?tab=tx"
+
+
+def _redirect(to: str, flash: str | None = None) -> Response:
+    response = RedirectResponse(to, status_code=303)
+    if flash:
+        response.set_cookie(
+            FLASH, quote(flash), max_age=60, path="/", secure=True, httponly=True, samesite="lax"
+        )
+    return response
+
+
+def _flash(request: Request) -> str | None:
+    raw = request.cookies.get(FLASH)
+    return unquote(raw)[:300] if raw else None
+
+
+def _shown_once(response: Response, flash: str | None) -> Response:
+    if flash:
+        response.delete_cookie(FLASH, path="/", secure=True, httponly=True, samesite="lax")
+    return response
 
 
 async def _form(request: Request) -> dict[str, str]:

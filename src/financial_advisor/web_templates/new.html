@@ -1,0 +1,46 @@
+{% extends "sub.html" %}
+{% block heading %}Thêm khoản nhập tay{% endblock %}
+{% macro error(name) %}{% if f.errors[name] %}<p class="err" id="{{ name }}-err">{{ f.errors[name] }}</p>{% endif %}{% endmacro %}
+{% macro described(name) %}{% if f.errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-err"{% endif %}{% endmacro %}
+{% block content %}
+<p class="hint">Cho tiền mặt, ví điện tử hay ngân hàng chưa liên kết. Khoản đã trả bằng tài khoản liên kết sẽ tự về, đừng nhập lại.</p>
+<form method="post" action="/tx/new" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<fieldset class="seg" aria-label="Chiều">
+<label><input type="radio" name="direction" value="out"{% if f.values.direction != 'in' %} checked{% endif %}><span>Tiền ra</span></label>
+<label><input type="radio" name="direction" value="in"{% if f.values.direction == 'in' %} checked{% endif %}><span>Tiền vào</span></label>
+</fieldset>
+<div class="field"{% if f.errors.amount %} data-error{% endif %}>
+<label for="amount">Số tiền</label>
+<input id="amount" name="amount" value="{{ f.values.amount }}" placeholder="45k" autocomplete="off" required{{ described('amount') }}>
+{{ error('amount') }}<p class="hint">Như khi gõ cho bot: 45k, 2tr, 1tr2, 45.000.</p>
+</div>
+<div class="field"{% if f.errors.memo %} data-error{% endif %}>
+<label for="memo">Nội dung</label>
+<input id="memo" name="memo" value="{{ f.values.memo }}" placeholder="cafe" maxlength="200"{{ described('memo') }}>
+{{ error('memo') }}
+</div>
+<div class="field"{% if f.errors.day %} data-error{% endif %}>
+<label for="day">Ngày</label>
+<input id="day" name="day" type="date" value="{{ f.values.day }}" max="{{ f.today }}"{{ described('day') }}>
+{{ error('day') }}
+</div>
+<div class="field"{% if f.errors.category %} data-error{% endif %}>
+<label for="category">Danh mục</label>
+<select id="category" name="category"{{ described('category') }}>
+<option value="">Tự động</option>
+{% for name in categories %}<option{% if f.values.category == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select>
+{{ error('category') }}<p class="hint">Cho tiền ra. Với tiền vào, chỉ dùng khi Loại là Hoàn tiền (danh mục được hoàn).</p>
+</div>
+<div class="field"{% if f.errors.kind %} data-error{% endif %}>
+<label for="kind">Loại</label>
+<select id="kind" name="kind"{{ described('kind') }}>
+<option value="">Tự động</option>
+{% for key, name in MONEY_IN.items() %}<option value="{{ key }}"{% if f.values.kind == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select>
+{{ error('kind') }}<p class="hint">Chỉ cho tiền vào. Tự động: Thu nhập, trừ khi bot đã nhớ khác.</p>
+</div>
+<button class="btn btn-main" type="submit">Ghi</button>
+</form>
+{% endblock %}

@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-23
-**Active Feature:** feat-009 F11 S2 (manage transactions on the web): grilled, spec #25 `ready-for-agent`, not started. feat-002 F11 S1 is live at `577905f` (schema 5), /web tried on the phone. feat-008 (Tóm tắt) is live at `4775d0c` (schema 4); first 21:00 summary still to check
+**Active Feature:** feat-009 F11 S2 (manage transactions on the web): built and reviewed on `feat/009-web-manage-tx`, PR open (closes #25); no migration. feat-002 F11 S1 is live at `577905f` (schema 5), /web tried on the phone. feat-008 (Tóm tắt) is live at `4775d0c` (schema 4); first 21:00 summary still to check
 
 ## Status
 
@@ -17,6 +17,7 @@
 
 ### What's In Progress
 
+- [x] feat-009 F11 S2 built (2026-12-23): page per transaction with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form, one shared App function per action (rule, budget re-check, silent Telegram redraw), Cần xem lại includes open Lương questions; no JavaScript; 422 tests green
 - [x] feat-002 F11 S1 merged (#24) and live `577905f` (2026-12-23), webhook menu re-registered, /web works on the phone. Built: /web one-time link + 30-day sessions, Đăng xuất and /dangxuat; Tổng quan (pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra 1/3/6/9/12/custom, by category), Giao dịch (by day, filters, search, 50 per page), Gợi ý, Cài đặt; Jinja2, plain links, no JavaScript; 383 tests green; code review findings fixed
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
 - [x] feat-004 merged (#7) and deployed (`00ab175`): Haiku default, no bot token in logs (0 lines), token rotated (fingerprint differs), Telegram webhook re-registered, /start answered (2026-12-21)
@@ -32,7 +33,7 @@
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. feat-008 is live: check the first 21:00 Tóm tắt (14:00 UTC)
-5. feat-009 F11 S2: implement spec #25 (grilled 2026-12-23, ADR 0003 update); then grill S3 (settings)
+5. feat-009 F11 S2: merge the PR, redeploy (no migration), try fixing a transaction and adding a Nhập tay on the phone; then grill S3 (settings)
 
 ## Blockers / Risks
 

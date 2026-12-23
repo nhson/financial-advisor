@@ -59,6 +59,7 @@ class FakeMessenger:
         self.answered: list[str] = []
         self.fail_next = 0
         self.fail_once_containing: str | None = None  # fail the next send whose text has this
+        self.refuse_edits = False  # Telegram will not edit (e.g. the message is gone)
         self._next_id = 1000
 
     def send_message(
@@ -77,6 +78,8 @@ class FakeMessenger:
     def edit_message(
         self, chat_id: int, message_id: int, text: str, keyboard: Keyboard | None = None
     ) -> None:
+        if self.refuse_edits:
+            raise RuntimeError("Bad Request: message can't be edited")
         self.edits.append(Sent(chat_id, message_id, text, keyboard, False))
 
     def send_document(self, chat_id: int, filename: str, content: bytes, caption: str) -> None:
@@ -277,6 +280,19 @@ class Harness:
 
     def page(self, path: str = "/", **params: str) -> Any:
         return self.client.get(path, params=params)
+
+    def csrf(self) -> str:
+        """The session's CSRF token, as every write form on the pages carries it."""
+        import re
+
+        found = re.search(r'name="csrf" value="([^"]+)"', self.page("/", tab="settings").text)
+        assert found, "no CSRF token: not signed in?"
+        return found.group(1)
+
+    def web_post(self, path: str, data: dict[str, str], *, csrf: str | None = None) -> Any:
+        """Submit a form on the web app (with the session's CSRF token unless one is given)."""
+        token = self.csrf() if csrf is None else csrf
+        return self.client.post(path, data={"csrf": token, **data}, follow_redirects=False)
 
     def export_rows(self) -> list[dict[str, str]]:
         import csv

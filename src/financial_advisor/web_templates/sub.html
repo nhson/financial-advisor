@@ -1,0 +1,11 @@
+{% extends "layout.html" %}
+{% block title %}{% block heading %}{% endblock %} · Trợ lý tiền bạc{% endblock %}
+{% block body %}
+{% from "macros.html" import svg %}
+<div class="wrap" style="max-width:560px">
+<nav><a class="chip" href="{{ back }}">{{ svg('M15 6l-6 6 6 6', 16) }}<span style="margin-left:4px">Quay lại</span></a></nav>
+<h1 style="margin:0;font-size:24px;font-weight:800;letter-spacing:-.02em">{{ self.heading() }}</h1>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+{% block content %}{% endblock %}
+</div>
+{% endblock %}

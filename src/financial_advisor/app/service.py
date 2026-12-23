@@ -10,6 +10,7 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Any
 
 from financial_advisor.app import suggestions
@@ -35,7 +36,7 @@ from financial_advisor.domain.entry import (
     check_entries,
     parse_entries,
 )
-from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Kind
+from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Direction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
 from financial_advisor.ports import (
@@ -163,6 +164,62 @@ class Ingested:
 class WebResponse:
     status: int
     body: dict[str, object]
+
+
+class TxChange(StrEnum):
+    """What Son can do to one transaction, from a Telegram button or the web (F11 S2)."""
+
+    CATEGORY = "category"  # money out: this Danh mục
+    INTERNAL_TRANSFER = "internal_transfer"
+    INCOME = "income"  # money in (also "Không" to the Lương question)
+    SALARY = "salary"  # money in
+    REFUND = "refund"  # money in: Hoàn tiền for this Danh mục
+
+
+# What each change makes of a transaction: its kind, the rule it teaches (a Hoàn tiền is a
+# one-off, never learned) and the only direction it applies to (None: both).
+CHANGES: dict[TxChange, tuple[Kind, RuleOutcome | None, Direction | None]] = {
+    TxChange.CATEGORY: (Kind.SPENDING, RuleOutcome.CATEGORY, "out"),
+    TxChange.INTERNAL_TRANSFER: (Kind.INTERNAL_TRANSFER, RuleOutcome.INTERNAL_TRANSFER, None),
+    TxChange.INCOME: (Kind.INCOME, RuleOutcome.INCOME, "in"),
+    TxChange.SALARY: (Kind.SALARY, RuleOutcome.SALARY, "in"),
+    TxChange.REFUND: (Kind.REFUND, None, "in"),
+}
+
+
+@dataclass(frozen=True)
+class Changed:
+    label: str  # what the transaction now shows: "Ăn uống", "Hoàn tiền · Ăn uống", "Lương"
+    learned: bool  # a Quy tắc phân loại was saved from its memo
+
+
+@dataclass(frozen=True)
+class NewEntry:
+    """A Nhập tay from the web form; ``choice`` None means Tự động."""
+
+    direction: Direction
+    amount_vnd: int
+    memo: str
+    occurred_at: datetime
+    choice: TxChange | None = None
+    category: str | None = None  # for TxChange.CATEGORY and TxChange.REFUND
+
+
+@dataclass(frozen=True)
+class Duplicate:
+    """The other side of a possible double count between a Nhập tay and a bank transaction."""
+
+    id: int
+    manual: bool  # the other one is the Nhập tay (offered with Xoá khoản nhập tay)
+    text: str
+
+
+@dataclass(frozen=True)
+class Added:
+    tx_id: int
+    label: str
+    learned: bool
+    unclassified: bool  # the LLM could not be reached: filed under Khác
 
 
 class App:
@@ -404,33 +461,10 @@ class App:
         unclassified: set[int] = set()
         ids: list[int] = []
         for entry in entries:
-            try:
-                result = self._categorise_entry(entry, rules, categories)
-                failed = False
-            except ClassifierUnavailable as exc:
-                # Son is waiting for the reply: file it under Khác now, he can fix it with a tap.
-                log.warning("categoriser unavailable for a manual entry: %s", exc)
-                result, failed = Categorised(Kind.SPENDING, FALLBACK_CATEGORY, learned=False), True
-            with self.db.connect() as conn:
-                cur = conn.execute(
-                    """INSERT INTO transactions (user_id, source, direction, amount_vnd, content,
-                           occurred_at, category, kind, learned, notified, in_list, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
-                    (
-                        user_id,
-                        MANUAL,
-                        entry.direction,
-                        entry.amount_vnd,
-                        entry.memo,
-                        _iso(entry.occurred_at),
-                        result.category,
-                        result.kind.value,
-                        int(result.learned),
-                        int(len(entries) > 1),
-                        _iso(self.clock()),
-                    ),
-                )
-            tx_id = int(cur.lastrowid or 0)
+            result, failed = self._categorise_or_khac(entry, rules, categories)
+            tx_id = self._insert_manual(
+                user_id, entry, result, refund_category=None, in_list=len(entries) > 1
+            )
             ids.append(tx_id)
             if failed:
                 unclassified.add(tx_id)
@@ -455,6 +489,49 @@ class App:
                     checks[category] = _at(row)
         for category, occurred_at in checks.items():
             self.budgets.spending_went_up(category, occurred_at)
+
+    def _categorise_or_khac(
+        self, entry: Entry, rules: list[Rule], categories: list[str]
+    ) -> tuple[Categorised, bool]:
+        """Categorise a Nhập tay; if the LLM cannot be reached, file it under Khác now (Son is
+        waiting for the answer and can fix it with a tap). True when it was filed that way."""
+        try:
+            return self._categorise_entry(entry, rules, categories), False
+        except ClassifierUnavailable as exc:
+            log.warning("categoriser unavailable for a manual entry: %s", exc)
+            return Categorised(Kind.SPENDING, FALLBACK_CATEGORY, learned=False), True
+
+    def _insert_manual(
+        self,
+        user_id: int,
+        entry: Entry,
+        result: Categorised,
+        *,
+        refund_category: str | None,
+        in_list: bool,
+    ) -> int:
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                """INSERT INTO transactions (user_id, source, direction, amount_vnd, content,
+                       occurred_at, category, kind, refund_category, learned, notified, in_list,
+                       created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                (
+                    user_id,
+                    MANUAL,
+                    entry.direction,
+                    entry.amount_vnd,
+                    entry.memo,
+                    _iso(entry.occurred_at),
+                    result.category,
+                    result.kind.value,
+                    refund_category,
+                    int(result.learned),
+                    int(in_list),
+                    _iso(self.clock()),
+                ),
+            )
+        return int(cur.lastrowid or 0)
 
     def _categorise_entry(
         self, entry: Entry, rules: list[Rule], categories: list[str]
@@ -525,10 +602,12 @@ class App:
             for n, r in enumerate(rows, start=1)
         ]
 
-    def _delete_entry(self, row: sqlite3.Row, tapped_message_id: int) -> None:
-        """Xoá: delete a manual entry at once and update the messages that showed it."""
+    def _delete_entry(self, row: sqlite3.Row) -> str:
+        """Xoá: delete a manual entry at once and update the messages that showed it: its own
+        reply, and any bank message whose duplicate note pointed at it."""
         reply_id = row["telegram_message_id"]
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
+        noting = self._bank_rows_noting(row)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
         if row["kind"] == Kind.REFUND.value and row["refund_category"]:
@@ -539,55 +618,64 @@ class App:
             remaining = self._reply_rows(int(reply_id))
             text = f"{self._render_entries(remaining)}\n{gone}" if remaining else gone
             keyboard = self._entries_keyboard(remaining) if remaining else None
-            self.messenger.edit_message(
-                self.config.owner_telegram_id,
-                int(reply_id),
-                text if remaining else self._with_prefix(text),
-                keyboard,
+            self._edit_quietly(
+                int(reply_id), text if remaining else self._with_prefix(text), keyboard
             )
-        if tapped_message_id and tapped_message_id != reply_id:
-            # Tapped on a bank message's duplicate note: redraw it without the note.
-            with self.db.connect() as conn:
-                bank = conn.execute(
-                    """SELECT * FROM transactions WHERE user_id = ? AND source != ?
-                           AND telegram_message_id = ?""",
-                    (self._owner_id(conn), MANUAL, tapped_message_id),
-                ).fetchone()
-            if bank is not None:
-                self._edit(bank)
+        for bank in noting:
+            self._redraw(bank)  # without the duplicate note and its Xoá button
         if refunded:
             self.budgets.spending_went_up(refunded, _at(row))
+        return gone
+
+    def _bank_rows_noting(self, manual: sqlite3.Row) -> list[sqlite3.Row]:
+        """Bank transactions whose Telegram message carries a duplicate note for this entry."""
+        with self.db.connect() as conn:
+            later = conn.execute(
+                """SELECT * FROM transactions WHERE user_id = ? AND source != ?
+                       AND direction = 'out' AND amount_vnd = ? AND id > ?
+                       AND telegram_message_id IS NOT NULL""",
+                (manual["user_id"], MANUAL, manual["amount_vnd"], manual["id"]),
+            ).fetchall()
+        return [
+            b
+            for b in later
+            if (m := self._manual_duplicate(b)) is not None and m["id"] == manual["id"]
+        ]
 
     # --- duplicates between Nhập tay and a linked account ------------------------------------
+    def possible_duplicate(self, tx_id: int) -> Duplicate | None:
+        """For the web page of a money out: its counterpart on the other side (Nhập tay vs
+        bank) within ±24 h, whichever arrived first, so the pair shows on both pages."""
+        row = self._owned_transaction(tx_id)
+        match = self._counterpart(row, earlier_only=False) if row is not None else None
+        if row is None or match is None:
+            return None
+        manual = match["source"] == MANUAL
+        return Duplicate(int(match["id"]), manual, _duplicate_note(match, row))
+
     def _bank_duplicate(self, row: sqlite3.Row) -> str | None:
-        """For a manual money-out: a linked-account money-out of the same amount within ±24 h
-        that arrived before it (the note goes on whichever message came second)."""
-        if row["direction"] != "out":
-            return None
-        with self.db.connect() as conn:
-            candidates = conn.execute(
-                """SELECT t.occurred_at, a.bank FROM transactions t
-                       JOIN linked_accounts a ON a.id = t.linked_account_id
-                   WHERE t.user_id = ? AND t.source != ? AND t.direction = 'out'
-                       AND t.amount_vnd = ? AND t.id < ?""",
-                (row["user_id"], MANUAL, row["amount_vnd"], row["id"]),
-            ).fetchall()
-        match = _nearest(candidates, row["occurred_at"])
-        if match is None:
-            return None
-        return f"Có thể trùng với giao dịch {match['bank']} lúc {_when(match, row)}"
+        """For a manual money-out: the note about a linked-account money-out that arrived before
+        it (the note goes on whichever message came second)."""
+        match = self._counterpart(row, earlier_only=True) if row["source"] == MANUAL else None
+        return _duplicate_note(match, row) if match is not None else None
 
     def _manual_duplicate(self, row: sqlite3.Row) -> sqlite3.Row | None:
-        """For a linked-account money-out: a manual money-out of the same amount within ±24 h
-        that arrived before it."""
-        if row["direction"] != "out" or row["source"] == MANUAL:
+        """For a linked-account money-out: a manual money-out that arrived before it."""
+        return self._counterpart(row, earlier_only=True) if row["source"] != MANUAL else None
+
+    def _counterpart(self, row: sqlite3.Row, *, earlier_only: bool) -> sqlite3.Row | None:
+        """The nearest money out of the same amount from the other side within ±24 h."""
+        if row["direction"] != "out":
             return None
+        other_is_manual = row["source"] != MANUAL
         with self.db.connect() as conn:
             candidates = conn.execute(
-                """SELECT id, content, occurred_at FROM transactions
-                   WHERE user_id = ? AND source = ? AND direction = 'out' AND amount_vnd = ?
-                       AND id < ?""",
-                (row["user_id"], MANUAL, row["amount_vnd"], row["id"]),
+                f"""SELECT t.id, t.source, t.content, t.occurred_at, a.bank FROM transactions t
+                        LEFT JOIN linked_accounts a ON a.id = t.linked_account_id
+                    WHERE t.user_id = ? AND t.direction = 'out' AND t.amount_vnd = ?
+                        AND t.source {"=" if other_is_manual else "!="} ?
+                        {"AND t.id < ?" if earlier_only else "AND t.id != ?"}""",
+                (row["user_id"], row["amount_vnd"], MANUAL, row["id"]),
             ).fetchall()
         return _nearest(candidates, row["occurred_at"])
 
@@ -656,16 +744,9 @@ class App:
         if row is None:
             return
         tx_id = int(row["id"])
-        raised: list[str] = []  # categories whose spending this tap may raise
-        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
-            left_refund: str | None = str(row["refund_category"])
-        else:
-            left_refund = None
         if action == "del":
-            if row["source"] == MANUAL:  # bank transactions would come back with reconciliation
-                self._delete_entry(row, message_id)
-            return
-        if action == "cat" and row["direction"] == "in":
+            self.delete_manual_entry(tx_id)  # bank transactions are refused there
+        elif action == "cat" and row["direction"] == "in":
             # Money in has no spending category: "Đổi danh mục" picks what kind of money it is.
             self._edit(row, self._kind_picker(tx_id))
         elif action == "cat":
@@ -674,41 +755,107 @@ class App:
             self._edit(row, self._category_keyboard("refcat", tx_id))
         elif action in ("setcat", "refcat") and len(parts) == 2 and parts[1].isdigit():
             category = self._category_at(int(parts[1]))
-            if category is None:
-                return
-            if action == "setcat" and row["direction"] == "out":
-                self._set_kind(tx_id, kind=Kind.SPENDING, category=category, refund_category=None)
-                self._learn(row, RuleOutcome.CATEGORY, category)
-                raised.append(category)
-            elif action == "refcat":
-                # A refund is a one-off: stored on the transaction, never learned as a rule.
-                self._set_kind(tx_id, kind=Kind.REFUND, category=None, refund_category=category)
+            if category is not None:
+                change = TxChange.CATEGORY if action == "setcat" else TxChange.REFUND
+                self.change_transaction(tx_id, change, category)
         elif action == "int":
-            self._set_kind(tx_id, kind=Kind.INTERNAL_TRANSFER, category=None, refund_category=None)
-            self._learn(row, RuleOutcome.INTERNAL_TRANSFER, None)
-        elif action == "sal" and row["direction"] == "in" and len(parts) == 2:
-            if parts[1] == "1":
-                self._set_kind(tx_id, kind=Kind.SALARY, category=None, refund_category=None)
-                self._learn(row, RuleOutcome.SALARY, None)
-            else:
-                self._set_kind(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
-                self._learn(row, RuleOutcome.INCOME, None)
-        elif action == "kin" and row["direction"] == "in":
-            self._set_kind(tx_id, kind=Kind.INCOME, category=None, refund_category=None)
-            self._learn(row, RuleOutcome.INCOME, None)
+            self.change_transaction(tx_id, TxChange.INTERNAL_TRANSFER)
+        elif action == "sal" and len(parts) == 2:
+            yes = parts[1] == "1"
+            self.change_transaction(tx_id, TxChange.SALARY if yes else TxChange.INCOME)
+        elif action == "kin":
+            self.change_transaction(tx_id, TxChange.INCOME)
+
+    # --- changing a transaction: the same for a Telegram button and the web (ADR 0003) --------
+    def transaction(self, tx_id: int) -> sqlite3.Row | None:
+        """Son's transaction with this id, or None."""
+        return self._owned_transaction(tx_id)
+
+    def categories(self) -> list[str]:
+        with self.db.connect() as conn:
+            return self._categories(conn, self._owner_id(conn))
+
+    def change_transaction(
+        self, tx_id: int, change: TxChange, category: str | None = None
+    ) -> Changed | None:
+        """Apply Son's answer: kind and categories, the Quy tắc phân loại it teaches (never for
+        a Hoàn tiền), a silent redraw of the Telegram message, and the budget re-check for every
+        category whose Chi tiêu may have gone up. None when it does not apply to this one."""
+        row = self._owned_transaction(tx_id)
+        if row is None:
+            return None
+        kind, outcome, direction = CHANGES[change]
+        if direction is not None and row["direction"] != direction:
+            return None
+        needs_category = change in (TxChange.CATEGORY, TxChange.REFUND)
+        if needs_category and category not in self.categories():
+            return None
+        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+            left_refund: str | None = str(row["refund_category"])
         else:
-            return
-        if action not in ("cat", "ref"):  # pickers edit the message themselves
-            updated = self._owned_transaction(tx_id)
-            if updated is not None:
-                self._edit(updated)
-                if left_refund and (
-                    updated["kind"] != Kind.REFUND.value
-                    or updated["refund_category"] != left_refund
-                ):
-                    raised.append(left_refund)  # the refund no longer lowers that category
-                for category in raised:
-                    self.budgets.spending_went_up(category, _at(updated))
+            left_refund = None
+        self._set_kind(
+            tx_id,
+            kind=kind,
+            category=category if change is TxChange.CATEGORY else None,
+            refund_category=category if change is TxChange.REFUND else None,
+        )
+        learned = outcome is not None and self._learn(
+            row, outcome, category if change is TxChange.CATEGORY else None
+        )
+        raised = [category] if change is TxChange.CATEGORY and category else []
+        updated = self._owned_transaction(tx_id)
+        assert updated is not None
+        self._redraw(updated)
+        if left_refund and (
+            updated["kind"] != Kind.REFUND.value or updated["refund_category"] != left_refund
+        ):
+            raised.append(left_refund)  # the refund no longer lowers that category
+        for name in raised:
+            self.budgets.spending_went_up(name, _at(updated))
+        return Changed(self._label(updated), learned)
+
+    def delete_manual_entry(self, tx_id: int) -> str | None:
+        """Xoá a Nhập tay ("Đã xoá: …"), or None: bank transactions would come back with
+        reconciliation, so they cannot be deleted."""
+        row = self._owned_transaction(tx_id)
+        if row is None or row["source"] != MANUAL:
+            return None
+        return self._delete_entry(row)
+
+    def add_manual_entry(self, new: NewEntry) -> Added:
+        """A Nhập tay from the web: categorised as a typed one when Tự động; an explicit choice
+        teaches a rule as an immediate Đổi danh mục would. No Telegram message is sent."""
+        with self.db.connect() as conn:
+            user_id = self._owner_id(conn)
+            rules = self._rules(conn, user_id)
+            categories = self._categories(conn, user_id)
+        unclassified = False
+        if new.choice is None:
+            entry = Entry(new.direction, new.amount_vnd, new.memo, new.occurred_at)
+            result, unclassified = self._categorise_or_khac(entry, rules, categories)
+        else:
+            kind = CHANGES[new.choice][0]
+            result = Categorised(kind, new.category if kind is Kind.SPENDING else None, False)
+        refund_category = new.category if new.choice is TxChange.REFUND else None
+        tx_id = self._insert_manual(
+            user_id,
+            Entry(new.direction, new.amount_vnd, new.memo, new.occurred_at),
+            result,
+            refund_category=refund_category,
+            in_list=False,
+        )
+        self._log_interaction("manual_entry")
+        row = self._owned_transaction(tx_id)
+        assert row is not None
+        outcome = CHANGES[new.choice][1] if new.choice is not None else None
+        learned = outcome is not None and self._learn(row, outcome, new.category)
+        if category := _spending_category(row):
+            self.budgets.spending_went_up(category, _at(row))
+        return Added(tx_id, self._label(row), learned, unclassified)
+
+    def log_web_edit(self) -> None:
+        self._log_interaction("web_edit")
 
     @staticmethod
     def _kind_picker(tx_id: int) -> Keyboard:
@@ -728,11 +875,12 @@ class App:
                 (kind.value, category, refund_category, tx_id),
             )
 
-    def _learn(self, row: sqlite3.Row, outcome: RuleOutcome, category: str | None) -> None:
-        """Create or update the Quy tắc phân loại for this memo (numbers stripped)."""
+    def _learn(self, row: sqlite3.Row, outcome: RuleOutcome, category: str | None) -> bool:
+        """Create or update the Quy tắc phân loại for this memo (numbers stripped); False when
+        the memo has nothing to remember."""
         key = memo_key(str(row["content"]))
         if not key:
-            return
+            return False
         with self.db.connect() as conn:
             conn.execute(
                 """INSERT INTO categorisation_rules
@@ -743,6 +891,7 @@ class App:
                        updated_at = excluded.updated_at""",
                 (row["user_id"], key, outcome.value, category, _iso(self.clock())),
             )
+        return True
 
     def _category_at(self, index: int) -> str | None:
         with self.db.connect() as conn:
@@ -763,7 +912,9 @@ class App:
         buttons = [Button(name, f"{action}:{tx_id}:{i}") for i, name in enumerate(names)]
         return [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
 
-    def _edit(self, row: sqlite3.Row, keyboard: Keyboard | None = None) -> None:
+    def _edit(
+        self, row: sqlite3.Row, keyboard: Keyboard | None = None, *, quietly: bool = False
+    ) -> None:
         if not row["telegram_message_id"]:
             return
         message_id = int(row["telegram_message_id"])
@@ -772,12 +923,28 @@ class App:
             text, default = self._render_entries(rows), self._entries_keyboard(rows)
         else:
             text, default = self._render(row), self._keyboard(row)
+        if quietly:
+            self._edit_quietly(message_id, text, keyboard if keyboard is not None else default)
+            return
         self.messenger.edit_message(
             self.config.owner_telegram_id,
             message_id,
             text,
             keyboard if keyboard is not None else default,
         )
+
+    def _redraw(self, row: sqlite3.Row) -> None:
+        """Bring the transaction's Telegram message up to date after a change (no notification);
+        a message Telegram will not edit any more is left as it is."""
+        self._edit(row, quietly=True)
+
+    def _edit_quietly(self, message_id: int, text: str, keyboard: Keyboard | None) -> None:
+        """Only the call to Telegram is guarded: the change is saved whatever Telegram says
+        (the adapter's error type is not the core's business), rendering bugs still raise."""
+        try:
+            self.messenger.edit_message(self.config.owner_telegram_id, message_id, text, keyboard)
+        except Exception as exc:
+            log.warning("telegram message %s not updated: %s", message_id, exc)
 
     def _reply(self, text: str) -> None:
         self.messenger.send_message(self.config.owner_telegram_id, text)
@@ -1158,8 +1325,7 @@ class App:
         if row["asking_salary"]:
             lines.append("Đây có phải lương không?")
         if manual := self._manual_duplicate(row):
-            memo = _memo(manual, 40)
-            lines.append(f"Có thể trùng với khoản nhập tay '{memo}' lúc {_when(manual, row)}")
+            lines.append(_duplicate_note(manual, row))
         return self._with_prefix("\n".join(lines))
 
     def _keyboard(self, row: sqlite3.Row) -> Keyboard:
@@ -1241,6 +1407,13 @@ def _nearest(candidates: list[sqlite3.Row], occurred_at: str) -> sqlite3.Row | N
     if best is None or abs(datetime.fromisoformat(best["occurred_at"]) - at) > DUPLICATE_WINDOW:
         return None
     return best
+
+
+def _duplicate_note(other: sqlite3.Row, row: sqlite3.Row) -> str:
+    """The possible-duplicate line, naming the other side of the pair."""
+    if other["source"] == MANUAL:
+        return f"Có thể trùng với khoản nhập tay '{_memo(other, 40)}' lúc {_when(other, row)}"
+    return f"Có thể trùng với giao dịch {other['bank']} lúc {_when(other, row)}"
 
 
 def _when(other: sqlite3.Row, row: sqlite3.Row) -> str:

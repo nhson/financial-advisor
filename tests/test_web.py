@@ -216,8 +216,8 @@ def test_review_card_counts_transactions_in_khac(h: Harness) -> None:
 
     home = page(h)
 
-    assert "1 Cần xem lại Giao dịch đang ở Khác." in home
-    assert "tab=tx&amp;m=2026-12&amp;cat=Kh%C3%A1c" in h.page("/").text
+    assert "1 Cần xem lại Đang ở Khác hoặc chờ xác nhận lương. Chạm để sửa." in home
+    assert "tab=tx&amp;m=2026-12&amp;kind=review" in h.page("/").text
 
 
 def test_money_in_and_out_over_a_period(h: Harness) -> None:
@@ -439,6 +439,7 @@ def test_the_review_card_and_the_khac_filter_agree(h: Harness) -> None:
 
     assert "2 Cần xem lại" in page(h)
     assert "2 giao dịch" in page(h, tab="tx", cat="Khác")
+    assert "2 giao dịch" in page(h, tab="tx", kind="review")
 
 
 def test_pages_send_no_referrer(h: Harness) -> None:

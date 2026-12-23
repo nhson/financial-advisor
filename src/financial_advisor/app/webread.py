@@ -38,6 +38,7 @@ KIND_FILTERS = {  # Giao dịch: the kind buttons, Thu nhập covering Lương t
     "income": ("Thu nhập", (Kind.INCOME, Kind.SALARY)),
     "internal_transfer": ("Chuyển nội bộ", (Kind.INTERNAL_TRANSFER,)),
     "refund": ("Hoàn tiền", (Kind.REFUND,)),
+    "review": ("Cần xem lại", ()),  # what the Cần xem lại card counts, see needs_review
 }
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
 
@@ -88,6 +89,7 @@ class Overview:
 
 @dataclass(frozen=True)
 class TxRow:
+    id: int
     memo: str
     time: str
     category: str
@@ -95,6 +97,25 @@ class TxRow:
     amount: int
     money_in: bool
     icon_key: str
+    salary_question: bool  # "Đây có phải lương không?" still open: tagged "Lương?"
+
+
+@dataclass(frozen=True)
+class TxDetail:
+    id: int
+    amount: int
+    money_in: bool
+    kind: str
+    label: str  # Danh mục, or the kind ("Hoàn tiền · Ăn uống")
+    icon_key: str
+    category: str | None  # current Danh mục of a money out (Khác when none yet)
+    refund_category: str | None
+    memo: str  # masked
+    when: str
+    source: str  # the linked account's label, or Nhập tay
+    manual: bool
+    balance: int | None
+    salary_question: bool
 
 
 @dataclass(frozen=True)
@@ -192,12 +213,10 @@ def overview(
     review = sum(
         1
         for r in conn.execute(
-            """SELECT occurred_at FROM transactions
-               WHERE user_id = ? AND kind = 'spending'
-                 AND (category = ? OR category IS NULL)""",
-            (user_id, FALLBACK_CATEGORY),
+            "SELECT occurred_at, kind, category, asking_salary FROM transactions WHERE user_id = ?",
+            (user_id,),
         )
-        if vn_month(r["occurred_at"]) == month
+        if needs_review(r) and vn_month(r["occurred_at"]) == month
     )
 
     options = months_on_offer(conn, user_id, now)
@@ -279,14 +298,16 @@ def transactions(
     wanted = fold(query)
     rows = []
     for r in conn.execute(
-        """SELECT source, direction, amount_vnd, content, occurred_at, category, kind,
-                  refund_category
+        """SELECT id, source, direction, amount_vnd, content, occurred_at, category, kind,
+                  refund_category, asking_salary
            FROM transactions WHERE user_id = ? ORDER BY occurred_at DESC, id DESC""",
         (user_id,),
     ):
         if vn_month(r["occurred_at"]) != month:
             continue
         if kinds and r["kind"] not in kinds:
+            continue
+        if kind == "review" and not needs_review(r):
             continue
         shown_category = _category(r)
         if category and not _in_category(r, category):
@@ -311,13 +332,15 @@ def transactions(
         at = datetime.fromisoformat(r["occurred_at"]).astimezone(VIETNAM)
         day_label = _day_label(at.date(), today)
         row = TxRow(
+            id=int(r["id"]),
             memo=memo,
             time=at.strftime("%H:%M"),
             category=shown_category,
             source="Nhập tay" if r["source"] == "manual" else "Ngân hàng",
             amount=int(r["amount_vnd"]),
             money_in=r["direction"] == "in",
-            icon_key=r["category"] or r["refund_category"] or KIND_LABELS[Kind(r["kind"])],
+            icon_key=_icon_key(r),
+            salary_question=bool(r["asking_salary"]),
         )
         spent = row.amount if r["direction"] == "out" and counted(r) else 0
         if days and days[-1].label == day_label:
@@ -326,6 +349,51 @@ def transactions(
         else:
             days.append(TxDay(day_label, spent, [row]))
     return TxPage(days, len(rows), out_total, in_total, len(rows) > shown)
+
+
+def needs_review(r: sqlite3.Row) -> bool:
+    """Cần xem lại: spending left in Khác (or not sorted yet), or a money in still waiting for
+    the answer to "Đây có phải lương không?"."""
+    if r["asking_salary"]:
+        return True
+    return bool(
+        r["kind"] == Kind.SPENDING.value
+        and (r["category"] or FALLBACK_CATEGORY) == FALLBACK_CATEGORY
+    )
+
+
+def detail(conn: sqlite3.Connection, user_id: int, tx_id: int) -> TxDetail | None:
+    r = conn.execute(
+        """SELECT t.*, a.label AS account_label, a.bank AS bank FROM transactions t
+               LEFT JOIN linked_accounts a ON a.id = t.linked_account_id
+           WHERE t.id = ? AND t.user_id = ?""",
+        (tx_id, user_id),
+    ).fetchone()
+    if r is None:
+        return None
+    manual = r["source"] == "manual"
+    at = datetime.fromisoformat(r["occurred_at"]).astimezone(VIETNAM)
+    money_out_spending = r["direction"] == "out" and r["kind"] == Kind.SPENDING.value
+    return TxDetail(
+        id=int(r["id"]),
+        amount=int(r["amount_vnd"]),
+        money_in=r["direction"] == "in",
+        kind=str(r["kind"]),
+        label=_category(r),
+        icon_key=_icon_key(r),
+        category=str(r["category"] or FALLBACK_CATEGORY) if money_out_spending else None,
+        refund_category=r["refund_category"],
+        memo=mask_digits(str(r["content"])),
+        when=f"{WEEKDAYS[at.weekday()]}, {at:%d/%m/%Y %H:%M}",
+        source="Nhập tay" if manual else str(r["account_label"] or r["bank"] or "Ngân hàng"),
+        manual=manual,
+        balance=int(r["balance_vnd"]) if r["balance_vnd"] else None,  # 0 = the bank sent none
+        salary_question=bool(r["asking_salary"]),
+    )
+
+
+def _icon_key(r: sqlite3.Row) -> str:
+    return str(r["category"] or r["refund_category"] or KIND_LABELS[Kind(r["kind"])])
 
 
 def _in_category(r: sqlite3.Row, category: str) -> bool:
