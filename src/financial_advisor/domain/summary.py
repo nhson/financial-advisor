@@ -1,7 +1,7 @@
 """Tóm tắt (F4 slice 2): the daily and weekly summary texts. Pure, numbers only, no LLM."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from financial_advisor.domain.budgets import per_day, short_vnd, status
 from financial_advisor.domain.money import format_vnd
@@ -53,7 +53,7 @@ def weekly(
     monday: date, spending: dict[str, int], last_week_total: int, month: MonthPicture
 ) -> Summary:
     """``spending`` is this week's (Monday to Sunday) Chi tiêu per category."""
-    sunday = date.fromordinal(monday.toordinal() + 6)
+    sunday = monday + timedelta(days=6)
     span = f"Tuần {monday.strftime('%d/%m')}–{sunday.strftime('%d/%m')}"
     total = max(0, sum(spending.values()))
     if not any(amount > 0 for amount in spending.values()):

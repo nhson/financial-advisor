@@ -39,12 +39,18 @@ PICK_TEXT = "Bấm một danh mục để đặt ngân sách mỗi tháng."
 
 @dataclass(frozen=True)
 class Outbox:
-    """What budgets needs from ``App`` to talk to Son."""
+    """What the budget and summary parts need from ``App`` to talk to Son."""
 
     messenger: Messenger
     chat_id: int
     with_prefix: Callable[[str], str]
     quiet_now: Callable[[], bool]
+
+    def send(self, text: str, keyboard: Keyboard | None = None) -> None:
+        self.messenger.send_message(self.chat_id, self.with_prefix(text), keyboard)
+
+    def edit(self, message_id: int, text: str, keyboard: Keyboard | None = None) -> None:
+        self.messenger.edit_message(self.chat_id, message_id, self.with_prefix(text), keyboard)
 
 
 class Budgets:
@@ -93,12 +99,7 @@ class Budgets:
             return True
         if action == "chi":
             if len(rest) == 7 and rest[4] == "-":
-                self.outbox.messenger.edit_message(
-                    self.outbox.chat_id,
-                    message_id,
-                    self.outbox.with_prefix(self._chi_text(rest)),
-                    self._chi_keyboard(rest),
-                )
+                self.outbox.edit(message_id, self._chi_text(rest), self._chi_keyboard(rest))
             return True
         return False
 
@@ -268,9 +269,7 @@ class Budgets:
 
     # --- helpers ----------------------------------------------------------------------------
     def _send(self, text: str, keyboard: Keyboard | None = None) -> None:
-        self.outbox.messenger.send_message(
-            self.outbox.chat_id, self.outbox.with_prefix(text), keyboard
-        )
+        self.outbox.send(text, keyboard)
 
     def _month(self) -> str:
         return month_of(self.clock())
@@ -330,7 +329,7 @@ def _spending(
             name, amount = r["refund_category"], -int(r["amount_vnd"])
         else:
             name, amount = r["category"], int(r["amount_vnd"])
-            count += 1
+            count += 1 if name else 0  # still uncategorised: in neither the total nor N
         if name:
             totals[str(name)] = totals.get(str(name), 0) + amount
     return totals, count

@@ -188,6 +188,7 @@ class App:
             clock,
             self._owner_id,
             enabled=not config.label_prefix,  # the test-mode instance never sends summaries
+            quiet_hours=(config.quiet_start_hour, config.quiet_end_hour),
         )
 
     # --- start-up ------------------------------------------------------------------------------

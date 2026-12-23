@@ -22,7 +22,7 @@ from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.ports import Button, Keyboard
 
 KINDS = ("daily", "weekly", "off")
-HOURS = (7, 12, 18, 20, 21)  # all outside quiet hours
+HOURS = (7, 12, 18, 20, 21)  # the times on offer, less any inside quiet hours
 DEFAULT = ("daily", 21)
 LATE_LIMIT = timedelta(hours=2)  # a summary missed by more than this is skipped
 SUNDAY = 6
@@ -37,19 +37,19 @@ class Summaries:
         owner_id: Callable[[sqlite3.Connection], int],
         *,
         enabled: bool,
+        quiet_hours: tuple[int, int],
     ) -> None:
         self.db = db
         self.outbox = outbox
         self.clock = clock
         self.owner_id = owner_id
         self.enabled = enabled  # False on the SePay test-mode instance
+        start, end = quiet_hours
+        self.hours = tuple(h for h in HOURS if not (h >= start or h < end))
 
     # --- /tomtat ----------------------------------------------------------------------------
     def command_tomtat(self) -> None:
-        text, keyboard = self._setting_message()
-        self.outbox.messenger.send_message(
-            self.outbox.chat_id, self.outbox.with_prefix(text), keyboard
-        )
+        self.outbox.send(*self._setting_message())
 
     def on_button(self, action: str, rest: str, message_id: int) -> bool:
         """``sum:daily|weekly|off`` or ``sum:h:<hour>``; False if it is not a summary button."""
@@ -58,7 +58,7 @@ class Summaries:
         kind, hour = self._setting()
         if rest in KINDS:
             kind = rest
-        elif rest.startswith("h:") and rest[2:].isdigit() and int(rest[2:]) in HOURS:
+        elif rest.startswith("h:") and rest[2:].isdigit() and int(rest[2:]) in self.hours:
             hour = int(rest[2:])
             if kind == "off":  # picking a time turns summaries back on
                 kind = "daily"
@@ -71,10 +71,7 @@ class Summaries:
                        hour = excluded.hour""",
                 (self.owner_id(conn), kind, hour),
             )
-        text, keyboard = self._setting_message()
-        self.outbox.messenger.edit_message(
-            self.outbox.chat_id, message_id, self.outbox.with_prefix(text), keyboard
-        )
+        self.outbox.edit(message_id, *self._setting_message())
         return True
 
     def _setting(self) -> tuple[str, int]:
@@ -99,7 +96,7 @@ class Summaries:
                 Button("Hàng tuần", "sum:weekly"),
                 Button("Tắt", "sum:off"),
             ],
-            [Button(f"{h:02d}:00", f"sum:h:{h}") for h in HOURS],
+            [Button(f"{h:02d}:00", f"sum:h:{h}") for h in self.hours],
         ]
         return f"{state}\nBấm để đổi kiểu hoặc giờ gửi.", keyboard
 

@@ -79,6 +79,14 @@ _Avoid_: hạn mức chi tiêu (dài), budget
 Gợi ý gửi khi chi tiêu của một danh mục trong tháng hiện tại vượt 80% hoặc 100% ngân sách, mỗi ngưỡng tối đa một lần mỗi danh mục mỗi tháng. Kèm một bước tiếp theo cụ thể: ở 80% là số còn lại mỗi ngày đến cuối tháng; ở 100% là số đã vượt và nút Tăng ngân sách.
 _Avoid_: thông báo (quá chung: mọi tin nhắn giao dịch cũng là thông báo)
 
+**Tóm tắt** *(daily/weekly summary)*:
+Tin nhắn bot gửi đúng giờ người dùng chọn (mặc định 21:00 hàng ngày; hoặc Chủ nhật hàng tuần; hoặc tắt) qua /tomtat: chi tiêu hôm nay hoặc tuần này theo danh mục, chi tiêu tháng này, từng ngân sách và một Bước tiếp. Ngày không có khoản chi nào vẫn có tóm tắt, kèm lời nhắc ghi chi tiêu tiền mặt. Tóm tắt có Bước tiếp là một Gợi ý.
+_Avoid_: báo cáo (để dành cho báo cáo tháng, F10), digest
+
+**Bước tiếp** *(next step)*:
+Một việc cụ thể, bằng con số, đi kèm tóm tắt hoặc cảnh báo ngân sách: danh mục gần chạm ngân sách nhất còn bao nhiêu mỗi ngày đến cuối tháng; nếu mọi ngân sách đã vượt thì danh mục vượt nhiều nhất. Không có ngân sách thì không có Bước tiếp.
+_Avoid_: lời khuyên (nghe như tư vấn tài chính)
+
 ### Gợi ý
 
 **Gợi ý** *(suggestion)*:

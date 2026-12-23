@@ -62,6 +62,29 @@ def test_never_twice_a_day_and_again_the_next_day(h: Harness) -> None:
     assert next_day.text.startswith("Hôm nay 20/12:")
 
 
+def test_a_time_change_after_sending_does_not_send_again(h: Harness) -> None:
+    tomtat(h, "07:00")
+    assert len(tick(h, 19, 7)) == 1
+
+    tomtat(h, "21:00")
+    assert tick(h, 19, 21) == []
+    tomtat(h, "Hàng tuần")
+    assert tick(h, 19, 21, 30) == []
+
+
+def test_a_busy_day_shows_five_categories_then_the_rest(h: Harness) -> None:
+    for text in ("cafe 10k", "phở 20k", "grab 30k", "siêu thị 40k", "điện 50k", "netflix 60k"):
+        say(h, text)
+
+    (summary,) = tick(h, 19, 21)
+
+    assert summary.text.splitlines()[:2] == [
+        "Hôm nay 19/12: chi 210.000đ (6 khoản)",  # the total covers all six
+        "Giải trí 60.000đ, Mua sắm 50.000đ, Đi chợ/Siêu thị 40.000đ, Di chuyển 30.000đ, "
+        "Ăn uống 20.000đ và 1 danh mục khác",
+    ]
+
+
 def test_a_day_with_no_spending_asks_about_cash(h: Harness) -> None:
     say(h, "12/12 cafe 50k")  # earlier this month
 
@@ -133,6 +156,19 @@ def test_a_refund_counts_against_its_category_but_not_as_an_entry(h: Harness) ->
         "Hôm nay 19/12: chi 70.000đ (1 khoản)",
         "Ăn uống 70.000đ",
         "Tháng này: 70.000đ",
+    ]
+
+
+def test_a_payment_the_llm_cannot_classify_counts_under_khac(h: Harness) -> None:
+    say(h, "phở 90k")
+    h.classifier.answer = None
+    h.bank(content="CK 8812 XYZ", transferAmount=500_000)
+
+    (summary,) = tick(h, 19, 21)
+
+    assert summary.text.splitlines()[:2] == [
+        "Hôm nay 19/12: chi 590.000đ (2 khoản)",
+        "Khác 500.000đ, Ăn uống 90.000đ",
     ]
 
 

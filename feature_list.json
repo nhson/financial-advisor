@@ -77,8 +77,8 @@
       "dependencies": [
         "feat-007"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/008-summary (PR closes #19): ./init.sh green, 313 tests, mypy strict 41 files. Seam 1 tests/test_summary.py (24: default 21:00, never twice incl. time/kind change, empty day, 5-category cap, budget lines + Bước tiếp choices, Gợi ý saved, refunds, catch-up < 2 h, skip at 2 h, quiet hours, failed send retried with no leftover Gợi ý, test mode, weekly with tăng/giảm, /tomtat edits, Tắt, /xoadulieu keeps setting, help), table tests/test_summary_text.py (17), setMyCommands test gains tomtat. Two-axis code review done; findings fixed. Migration 4 (summary_settings, summary_sends): owner redeploys, then runs set-telegram-webhook for the menu."
     }
   ]
 }
