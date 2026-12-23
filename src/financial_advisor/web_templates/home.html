@@ -1,0 +1,113 @@
+{% extends "app.html" %}
+{% block tab %}
+{% from "macros.html" import svg, cat_icon %}
+<div class="grid2">
+<div class="col">
+<section class="card" style="gap:4px">
+<span class="muted" style="font-size:14px;font-weight:500">Đã chi {{ "tháng này" if o.current else "tháng " ~ month_label(month) }}</span>
+<span class="num" style="font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.15">{{ o.total|vnd }}</span>
+{% if o.badge %}{% set up = 'Nhanh' in o.badge or 'Cao' in o.badge %}<span style="align-self:flex-start;margin-top:6px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--{{ 'warn' if up else 'good' }}-soft)" class="{{ 'warn' if up else 'good' }}">{{ o.badge }}</span>{% endif %}
+<svg viewBox="0 0 320 130" role="img" aria-label="Chi tiêu cộng dồn {{ o.total|vnd }}, so với nhịp tháng trước" style="width:100%;height:auto;margin-top:12px;overflow:visible">
+<line x1="0" y1="120" x2="320" y2="120" stroke="var(--line)"></line>
+<polyline points="{{ o.line.ideal }}" fill="none" stroke="var(--faint)" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round"></polyline>
+<polygon points="{{ o.line.area }}" fill="var(--brand-soft)"></polygon>
+<polyline points="{{ o.line.actual }}" fill="none" stroke="var(--brand)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></polyline>
+<circle cx="{{ o.line.dot_x }}" cy="{{ o.line.dot_y }}" r="5" fill="var(--card)" stroke="var(--brand)" stroke-width="3"></circle>
+</svg>
+<div class="row muted" style="font-size:12px"><span>1/{{ month[5:]|int }}</span><span>Tháng này · Nhịp tháng trước (nét đứt)</span></div>
+</section>
+
+<section class="card">
+<div class="row"><h2>Tổng vào và ra</h2><span class="num muted" style="font-size:13px">{% if o.range_months|length == 1 %}Tháng {{ month_label(o.range_months[0]) }}{% else %}{{ month_label(o.range_months[0]) }} – {{ month_label(o.range_months[-1]) }} · {{ o.range_months|length }} tháng{% endif %}</span></div>
+<nav class="pill-row" aria-label="Khoảng thời gian" style="align-self:stretch;display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto">
+{% for n in PRESETS %}<a class="pill" style="padding:0 4px" href="{{ link(p=n|string, **{'from': None, 'to': None}) }}"{% if o.period == n|string %} aria-current="true"{% endif %}>{{ n }}T</a>{% endfor %}
+<a class="pill" style="padding:0 4px" href="{{ link(p='custom', **{'from': o.range_months[0], 'to': o.range_months[-1]}) }}"{% if o.period == 'custom' %} aria-current="true"{% endif %}>Tùy chọn</a>
+</nav>
+{% if o.period == 'custom' %}
+<form method="get" action="/" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end">
+<input type="hidden" name="tab" value="home"><input type="hidden" name="m" value="{{ month }}"><input type="hidden" name="p" value="custom">
+{% for field, name in (('from', 'Từ tháng'), ('to', 'Đến tháng')) %}
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600" class="muted">{{ name }}
+<select name="{{ field }}" style="min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:15px">
+{% set chosen = o.range_months[0] if field == 'from' else o.range_months[-1] %}
+{% for m in o.options %}<option value="{{ m }}"{% if m == chosen %} selected{% endif %}>{{ month_label(m) }}</option>{% endfor %}
+</select></label>
+{% endfor %}
+<button class="btn" type="submit" style="min-height:44px;background:var(--brand);color:#fff">Xem</button>
+</form>
+{% endif %}
+{% set net = o.money_in - o.money_out %}
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+<div style="padding:12px;border-radius:16px;background:var(--good-soft)"><div class="muted" style="font-size:12px;font-weight:600">Tiền vào</div><div class="num good" style="font-size:17px;font-weight:800">{{ o.money_in|short }}</div></div>
+<div style="padding:12px;border-radius:16px;background:var(--brand-soft)"><div class="muted" style="font-size:12px;font-weight:600">Tiền ra</div><div class="num" style="font-size:17px;font-weight:800;color:var(--link)">{{ o.money_out|short }}</div></div>
+<div style="padding:12px;border-radius:16px;background:var(--chip)"><div class="muted" style="font-size:12px;font-weight:600">Để dành</div><div class="num {{ 'good' if net >= 0 else 'bad' }}" style="font-size:17px;font-weight:800">{{ '+' if net >= 0 else '−' }}{{ (net if net >= 0 else -net)|short }}</div></div>
+</div>
+<div class="row" style="font-size:13px"><span class="{{ 'good' if net >= 0 else 'bad' }}" style="font-weight:600">{{ o.saving }}</span>{% if o.range_months|length > 1 %}<span class="num muted">TB/tháng: vào {{ (o.money_in // o.range_months|length)|short }} · ra {{ (o.money_out // o.range_months|length)|short }}</span>{% endif %}</div>
+{% if o.flow|length > 1 %}
+{% set peak = [1] + o.flow|map(attribute='money_in')|list + o.flow|map(attribute='money_out')|list %}
+{% set peak = peak|max %}
+<div role="img" aria-label="Tiền vào và tiền ra theo tháng: {% for f in o.flow %}{{ month_label(f.month) }} vào {{ f.money_in|vnd }}, ra {{ f.money_out|vnd }}{{ '; ' if not loop.last }}{% endfor %}" style="display:grid;grid-template-columns:repeat({{ o.flow|length }},minmax(0,1fr));gap:4px;align-items:end;height:140px">
+{% for f in o.flow %}
+<a href="{{ link(m=f.month, p='1', **{'from': None, 'to': None}) }}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%;min-width:0;color:var(--muted)">
+<span style="display:flex;align-items:flex-end;justify-content:center;gap:2px;height:108px;width:100%">
+<span class="bg-good" style="display:block;flex:0 1 10px;height:{{ (f.money_in * 104 // peak) }}px;border-radius:3px"></span>
+<span style="display:block;flex:0 1 10px;height:{{ [3, f.money_out * 104 // peak]|max }}px;border-radius:3px;background:var(--brand)"></span>
+</span>
+<span style="font-size:11px;font-weight:600;white-space:nowrap">{% if o.flow|length > 12 %}{{ (f.month[5:]|int ~ '/' ~ f.month[2:4]) if loop.index0 % 3 == 0 }}{% else %}T{{ f.month[5:]|int }}{% endif %}</span>
+</a>
+{% endfor %}
+</div>
+{% endif %}
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;font-size:14px">
+<div style="display:flex;flex-direction:column;gap:6px"><span class="muted" style="font-size:12px;font-weight:700">VÀO TỪ</span>
+{% for name, amount in o.in_by_kind %}<div class="row"><span>{{ name }}</span><span class="num" style="font-weight:600">{{ amount|short }}</span></div>{% else %}<span class="muted">Chưa có</span>{% endfor %}</div>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="muted" style="font-size:12px;font-weight:700">RA NHIỀU NHẤT</span>
+{% for name, amount in o.out_top %}<div class="row" style="flex-wrap:nowrap"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ name }}</span><span class="num" style="font-weight:600">{{ amount|short }}</span></div>{% else %}<span class="muted">Chưa có</span>{% endfor %}</div>
+</div>
+<p class="muted" style="margin:0;font-size:12px">Tiền ra là chi tiêu (đã trừ hoàn tiền). Chuyển nội bộ sang tài khoản tiết kiệm của bạn không tính.</p>
+</section>
+
+{% if o.budgets %}
+<section class="card" style="gap:2px">
+<div class="row" style="margin-bottom:6px"><h2>Ngân sách</h2><span class="muted" style="font-size:13px">{{ ("Còn " ~ o.days_left ~ " ngày") if o.current else "Đã hết tháng" }}</span></div>
+{% for b in o.budgets %}
+{% set tone = {'on_pace': 'good', 'may_go_over': 'warn', 'over': 'bad'}[b.pace] %}
+<a href="{{ link(tab='tx', cat=b.category) }}" style="display:flex;gap:12px;align-items:center;padding:12px 0;color:var(--text)">
+{{ cat_icon(b.category) }}
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+<span class="row" style="flex-wrap:nowrap"><span style="font-weight:600;font-size:15px">{{ b.category }}</span><span class="num muted" style="font-size:14px;white-space:nowrap"><strong style="color:var(--text)">{{ b.spent|short }}</strong> / {{ b.limit|short }}</span></span>
+<span class="track"><span class="bg-{{ tone }}" style="width:{{ b.bar_percent }}%"></span>{% if o.current %}<span style="position:absolute;top:0;bottom:0;left:{{ b.today_percent }}%;width:2px;background:var(--text);opacity:.35"></span>{% endif %}</span>
+<span class="row" style="font-size:13px"><span class="{{ tone }}" style="font-weight:600">{{ b.status }}</span><span class="num muted">{{ b.left_text }}</span></span>
+</span>
+</a>
+{% endfor %}
+{% if o.current %}<p class="muted" style="margin:6px 0 0;font-size:12px">Vạch mờ là hôm nay: thanh vượt vạch nghĩa là đang chi nhanh hơn nhịp.</p>{% endif %}
+</section>
+{% endif %}
+</div>
+
+<div class="col">
+{% if o.review_count %}
+<a href="{{ link(tab='tx', cat='Khác') }}" style="display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:20px;background:var(--warn-soft);color:var(--text)">
+<span class="ico num warn" style="background:var(--card);font-weight:800">{{ o.review_count }}</span>
+<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700;font-size:15px">Cần xem lại</span><span class="muted" style="font-size:13px">Giao dịch đang ở Khác. Sửa danh mục trong Telegram.</span></span>
+{{ svg('M9 6l6 6-6 6', 18) }}
+</a>
+{% endif %}
+<section class="card" style="gap:10px">
+<h2>Chi tiêu theo danh mục</h2>
+{% if o.shares %}
+<div aria-hidden="true" style="display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px">{% for s in o.shares %}<span style="display:block;width:{{ s.amount * 100 / o.total }}%;background:{{ icon(s.category)[1] }}"></span>{% endfor %}</div>
+{% for s in o.shares %}
+<a href="{{ link(tab='tx', cat=s.category) }}" style="display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text)">
+<span style="width:10px;height:10px;border-radius:3px;background:{{ icon(s.category)[1] }};flex:0 0 10px"></span>
+<span style="flex:1;font-size:15px">{{ s.category }}</span>
+<span class="num muted" style="font-size:13px">{{ s.percent }}%</span>
+<span class="num" style="font-size:15px;font-weight:600;min-width:96px;text-align:right">{{ s.amount|vnd }}</span>
+</a>
+{% endfor %}
+{% else %}<p class="muted" style="margin:0">Tháng này chưa có chi tiêu nào.</p>{% endif %}
+</section>
+</div>
+</div>
+{% endblock %}

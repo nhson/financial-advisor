@@ -1,10 +1,11 @@
-"""Telegram adapter: the command menu request (F4), against Telegram's documented format."""
+"""Telegram adapter: the command menu (F4) and message requests (F11), as Telegram documents."""
 
 import json
 
 import httpx
 
 from financial_advisor.adapters.telegram import BOT_COMMANDS, TelegramMessenger
+from financial_advisor.ports import Button
 
 
 def test_set_commands_registers_the_menu() -> None:
@@ -27,7 +28,36 @@ def test_set_commands_registers_the_menu() -> None:
         "chi",
         "ngansach",
         "tomtat",
+        "web",
+        "dangxuat",
         "export",
         "xoadulieu",
     ]
     assert all(c["description"] for c in commands)
+
+
+def test_send_message_never_previews_and_sends_url_buttons() -> None:
+    """F11: a preview fetch must not touch the one-time /web link; the button opens it."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 7}})
+
+    messenger = TelegramMessenger(
+        "123:abc", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    messenger.send_message(
+        42,
+        "Đường dẫn",
+        [[Button("Mở ứng dụng", "", url="https://x.test/login?t=abc")], [Button("Có", "y")]],
+    )
+
+    (request,) = requests
+    body = json.loads(request.content)
+    assert request.url.path == "/bot123:abc/sendMessage"
+    assert body["link_preview_options"] == {"is_disabled": True}
+    assert body["reply_markup"]["inline_keyboard"] == [
+        [{"text": "Mở ứng dụng", "url": "https://x.test/login?t=abc"}],
+        [{"text": "Có", "callback_data": "y"}],
+    ]

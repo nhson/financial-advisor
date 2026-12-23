@@ -69,6 +69,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
             Path(env.get("LINKED_ACCOUNTS_FILE", "config/linked_accounts.toml"))
         ),
         salary_threshold_vnd=int(env.get("SALARY_THRESHOLD_VND", "5000000")),
+        web_base_url=env.get("PUBLIC_BASE_URL", "").rstrip("/"),
     )
     return Settings(
         app=app,
