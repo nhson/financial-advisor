@@ -218,6 +218,12 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
 - **Sessions:** server-side, a fixed 30 days (no sliding), cookie Secure + HttpOnly + SameSite=Lax. Đăng xuất ends this device only; `/dangxuat` and /xoadulieu end every session; `/dangxuat` replies "Đã đăng xuất N phiên."
 - **Security:** a CSRF token on every POST form; `X-Robots-Tag: noindex` and `Cache-Control: no-store` on every response; tokens are 32 random bytes stored hashed. Only the main instance serves the app; test-mode data never appears.
 - **Interaction log:** using the web app writes `interactions` kind `web` at most once a day; each web edit is logged like the matching button tap.
+- **S1 details (round 3):** spec S1 only; S2 and S3 are grilled right before each.
+  - *Tổng quan:* month pills (last 6 months, current selected); the month total; one bar per category, largest first, spent / budget (%) like /chi, neutral under 80%, amber 80–99%, red at 100%+, "chưa đặt" without a budget; 6 bars of monthly totals below; tapping a category opens Giao dịch filtered to it and the month.
+  - *Gợi ý:* the same month pills; newest first with date, time and a label (Cảnh báo ngân sách / Tóm tắt hàng ngày / Tóm tắt hàng tuần); the text as sent. Empty: "Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat)."
+  - *`/web` reply:* "Đường dẫn vào ứng dụng web (dùng một lần, hết hạn sau 15 phút):" with a [Mở ứng dụng] URL button, with sound.
+  - *Cài đặt in S1:* only Đăng xuất and "Đổi ngân sách, tóm tắt và các cài đặt khác trong Telegram (sắp có trên web)."
+  - *Help and menu:* `/web` and `/dangxuat` join help, /start and the command menu; the /start two-step-verification note says the web app depends on it too.
 - **Gợi ý:** shown from the saved rows only; every Gợi ý is written by `save_and_send` in `app/suggestions.py` (architecture rule in `CLAUDE.md`, ADR 0001/0003).
 
 ## 6. Data model
