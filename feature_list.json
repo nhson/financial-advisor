@@ -10,10 +10,11 @@
     },
     {
       "id": "feat-002",
-      "name": "Web page: Gợi ý + chi tiêu theo tháng",
-      "description": "PRD F11 / ADR 0001: read-only phone-first web page with saved Gợi ý (by month) and spending by category per month; /web one-time link login, 30-day server sessions, /dangxuat. Depends on the first feature that makes Gợi ý (likely F4). Spec issue: pending /to-spec.",
+      "name": "F11 S1: web app, look only",
+      "description": "PRD F11 / ADR 0003, slice S1 (look only): /web one-time link login (GET shows [Vào ứng dụng], POST uses it), 30-day sessions, Đăng xuất and /dangxuat; Tổng quan with pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra over 1/3/6/9/12 months or a custom range, spending by category; Giao dịch grouped by day with filters, search, 50 per page; Gợi ý history; Cài đặt. Server-rendered (Starlette + templates + htmx). Migration 5. Spec issue: #22 (ready-for-agent). S2 (manage transactions) and S3 (settings) get their own feat entries.",
       "dependencies": [
-        "feat-001"
+        "feat-001",
+        "feat-007"
       ],
       "status": "not-started",
       "evidence": ""

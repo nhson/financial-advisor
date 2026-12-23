@@ -204,9 +204,37 @@ Grilled 2026-12-22.
 - **Delivery:** with sound (Son chose the time). If the server was down at that time, the summary goes out when it is back, if that is less than 2 hours late and outside quiet hours; otherwise that day is skipped. Never twice for one day. The test-mode instance never sends summaries. /xoadulieu keeps the summary setting (it is how the bot runs, not money data).
 - **Implementation (feat-008):** `domain/summary.py` builds the texts from plain numbers; `app/summary.py` (`Summaries`) owns `/tomtat`, its `sum:` buttons and `tick`, which `App.run_summary` exposes to the background loop (every 60 s, main instance only). Spending comes from the same query as /chi (`spending_by_category`, plus `spending_between` for a day or week). Migration 4: `summary_settings` (no row = daily at 21:00) and `summary_sends` (one row per summarised day, written after a successful send). Picking a time while summaries are off turns daily summaries back on. Bước tiếp uses the alert's days left (today included). Copy confirmed by the owner 2026-12-23: "bằng" for a 0% week change, "Nhiều nhất:" before the weekly top 3, "Tuần dd/mm–dd/mm: chưa ghi khoản chi nào." for an empty week, and "đã dùng hết ngân sách" as the Bước tiếp when the worst budget is exactly at 100%.
 
-### 5.6 Web page (F11, after feat-001)
+### 5.6 Web app (F11, ADR 0003)
 
-`/web` → bot creates a one-time token (stored hashed, 15-minute expiry) and replies with the link → Son opens it → the web layer swaps the token for a server-side session (30 days, cookie Secure + HttpOnly + SameSite=Lax) → server-rendered pages: Gợi ý by month, and spending by category per month from the same domain query as /chi. Đăng xuất, `/dangxuat` and /xoadulieu revoke sessions. Responses send `X-Robots-Tag: noindex`. A page view writes `interactions` (kind `web`) at most once a day. Gợi ý are written by `save_and_send` in `app/suggestions.py` (it does I/O, so it sits in the app layer; built in feat-007): one function saves the row, then sends it through the Messenger port, and removes the row again if the send fails (architecture rule in `CLAUDE.md`, ADR 0001).
+Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
+
+- **Purpose:** look and manage in the browser; Telegram stays where Son logs and gets told. Son only (Phase 1). The web app never sends notifications; alerts and Tóm tắt still go to Telegram. No coach chat (F1) on the web yet.
+- **Stack:** server-rendered by the same Starlette app (templates + htmx), one deploy. Charts are CSS bars: no chart library, no JavaScript beyond htmx. Phone-first; centred with a max width on wide screens; light/dark follow the device; Vietnamese copy.
+- **Layout:** bottom tab bar Tổng quan · Giao dịch · Gợi ý · Cài đặt. The app is at the root of money.pitask.io.vn; webhooks stay under `/webhooks/…`, health at `/healthz`.
+- **Slices:** S1 look (login, sessions, /dangxuat, dashboard, Gợi ý history, read-only transaction list with search and filters); S2 manage transactions (category, kind, Xoá, add Nhập tay); S3 settings (Ngân sách, Tóm tắt, categories, export CSV, delete all data). Each slice is grilled in detail and specced on its own.
+- **Edits act like the same Telegram tap:** a web change goes through the same `App` functions as the buttons, so it learns the Quy tắc phân loại, can trigger a Cảnh báo ngân sách in Telegram, and edits that transaction's original Telegram message so the chat stays true. Deleting all data from the web is confirmed in Telegram.
+- **Transaction list:** date and time, memo (long digit runs masked, as for the LLM), amount (money in green / out), category, source tag (Ngân hàng / Nhập tay); never an account number. Filters: month, category, kind (Chi tiêu / Thu nhập / Chuyển nội bộ / Hoàn tiền), text search over the memo. 50 per page, newest first.
+- **Login:** `/web` sends a one-time link (preview off) valid for 15 minutes; a new `/web` voids the previous unused link. Opening it shows a [Vào ứng dụng] button; only that POST uses up the token (no link preview or scanner can), then a redirect to `/` so the token never stays in the address bar. An expired or reused link: "Đường dẫn đã hết hạn hoặc đã được dùng. Gõ /web trong Telegram để lấy đường dẫn mới."
+- **Sessions:** server-side, a fixed 30 days (no sliding), cookie Secure + HttpOnly + SameSite=Lax. Đăng xuất ends this device only; `/dangxuat` and /xoadulieu end every session; `/dangxuat` replies "Đã đăng xuất N phiên."
+- **Security:** a CSRF token on every POST form; `X-Robots-Tag: noindex` and `Cache-Control: no-store` on every response; tokens are 32 random bytes stored hashed. Only the main instance serves the app; test-mode data never appears.
+- **Interaction log:** using the web app writes `interactions` kind `web` at most once a day; each web edit is logged like the matching button tap.
+- **Prototype (before the spec):** interactive phone + wide-screen prototype on a private Claude design canvas: https://claude.ai/artifact/GfLrRgq8Do2ywwSRQtdR4t. Rebuilt after reviewing Copilot Money, Monarch and YNAB; Son confirmed (2026-12-23), and these replace the round 3 Tổng quan details where they differ:
+  - *Pace, not just percent:* the month's cumulative spending line against last month's total spread evenly (dotted), with a badge ("Nhanh/Chậm hơn tháng trước N% ở cùng thời điểm", ±3% = "Ngang nhịp").
+  - *Budgets by pace:* green "Đúng nhịp"; orange "Có thể vượt X" when spent ÷ days so far × days in month is over the limit (current month); red "Vượt X" once over; a faint mark for today; "Còn X · Y/ngày". Telegram alerts keep 80%/100%.
+  - *Cần xem lại:* the count of the month's transactions in Khác, opening Giao dịch filtered to Khác (fixing stays in Telegram until S2).
+  - *Tổng vào và ra:* 1T/3T/6T/9T/12T ending at the selected month, or Tùy chọn (Từ tháng / Đến tháng, swapped if reversed); Tiền vào (Lương + Thu nhập), Tiền ra (Chi tiêu minus Hoàn tiền), Để dành; saving rate; monthly average; in/out bars per month; Vào từ and top 3 Ra nhiều nhất. Chuyển nội bộ counts as neither.
+  - *Giao dịch:* grouped by day with the day's money-out total; category icons; Ngân hàng / Nhập tay tag; count and in/out totals of the filtered view.
+  - *Gợi ý:* Bước tiếp in its own highlighted box.
+  - *Cài đặt:* "Sắp có" list, the note, then the session card with Đăng xuất last.
+  - *Wide screen:* sidebar and two-column Tổng quan from 900 px; phones keep the bottom tab bar. Font Be Vietnam Pro.
+- **Spec:** S1 is issue #22.
+- **S1 details (round 3):** spec S1 only; S2 and S3 are grilled right before each.
+  - *Tổng quan:* month pills (last 6 months, current selected); the month total; one bar per category, largest first, spent / budget (%) like /chi, neutral under 80%, amber 80–99%, red at 100%+, "chưa đặt" without a budget; 6 bars of monthly totals below; tapping a category opens Giao dịch filtered to it and the month.
+  - *Gợi ý:* the same month pills; newest first with date, time and a label (Cảnh báo ngân sách / Tóm tắt hàng ngày / Tóm tắt hàng tuần); the text as sent. Empty: "Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat)."
+  - *`/web` reply:* "Đường dẫn vào ứng dụng web (dùng một lần, hết hạn sau 15 phút):" with a [Mở ứng dụng] URL button, with sound.
+  - *Cài đặt in S1:* only Đăng xuất and "Đổi ngân sách, tóm tắt và các cài đặt khác trong Telegram (sắp có trên web)."
+  - *Help and menu:* `/web` and `/dangxuat` join help, /start and the command menu; the /start two-step-verification note says the web app depends on it too.
+- **Gợi ý:** shown from the saved rows only; every Gợi ý is written by `save_and_send` in `app/suggestions.py` (architecture rule in `CLAUDE.md`, ADR 0001/0003).
 
 ## 6. Data model
 
