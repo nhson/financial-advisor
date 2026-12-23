@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-22
-**Active Feature:** feat-007 F4 slice 1 (budgets, alerts, /chi): built and reviewed on `feat/007-budgets`, PR open (closes #16). After merge: Son redeploys (migration 3), then runs `set-telegram-webhook` once for the command menu. F3 slice 1 (feat-005, feat-006) is live at `fd5c62a`
+**Last Updated:** 2026-12-23
+**Active Feature:** feat-008 F4 slice 2 (daily/weekly summary, /tomtat): grilled (system-design §5.8), spec #19 published (ready-for-agent); next: owner runs `/implement`. feat-007 (F4 slice 1) merged (#18) and live at `78c8366` (schema 3, command menu registered, first live budget alert sent)
 
 ## Status
 
@@ -19,7 +19,8 @@
 
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
 - [x] feat-004 merged (#7) and deployed (`00ab175`): Haiku default, no bot token in logs (0 lines), token rotated (fingerprint differs), Telegram webhook re-registered, /start answered (2026-12-21)
-- [x] feat-007 F4 slice 1 built (2026-12-22): /ngansach, Cảnh báo ngân sách at 80%/100% saved as Gợi ý, /chi with Tháng trước, Telegram command menu; 272 tests green; code review findings fixed
+- [x] feat-008 F4 slice 2 grilled and specced (2026-12-23): spec #19
+- [x] feat-007 F4 slice 1 merged (#18), deployed `78c8366` (2026-12-22): /ngansach, Cảnh báo ngân sách at 80%/100% saved as Gợi ý, /chi with Tháng trước, Telegram command menu; 272 tests green; code review findings fixed
 - [x] feat-006 (2026-12-22): '+' right before the amount = money in, '-' = money out (first live entries 'Minh trả +100k' were saved as money out)
 - [x] feat-005 F3 slice 1 merged (#12) and deployed `22dd254` (2026-12-22); first live entries checked over SSH. Built: pattern parser + LLM EntryParser fallback, Đổi danh mục/Xoá, multi-entry lists, duplicate note, Nguồn export column; 189 tests green; code review (standards + spec) findings fixed
 - [x] **M1 done (2026-12-22):** live SePay webhook set up; 3 real transfers 02:24–02:31 UTC (2 in, 1 out) delivered 200 on first try, stored once, jobs done on attempt 1, Telegram sent; the money-out one categorised by Claude Haiku via OpenRouter (Khác, 1.9đ). Backfill loaded 90 days on first deploy (2026-12-21 10:04 UTC)
@@ -29,7 +30,8 @@
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-4. feat-002 (web page) waits for feat-001 and the first Gợi ý feature (likely F4)
+4. feat-008 `/implement` (spec #19; migration 4)
+5. feat-002 (web page): unblocked now that Gợi ý are saved (feat-007)
 
 ## Blockers / Risks
 
