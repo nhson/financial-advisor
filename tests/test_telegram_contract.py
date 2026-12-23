@@ -22,5 +22,12 @@ def test_set_commands_registers_the_menu() -> None:
     (request,) = requests
     assert request.url.path == "/bot123:abc/setMyCommands"
     commands = json.loads(request.content)["commands"]
-    assert [c["command"] for c in commands] == ["start", "chi", "ngansach", "export", "xoadulieu"]
+    assert [c["command"] for c in commands] == [
+        "start",
+        "chi",
+        "ngansach",
+        "tomtat",
+        "export",
+        "xoadulieu",
+    ]
     assert all(c["description"] for c in commands)

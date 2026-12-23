@@ -14,6 +14,7 @@ from typing import Any
 
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
+from financial_advisor.app.summary import Summaries
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.categorise import (
@@ -63,6 +64,7 @@ ENTRY_HINT = (
 )
 BUDGET_HINT = (
     "• /chi: chi tiêu tháng này theo danh mục.\n• /ngansach: xem và đặt ngân sách từng danh mục.\n"
+    "• /tomtat: tóm tắt chi tiêu hàng ngày (mặc định 21:00) hoặc hàng tuần; đổi giờ hoặc tắt.\n"
 )
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
@@ -179,6 +181,13 @@ class App:
             Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
             clock,
             self._owner_id,
+        )
+        self.summaries = Summaries(
+            db,
+            Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
+            clock,
+            self._owner_id,
+            enabled=not config.label_prefix,  # the test-mode instance never sends summaries
         )
 
     # --- start-up ------------------------------------------------------------------------------
@@ -306,6 +315,8 @@ class App:
             self.budgets.command_chi()
         elif command == "/ngansach":
             self.budgets.command_ngansach(args)
+        elif command == "/tomtat":
+            self.summaries.command_tomtat()
         elif command == "/export":
             self._export()
         elif command == "/xoadulieu":
@@ -620,7 +631,9 @@ class App:
 
     def _on_button(self, data: str, message_id: int) -> None:
         action, _, rest = data.partition(":")
-        if self.budgets.on_button(action, rest, message_id):
+        if self.budgets.on_button(action, rest, message_id) or self.summaries.on_button(
+            action, rest, message_id
+        ):
             return
         parts = rest.split(":")
         row = self._owned_transaction(int(parts[0])) if parts[0].isdigit() else None
@@ -893,6 +906,10 @@ class App:
         self.messenger.send_message(
             self.config.owner_telegram_id, self._with_prefix(text), silent=self._quiet_now()
         )
+
+    def run_summary(self) -> None:
+        """About once a minute: send the daily or weekly Tóm tắt when it is due."""
+        self.summaries.tick()
 
     def reconcile(self) -> None:
         """Hourly: catch transactions from the last 48 h that never arrived by webhook."""

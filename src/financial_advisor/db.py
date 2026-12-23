@@ -154,6 +154,21 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (user_id, category, month, threshold)
     );
     """,
+    # 4 (feat-008, Tóm tắt): the summary setting (no row = daily at 21:00) and the days that
+    # already got one, so a day is never summarised twice. /xoadulieu keeps both.
+    """
+    CREATE TABLE summary_settings (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id),
+        kind TEXT NOT NULL CHECK (kind IN ('daily', 'weekly', 'off')),
+        hour INTEGER NOT NULL
+    );
+    CREATE TABLE summary_sends (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        PRIMARY KEY (user_id, day)
+    );
+    """,
 ]
 
 

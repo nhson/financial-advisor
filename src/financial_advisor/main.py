@@ -1,4 +1,5 @@
-"""Wire the real adapters and run: web server, job worker and the hourly reconciliation."""
+"""Wire the real adapters and run: web server, job worker, the summary tick and the hourly
+reconciliation."""
 
 import logging
 import sys
@@ -21,6 +22,7 @@ log = logging.getLogger("financial_advisor")
 
 WORKER_INTERVAL_SECONDS = 2
 RECONCILE_INTERVAL_SECONDS = 3600
+SUMMARY_INTERVAL_SECONDS = 60
 
 
 def _now() -> datetime:
@@ -71,8 +73,9 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
 
 
 def _background(app: App, test_app: App | None) -> None:
-    """Job worker every few seconds; reconciliation (backfill on first run) every hour."""
-    next_reconcile = 0.0
+    """Job worker every few seconds; the Tóm tắt tick every minute (main instance only; the
+    test-mode one never sends summaries); reconciliation (backfill on first run) every hour."""
+    next_reconcile = next_summary = 0.0
     while True:
         for target in (app, test_app):
             if target is None:
@@ -81,6 +84,12 @@ def _background(app: App, test_app: App | None) -> None:
                 target.run_jobs()
             except Exception:  # noqa: BLE001 - keep the loop alive; jobs retry themselves
                 log.exception("job worker error")
+        if time.monotonic() >= next_summary:
+            next_summary = time.monotonic() + SUMMARY_INTERVAL_SECONDS
+            try:
+                app.run_summary()
+            except Exception:  # noqa: BLE001 - retried at the next tick inside the window
+                log.exception("summary failed")
         if time.monotonic() >= next_reconcile:
             next_reconcile = time.monotonic() + RECONCILE_INTERVAL_SECONDS
             try:
