@@ -206,6 +206,8 @@ Grilled 2026-12-22.
 
 ### 5.6 Web page (F11, after feat-001)
 
+> Scope changed 2026-12-23: F11 is now a web app (ADR 0003); the grilled design will replace this section. Login, sessions and save-then-send below still hold.
+
 `/web` → bot creates a one-time token (stored hashed, 15-minute expiry) and replies with the link → Son opens it → the web layer swaps the token for a server-side session (30 days, cookie Secure + HttpOnly + SameSite=Lax) → server-rendered pages: Gợi ý by month, and spending by category per month from the same domain query as /chi. Đăng xuất, `/dangxuat` and /xoadulieu revoke sessions. Responses send `X-Robots-Tag: noindex`. A page view writes `interactions` (kind `web`) at most once a day. Gợi ý are written by `save_and_send` in `app/suggestions.py` (it does I/O, so it sits in the app layer; built in feat-007): one function saves the row, then sends it through the Messenger port, and removes the row again if the send fails (architecture rule in `CLAUDE.md`, ADR 0001).
 
 ## 6. Data model

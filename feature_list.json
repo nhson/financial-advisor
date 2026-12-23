@@ -10,10 +10,11 @@
     },
     {
       "id": "feat-002",
-      "name": "Web page: Gợi ý + chi tiêu theo tháng",
-      "description": "PRD F11 / ADR 0001: read-only phone-first web page with saved Gợi ý (by month) and spending by category per month; /web one-time link login, 30-day server sessions, /dangxuat. Depends on the first feature that makes Gợi ý (likely F4). Spec issue: pending /to-spec.",
+      "name": "Web app beside Telegram (F11)",
+      "description": "PRD F11 / ADR 0003 (supersedes ADR 0001): phone-first web app for Son to look and manage: dashboard, Gợi ý history, transactions with search/filters/edits, Nhập tay, Ngân sách, settings, export/delete. Server-rendered by the same app (Starlette + templates + htmx); /web one-time link login, 30-day server sessions, /dangxuat. Built in vertical slices (one feat per slice after /to-tickets). Spec issue: pending /to-spec.",
       "dependencies": [
-        "feat-001"
+        "feat-001",
+        "feat-007"
       ],
       "status": "not-started",
       "evidence": ""

@@ -59,9 +59,9 @@ Success criteria after 8 weeks of use:
 
 The MVP has 10 features for one user (Người dùng). Each user owns one or more linked accounts (Tài khoản liên kết). In the MVP the only one is Son’s personal TPBank account, linked by hand at my.sepay.vn and registered with the bot in a config file; the bot uses Son’s own SePay account and standard webhooks instead of Bank Hub. The design keeps linked accounts as a concept so that a later public version can let each user link their own banks through SePay.
 
-**In scope:** AI coach chat (voice in P1), SePay auto-tracking with 90-day backfill and daily reconciliation, manual and receipt entry (voice in P1), budgets and alerts, scam check, savings goals with payday nudges, deposit rates and gold prices, personal income tax helper, monthly health score, data export and delete, interaction log, read-only web page for Gợi ý (suggestions) and monthly spending (F11).
+**In scope:** AI coach chat (voice in P1), SePay auto-tracking with 90-day backfill and daily reconciliation, manual and receipt entry (voice in P1), budgets and alerts, scam check, savings goals with payday nudges, deposit rates and gold prices, personal income tax helper, monthly health score, data export and delete, interaction log, a web app beside Telegram for looking and managing (F11, ADR 0003).
 
-**Out of scope:** multiple users and sign-up, a self-serve linking flow (SePay Bank Hub), consent flows for other people, payments or investing, specific stock or fund picks, portfolio tracking, debt planner, insurance check, family mode, Zalo, a full web channel (anything beyond the read-only F11 page), mobile app, long-term coach memory.
+**Out of scope:** multiple users and sign-up, a self-serve linking flow (SePay Bank Hub), consent flows for other people, payments or investing, specific stock or fund picks, portfolio tracking, debt planner, insurance check, family mode, Zalo, web sign-up for other users or a separate web frontend (the F11 web app is for Son only, ADR 0003), mobile app, long-term coach memory.
 
 ## Functional requirements
 
@@ -79,7 +79,7 @@ Each feature ships when its acceptance criteria pass. The first build (feat-001)
 | F8 | Tax helper | /thue estimates monthly and yearly personal income tax with 2026 deductions (VND 15.5 million personal, 6.2 million per dependant) and 5 brackets; every answer is labelled as an estimate that does not replace the official tax settlement (quyết toán thuế) | Matches a hand calculation for 3 test salaries; the estimate label is always shown | P1 |
 | F9 | Scam check | Forward a message, link or account number for a risk verdict in plain words, always followed by what to do next (e.g. do not transfer; call the bank on the number printed on your card) | Flags police-impersonation, prize and high-return investment patterns in a test set; every verdict includes a next step | P1 |
 | F10 | Monthly health score | Score from savings rate, emergency fund months, budget adherence; 3 next steps | Sent on the 1st of each month with the inputs shown | P1 |
-| F11 | Web page: Gợi ý and monthly spending | A read-only, phone-first web page with (1) every Gợi ý (suggestion) the bot has sent, newest first, filtered by month, and (2) spending by category for the last 3 to 6 months as a bar chart. Login: `/web` sends a one-time link valid for 15 minutes; the session lasts 30 days; Đăng xuất, `/dangxuat` and /xoadulieu end every session. See ADR 0001 | Every Gợi ý sent in Telegram appears on the page; chart totals match /chi for the same month; an expired or reused link is refused; no account numbers on the page | P1, after feat-001 and the first suggestion feature |
+| F11 | Web app beside Telegram | A phone-first web app, for Son only, to look and manage (Telegram stays where he logs and gets told): dashboard of spending by category against budgets and trends over months; Gợi ý history; transaction list with search, filters and edits (category, kind, Xoá); add a Nhập tay entry; set Ngân sách; settings (Tóm tắt, categories); export and delete. No coach chat yet; never sends notifications. Login: `/web` sends a one-time link valid for 15 minutes; the session lasts 30 days; Đăng xuất, `/dangxuat` and /xoadulieu end sessions; deleting all data from the web is confirmed in Telegram. Built in vertical slices. See ADR 0003 | Every Gợi ý sent in Telegram appears in the app; totals match /chi; an edit on the web acts as the same tap in Telegram; an expired or reused link is refused; no account numbers in the app | P1, after F4 |
 
 Budgets, /chi and the health score use the budget month (Tháng ngân sách): the calendar month in Vietnam time, not the pay cycle. Payday only triggers the savings nudge.
 
@@ -97,7 +97,7 @@ The bot answers only Son’s Telegram user ID and ignores every other chat. Free
 | /vang | Gold buy-sell prices |
 | /thue | Personal income tax estimate |
 | /diem | Latest health score |
-| /web | One-time login link to the web page (F11) |
+| /web | One-time login link to the web app (F11) |
 | /dangxuat | End every web session |
 | /export | CSV of all transactions |
 | /xoadulieu | Delete all data (asks to confirm) |
