@@ -2,7 +2,7 @@
 {% block tab %}
 {% from "macros.html" import svg %}
 {% for g in tips %}
-{% set alert = g.label == 'Cảnh báo ngân sách' %}
+{% set alert = g.alert %}
 <article class="card" style="padding:18px;gap:10px">
 <div style="display:flex;align-items:center;gap:10px">
 <span class="ico {{ 'warn' if alert }}" style="flex-basis:32px;height:32px;border-radius:10px;background:{{ 'var(--warn-soft)' if alert else 'var(--brand-soft)' }};{{ '' if alert else 'color:var(--link)' }}">{{ svg('M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4' if alert else 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4', 18) }}</span>

@@ -73,7 +73,10 @@ def test_left_text_only_in_the_current_month() -> None:
     ],
 )
 def test_pace_badge(spent: int, last: int, day: int, current: bool, badge: str | None) -> None:
-    assert pace_badge(spent, last, day=day, month_days=31, current=current) == badge
+    result = pace_badge(spent, last, day=day, month_days=31, current=current)
+    assert (result.text if result else None) == badge
+    if result:
+        assert result.faster == (badge is not None and badge.startswith(("Nhanh", "Cao")))
 
 
 @pytest.mark.parametrize(

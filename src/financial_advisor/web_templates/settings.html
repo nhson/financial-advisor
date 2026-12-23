@@ -1,7 +1,7 @@
 {% extends "app.html" %}
 {% block tab %}
 <section class="card" style="padding:8px 20px;gap:0">
-{% for name in ('Ngân sách', 'Tóm tắt hằng ngày', 'Danh mục', 'Xuất CSV và xoá dữ liệu') %}
+{% for name in ('Ngân sách', 'Tóm tắt hàng ngày', 'Danh mục', 'Xuất CSV và xoá dữ liệu') %}
 <div class="row muted" style="align-items:center;min-height:52px;{{ 'border-top:1px solid var(--line)' if not loop.first }}"><span style="font-size:15px">{{ name }}</span><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip)">Sắp có</span></div>
 {% endfor %}
 </section>

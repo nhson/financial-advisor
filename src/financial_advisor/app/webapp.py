@@ -105,8 +105,9 @@ def web_routes(app: App) -> list[Route]:
         with app.db.connect() as conn:
             options = webread.months_on_offer(conn, session.user_id, now)
             wanted = q.get("m", "")
-            month = wanted if wanted in options else month_of(now)
-            pills = options[-6:] if month in options[-6:] else [*options[-5:], month]
+            recent = webread.month_pills(now, month_of(now))
+            month = wanted if wanted in options or wanted in recent else month_of(now)
+            pills = webread.month_pills(now, month)
             values: dict[str, Any] = {
                 "tab": tab,
                 "month": month,
@@ -171,7 +172,7 @@ def web_routes(app: App) -> list[Route]:
         return response
 
     async def logout(request: Request) -> Response:
-        raw, session = current_session(request)
+        raw, session = await run_in_threadpool(current_session, request)
         form = await _form(request)
         if session is None or raw is None:
             return _refused()

@@ -143,7 +143,7 @@ def test_dangxuat_ends_every_session(h: Harness) -> None:
     h.client.cookies.clear()
     h.client.cookies.update(phone)
     assert h.page("/").status_code == 401
-    assert say(h, "/dangxuat")[0].text == "Không có phiên nào đang mở."
+    assert say(h, "/dangxuat")[0].text == "Đã đăng xuất 0 phiên."
 
 
 def test_xoadulieu_ends_every_session(h: Harness) -> None:
@@ -408,3 +408,40 @@ def test_month_pills_switch_month(h: Harness) -> None:
 
     assert "Đã chi tháng 11/2026 100.000đ" in november
     assert "m=2026-11" in h.page("/", m="2026-11").text  # pills and tabs keep the month
+
+
+def test_six_month_pills_even_without_data(h: Harness) -> None:
+    h.web_login()
+
+    html = h.page("/").text
+
+    for month in ("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"):
+        assert f"m={month}" in html
+    assert "Th 7" in text_of(html) and "Đã chi tháng 8/2026 0đ" in page(h, m="2026-08")
+
+
+def test_the_chuyen_noi_bo_filter_totals_what_it_shows(h: Harness) -> None:
+    (moved,) = bank_out(h, 5_000_000, "CHUYEN SANG TIET KIEM")
+    h.tap(moved, "Chuyển nội bộ")
+    say(h, "cafe 45k")
+    h.web_login()
+
+    assert "2 giao dịch Chi 45.000đ · Vào 0đ" in page(h, tab="tx")
+    assert "1 giao dịch Chi 5.000.000đ · Vào 0đ" in page(h, tab="tx", kind="internal_transfer")
+
+
+def test_the_review_card_and_the_khac_filter_agree(h: Harness) -> None:
+    h.classifier.answer = None
+    h.bank(content="CK 8812 XYZ", transferAmount=170_000)
+    h.bank(content="CK 9911 ABC", transferAmount=90_000)
+    say(h, "+50k khác")  # money in: not something to review
+    h.web_login()
+
+    assert "2 Cần xem lại" in page(h)
+    assert "2 giao dịch" in page(h, tab="tx", cat="Khác")
+
+
+def test_pages_send_no_referrer(h: Harness) -> None:
+    h.web_login()
+
+    assert '<meta name="referrer" content="no-referrer">' in h.page("/").text

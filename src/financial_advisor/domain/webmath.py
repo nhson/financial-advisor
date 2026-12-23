@@ -38,6 +38,17 @@ class Pace(StrEnum):
     MAY_GO_OVER = "may_go_over"  # Có thể vượt
     OVER = "over"  # Vượt
 
+    @property
+    def tone(self) -> str:
+        """The colour a budget row takes: green, amber or red."""
+        return {"on_pace": "good", "may_go_over": "warn", "over": "bad"}[self.value]
+
+
+@dataclass(frozen=True)
+class Badge:
+    text: str
+    faster: bool  # spending ahead of last month (shown amber)
+
 
 @dataclass(frozen=True)
 class BudgetPace:
@@ -78,7 +89,7 @@ def budget_pace(
 
 def pace_badge(
     spent: int, last_month_total: int, *, day: int, month_days: int, current: bool
-) -> str | None:
+) -> Badge | None:
     """This month against last month's total spread evenly, at the same day; None without a
     last month. A finished month compares totals."""
     if last_month_total <= 0:
@@ -86,14 +97,15 @@ def pace_badge(
     if not current:
         change = round((spent - last_month_total) * 100 / last_month_total)
         if abs(change) <= LEVEL_BAND:
-            return "Ngang tháng trước"
-        return f"{'Cao' if change > 0 else 'Thấp'} hơn tháng trước {abs(change)}%"
+            return Badge("Ngang tháng trước", False)
+        word = "Cao" if change > 0 else "Thấp"
+        return Badge(f"{word} hơn tháng trước {abs(change)}%", change > 0)
     expected = last_month_total * day / month_days
     change = round((spent - expected) * 100 / expected)
     if abs(change) <= LEVEL_BAND:
-        return "Ngang nhịp tháng trước"
+        return Badge("Ngang nhịp tháng trước", False)
     word = "Nhanh" if change > 0 else "Chậm"
-    return f"{word} hơn tháng trước {abs(change)}% ở cùng thời điểm"
+    return Badge(f"{word} hơn tháng trước {abs(change)}% ở cùng thời điểm", change > 0)
 
 
 @dataclass(frozen=True)

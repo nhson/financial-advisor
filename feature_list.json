@@ -11,13 +11,13 @@
     {
       "id": "feat-002",
       "name": "F11 S1: web app, look only",
-      "description": "PRD F11 / ADR 0003, slice S1 (look only): /web one-time link login (GET shows [Vào ứng dụng], POST uses it), 30-day sessions, Đăng xuất and /dangxuat; Tổng quan with pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra over 1/3/6/9/12 months or a custom range, spending by category; Giao dịch grouped by day with filters, search, 50 per page; Gợi ý history; Cài đặt. Server-rendered (Starlette + templates + htmx). Migration 5. Spec issue: #22 (ready-for-agent). S2 (manage transactions) and S3 (settings) get their own feat entries.",
+      "description": "PRD F11 / ADR 0003, slice S1 (look only): /web one-time link login (GET shows [Vào ứng dụng], POST uses it), 30-day sessions, Đăng xuất and /dangxuat; Tổng quan with pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra over 1/3/6/9/12 months or a custom range, spending by category; Giao dịch grouped by day with filters, search, 50 per page; Gợi ý history; Cài đặt. Server-rendered (Starlette + Jinja2, plain links, no JavaScript). Migration 5. Spec issue: #22 (ready-for-agent). S2 (manage transactions) and S3 (settings) get their own feat entries.",
       "dependencies": [
         "feat-001",
         "feat-007"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/002-web-app-s1 (PR closes #22): ./init.sh green, 383 tests, mypy strict 47 files. Seam 1 tests/test_web.py (36: one-time link button, GET does not use the link, POST does, used/expired/voided links refused, cookie flags, fixed 30 days, Đăng xuất this device + CSRF refused, /dangxuat and /xoadulieu end every session, help/start, total matches /chi, pace-coloured budgets, past month Dư, Cần xem lại = Khác filter, Tổng vào và ra presets/custom/swap/saving rate, 6 month pills, Giao dịch by day/filters/search/50 per page/Chuyển nội bộ totals, masked memos, every saved Gợi ý with Bước tiếp, noindex/no-store/no-referrer, test mode never shown, web interaction once a day); table tests/test_webmath.py (34); Telegram contract: menu gains web/dangxuat, sendMessage URL button + preview off. Pages checked in a browser (phone, desktop, dark). Two-axis code review done; findings fixed. Migration 5 (web_login_tokens, web_sessions): owner redeploys, then runs set-telegram-webhook for the menu."
     },
     {
       "id": "feat-003",

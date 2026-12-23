@@ -6,12 +6,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from financial_advisor.app.budgets import SpendingItem, budget_limits, spending_items
-from financial_advisor.domain.budgets import month_of
+from financial_advisor.domain.budgets import month_label, month_of, previous_month
 from financial_advisor.domain.categorise import FALLBACK_CATEGORY
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Kind
+from financial_advisor.domain.summary import FOOTER, STEP_PREFIX
 from financial_advisor.domain.text import fold, mask_digits
 from financial_advisor.domain.webmath import (
     PRESETS,
+    Badge,
     BudgetPace,
     PaceLine,
     budget_pace,
@@ -44,8 +46,7 @@ def vn_month(stored: str) -> str:
     return month_of(datetime.fromisoformat(stored))
 
 
-def label(month: str) -> str:
-    return f"{int(month[5:])}/{month[:4]}"
+label = month_label
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class Overview:
     month: str
     current: bool
     total: int
-    badge: str | None
+    badge: Badge | None
     line: PaceLine
     budgets: list[BudgetPace]
     days_left: int
@@ -114,10 +115,17 @@ class TxPage:
 
 @dataclass(frozen=True)
 class SuggestionCard:
+    alert: bool  # a Cảnh báo ngân sách (else a Tóm tắt)
     label: str
     when: str
     body: str
     step: str | None  # the Bước tiếp line, shown in its own box
+
+
+def month_pills(now: datetime, selected: str) -> list[str]:
+    """The last 6 months up to now, whether or not they have data; an older pick is added."""
+    pills = preset_range(month_of(now), 6)
+    return pills if selected in pills else [selected, *pills[1:]]
 
 
 def months_on_offer(conn: sqlite3.Connection, user_id: int, now: datetime) -> list[str]:
@@ -153,7 +161,7 @@ def overview(
         by_category[item.category] = by_category.get(item.category, 0) + item.amount
         per_day[item.occurred_at.astimezone(VIETNAM).day - 1] += item.amount
     total = max(0, sum(by_category.values()))
-    prev_month = _previous(month)
+    prev_month = previous_month(month)
     last_total = max(0, sum(i.amount for i in items if month_of(i.occurred_at) == prev_month))
 
     running, cumulative = 0, []
@@ -185,7 +193,8 @@ def overview(
         1
         for r in conn.execute(
             """SELECT occurred_at FROM transactions
-               WHERE user_id = ? AND kind = 'spending' AND category = ?""",
+               WHERE user_id = ? AND kind = 'spending'
+                 AND (category = ? OR category IS NULL)""",
             (user_id, FALLBACK_CATEGORY),
         )
         if vn_month(r["occurred_at"]) == month
@@ -255,11 +264,6 @@ def _flow(
     return flow, in_rows, {k: v for k, v in by_category.items() if v > 0}
 
 
-def _previous(month: str) -> str:
-    year, number = int(month[:4]), int(month[5:])
-    return f"{year - 1}-12" if number == 1 else f"{year}-{number - 1:02d}"
-
-
 def transactions(
     conn: sqlite3.Connection,
     user_id: int,
@@ -285,21 +289,24 @@ def transactions(
         if kinds and r["kind"] not in kinds:
             continue
         shown_category = _category(r)
-        if category and category not in (r["category"], r["refund_category"]):
+        if category and not _in_category(r, category):
             continue
         memo = mask_digits(str(r["content"]))
         if wanted and wanted not in fold(memo):
             continue
         rows.append((r, shown_category, memo))
+    counts_transfers = kind == "internal_transfer"
+
+    def counted(r: sqlite3.Row) -> bool:
+        """Chuyển nội bộ is neither in nor out, unless it is what the filter shows."""
+        return counts_transfers or r["kind"] != Kind.INTERNAL_TRANSFER.value
+
+    out_total = sum(
+        int(r["amount_vnd"]) for r, *_ in rows if r["direction"] == "out" and counted(r)
+    )
+    in_total = sum(int(r["amount_vnd"]) for r, *_ in rows if r["direction"] == "in" and counted(r))
     today = now.astimezone(VIETNAM).date()
     days: list[TxDay] = []
-    out_total = in_total = 0
-    for r, _shown, _memo in rows:
-        out = r["direction"] == "out" and r["kind"] != Kind.INTERNAL_TRANSFER.value
-        if out:
-            out_total += int(r["amount_vnd"])
-        elif r["direction"] == "in" and r["kind"] != Kind.INTERNAL_TRANSFER.value:
-            in_total += int(r["amount_vnd"])
     for r, shown_category, memo in rows[:shown]:
         at = datetime.fromisoformat(r["occurred_at"]).astimezone(VIETNAM)
         day_label = _day_label(at.date(), today)
@@ -312,15 +319,20 @@ def transactions(
             money_in=r["direction"] == "in",
             icon_key=r["category"] or r["refund_category"] or KIND_LABELS[Kind(r["kind"])],
         )
-        out = r["direction"] == "out" and r["kind"] != Kind.INTERNAL_TRANSFER.value
+        spent = row.amount if r["direction"] == "out" and counted(r) else 0
         if days and days[-1].label == day_label:
             last = days[-1]
-            days[-1] = TxDay(
-                last.label, last.money_out + (row.amount if out else 0), [*last.rows, row]
-            )
+            days[-1] = TxDay(last.label, last.money_out + spent, [*last.rows, row])
         else:
-            days.append(TxDay(day_label, row.amount if out else 0, [row]))
+            days.append(TxDay(day_label, spent, [row]))
     return TxPage(days, len(rows), out_total, in_total, len(rows) > shown)
+
+
+def _in_category(r: sqlite3.Row, category: str) -> bool:
+    """A spending row with no category yet shows (and filters) as Khác."""
+    if r["kind"] == Kind.SPENDING.value:
+        return bool((r["category"] or FALLBACK_CATEGORY) == category)
+    return bool(r["kind"] == Kind.REFUND.value and r["refund_category"] == category)
 
 
 def _category(r: sqlite3.Row) -> str:
@@ -345,15 +357,17 @@ def suggestions(conn: sqlite3.Connection, user_id: int, month: str) -> list[Sugg
         (user_id, month),
     ):
         lines = str(r["text"]).splitlines()
-        step = next((ln for ln in lines if ln.startswith("Bước tiếp:")), None)
-        body = [ln for ln in lines if ln != step and ln.strip() and not ln.startswith("Đổi giờ")]
+        step = next((ln for ln in lines if ln.startswith(STEP_PREFIX)), None)
+        # The bot's footer is a Telegram instruction, not part of the Gợi ý.
+        body = [ln for ln in lines if ln not in (step, FOOTER) and ln.strip()]
         at = datetime.fromisoformat(r["created_at"]).astimezone(VIETNAM)
         cards.append(
             SuggestionCard(
+                alert=r["source"] == "budget_alert",
                 label=SOURCE_LABELS.get(str(r["source"]), "Gợi ý"),
                 when=at.strftime("%d/%m %H:%M"),
                 body="\n".join(body),
-                step=step.removeprefix("Bước tiếp:").strip() if step else None,
+                step=step.removeprefix(STEP_PREFIX).strip() if step else None,
             )
         )
     return cards

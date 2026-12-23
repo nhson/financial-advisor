@@ -330,7 +330,7 @@ class App:
             self._send_web_link()
         elif command == "/dangxuat":
             ended = self.web.end_all()
-            self._reply(f"Đã đăng xuất {ended} phiên." if ended else "Không có phiên nào đang mở.")
+            self._reply(f"Đã đăng xuất {ended} phiên.")
         elif command == "/export":
             self._export()
         elif command == "/xoadulieu":
