@@ -43,7 +43,9 @@ backfill on first start). Data lives in SQLite under `/data`.
      Dockerfile defaults.
 5. **Deploy**, then check `https://money.pitask.io.vn/healthz` returns `ok`.
 6. **Register the Telegram webhook** (once, and again if the path or secret changes):
-   `docker exec <container> financial-advisor set-telegram-webhook` on `crm-vps`.
+   in the Coolify terminal of the app container: `/app/.venv/bin/financial-advisor set-telegram-webhook`
+   (the CLI is not on the container's PATH), or over SSH on `crm-vps`:
+   `docker exec $(docker ps --filter name=uvtbo9rsz0mzimvkuwhazvly --format '{{.Names}}' | head -1) /app/.venv/bin/financial-advisor set-telegram-webhook`.
 7. **SePay webhooks** (my.sepay.vn → Webhooks), authentication **HMAC-SHA256**, event **All**:
    - Test mode first: `https://money.pitask.io.vn/webhooks/sepay-test`, key = `SEPAY_TEST_WEBHOOK_SECRET`.
      Simulate a transaction; Telegram shows it prefixed "🧪 THỬ NGHIỆM".
