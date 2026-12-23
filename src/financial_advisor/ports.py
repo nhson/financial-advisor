@@ -11,6 +11,7 @@ from financial_advisor.domain.ledger import BankTransaction, Direction
 class Button(NamedTuple):
     text: str
     data: str  # Telegram callback_data, at most 64 bytes
+    url: str | None = None  # a link button instead (data is then unused)
 
 
 Keyboard = list[list[Button]]

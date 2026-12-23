@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% block title %}{{ TABS[tab] }} · Trợ lý tiền bạc{% endblock %}
+{% block body %}
+{% from "macros.html" import svg %}
+<div class="shell">
+<nav class="side" aria-label="Chính">
+<div style="display:flex;align-items:center;gap:10px;padding:0 10px 20px;font-weight:700">Trợ lý tiền bạc</div>
+{% for key, name in TABS.items() %}<a href="{{ link(tab=key) }}"{% if key == tab %} aria-current="page"{% endif %}>{{ svg(NAV_ICONS[key]) }}{{ name }}</a>{% endfor %}
+</nav>
+<div class="main">
+<div class="wrap">
+<header style="display:flex;flex-direction:column;gap:12px">
+<h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em">{{ TABS[tab] }}</h1>
+{% if tab != "settings" %}
+<nav class="pill-row" aria-label="Chọn tháng">
+{% for m in pills %}<a class="pill" href="{{ link(m=m) }}"{% if m == month %} aria-current="true"{% endif %}>Th {{ m[5:]|int }}{% if m[:4] != month[:4] %}/{{ m[2:4] }}{% endif %}</a>{% endfor %}
+</nav>
+{% endif %}
+</header>
+{% block tab %}{% endblock %}
+</div>
+<nav class="bottom" aria-label="Chính">
+{% for key, name in TABS.items() %}<a href="{{ link(tab=key) }}"{% if key == tab %} aria-current="page"{% endif %}>{{ svg(NAV_ICONS[key], 22) }}<span>{{ name }}</span></a>{% endfor %}
+</nav>
+</div>
+</div>
+{% endblock %}

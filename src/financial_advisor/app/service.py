@@ -15,6 +15,7 @@ from typing import Any
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.summary import Summaries
+from financial_advisor.app.websessions import WebSessions
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.categorise import (
@@ -65,6 +66,8 @@ ENTRY_HINT = (
 BUDGET_HINT = (
     "• /chi: chi tiêu tháng này theo danh mục.\n• /ngansach: xem và đặt ngân sách từng danh mục.\n"
     "• /tomtat: tóm tắt chi tiêu hàng ngày (mặc định 21:00) hoặc hàng tuần; đổi giờ hoặc tắt.\n"
+    "• /web: mở ứng dụng web để xem tổng quan, giao dịch và gợi ý; /dangxuat: đăng xuất mọi "
+    "thiết bị.\n"
 )
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
@@ -84,7 +87,8 @@ START_TEXT = (
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     "Lưu ý: việc phân loại có dùng AI (Claude), nên đôi khi có thể sai. Mình chỉ đọc được giao "
     "dịch, không thể chuyển hay rút tiền.\n\n"
-    "Dữ liệu tiền bạc của bạn nằm sau tài khoản Telegram này, nên hãy bật xác minh hai bước: "
+    "Dữ liệu tiền bạc của bạn (cả trên ứng dụng web) nằm sau tài khoản Telegram này, nên hãy bật "
+    "xác minh hai bước: "
     "Cài đặt → Quyền riêng tư và bảo mật → Xác minh hai bước."
 )
 
@@ -113,6 +117,8 @@ DELETE_CONFIRM_TEXT = (
 )
 DELETE_DONE_TEXT = "Đã xoá toàn bộ dữ liệu. Giao dịch mới vẫn sẽ được báo như bình thường."
 DELETE_CANCELLED_TEXT = "Đã huỷ, dữ liệu vẫn còn nguyên."
+WEB_LINK_TEXT = "Đường dẫn vào ứng dụng web (dùng một lần, hết hạn sau 15 phút):"
+WEB_UNAVAILABLE_TEXT = "Ứng dụng web chưa được bật trên máy chủ này."
 DELETE_WORD = "XOÁ"
 DELETE_CONFIRM_WINDOW = timedelta(minutes=5)
 
@@ -144,6 +150,7 @@ class AppConfig:
     quiet_start_hour: int = 22
     quiet_end_hour: int = 7
     label_prefix: str = ""  # set for the SePay test-mode instance
+    web_base_url: str = ""  # https://… where the web app (F11) is served; "" = no /web
 
 
 @dataclass(frozen=True)
@@ -182,6 +189,7 @@ class App:
             clock,
             self._owner_id,
         )
+        self.web = WebSessions(db, clock, self._owner_id)
         self.summaries = Summaries(
             db,
             Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
@@ -318,6 +326,11 @@ class App:
             self.budgets.command_ngansach(args)
         elif command == "/tomtat":
             self.summaries.command_tomtat()
+        elif command == "/web":
+            self._send_web_link()
+        elif command == "/dangxuat":
+            ended = self.web.end_all()
+            self._reply(f"Đã đăng xuất {ended} phiên.")
         elif command == "/export":
             self._export()
         elif command == "/xoadulieu":
@@ -620,6 +633,8 @@ class App:
                 "pending_actions",
                 "suggestions",
                 "budget_alerts",
+                "web_sessions",
+                "web_login_tokens",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             conn.executemany(
@@ -789,6 +804,35 @@ class App:
         return [(str(r["kind"]), _vn(r["created_at"]).date().isoformat()) for r in rows]
 
     # --- F5: export ---------------------------------------------------------------------------
+    # --- F11: web app ------------------------------------------------------------------------
+    def _send_web_link(self) -> None:
+        if not self.config.web_base_url or self.config.label_prefix:
+            self._reply(WEB_UNAVAILABLE_TEXT)
+            return
+        token = self.web.new_link_token()
+        url = f"{self.config.web_base_url}/login?t={token}"
+        self.messenger.send_message(
+            self.config.owner_telegram_id,
+            WEB_LINK_TEXT,
+            [[Button("Mở ứng dụng", "", url=url)]],
+        )
+
+    def log_web_visit(self) -> None:
+        """At most one ``web`` interaction a Vietnam day."""
+        today = self.clock().astimezone(VIETNAM).date()
+        with self.db.connect() as conn:
+            user_id = self._owner_id(conn)
+            for r in conn.execute(
+                "SELECT created_at FROM interactions WHERE user_id = ? AND kind = 'web'",
+                (user_id,),
+            ):
+                if _vn(r["created_at"]).date() == today:
+                    return
+            conn.execute(
+                "INSERT INTO interactions (user_id, kind, created_at) VALUES (?, 'web', ?)",
+                (user_id, _iso(self.clock())),
+            )
+
     def _export(self) -> None:
         with self.db.connect() as conn:
             rows = conn.execute(

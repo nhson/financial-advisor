@@ -16,6 +16,8 @@ BOT_COMMANDS: tuple[tuple[str, str], ...] = (
     ("chi", "Chi tiêu tháng này theo danh mục"),
     ("ngansach", "Xem và đặt ngân sách"),
     ("tomtat", "Tóm tắt hàng ngày hoặc hàng tuần"),
+    ("web", "Mở ứng dụng web"),
+    ("dangxuat", "Đăng xuất ứng dụng web trên mọi thiết bị"),
     ("export", "Tải file CSV toàn bộ giao dịch"),
     ("xoadulieu", "Xoá toàn bộ dữ liệu"),
 )
@@ -45,6 +47,8 @@ class TelegramMessenger:
             "chat_id": chat_id,
             "text": text,
             "disable_notification": silent,
+            # Never preview links: a preview fetch must not touch a one-time /web link.
+            "link_preview_options": {"is_disabled": True},
         }
         if keyboard:
             payload["reply_markup"] = _markup(keyboard)
@@ -99,6 +103,12 @@ class TelegramMessenger:
 def _markup(keyboard: Keyboard) -> dict[str, Any]:
     return {
         "inline_keyboard": [
-            [{"text": b.text, "callback_data": b.data} for b in row] for row in keyboard
+            [
+                {"text": b.text, "url": b.url}
+                if b.url
+                else {"text": b.text, "callback_data": b.data}
+                for b in row
+            ]
+            for row in keyboard
         ]
     }

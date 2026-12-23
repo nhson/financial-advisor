@@ -9,6 +9,7 @@ from financial_advisor.domain.money import format_vnd
 MAX_DAY_CATEGORIES = 5
 TOP_WEEK_CATEGORIES = 3
 FOOTER = "Đổi giờ hoặc tắt: /tomtat"
+STEP_PREFIX = "Bước tiếp:"
 EMPTY_DAY = "Hôm nay {day}: chưa ghi khoản chi nào. Có chi tiền mặt không? Gõ 'cafe 45k' để ghi."
 
 
@@ -97,7 +98,7 @@ def next_step(budgets: list[BudgetLine], days: int) -> str | None:
     if under:
         pick = max(under, key=lambda b: status(b.spent, b.limit).percent)
         left = pick.limit - max(0, pick.spent)
-        text = f"Bước tiếp: {pick.category} còn {format_vnd(left)} cho {days} ngày"
+        text = f"{STEP_PREFIX} {pick.category} còn {format_vnd(left)} cho {days} ngày"
         daily_amount = per_day(left, days)
         return text + (f", khoảng {format_vnd(daily_amount)}/ngày." if daily_amount else ".")
     if not budgets:
@@ -105,9 +106,9 @@ def next_step(budgets: list[BudgetLine], days: int) -> str | None:
     worst = max(budgets, key=lambda b: b.spent - b.limit)
     over = worst.spent - worst.limit
     if over == 0:
-        return f"Bước tiếp: {worst.category} đã dùng hết ngân sách; tạm dừng chi đến hết tháng."
+        return f"{STEP_PREFIX} {worst.category} đã dùng hết ngân sách; tạm dừng chi đến hết tháng."
     return (
-        f"Bước tiếp: {worst.category} đã vượt {format_vnd(over)}; tạm dừng chi đến hết tháng "
+        f"{STEP_PREFIX} {worst.category} đã vượt {format_vnd(over)}; tạm dừng chi đến hết tháng "
         "hoặc tăng ngân sách bằng /ngansach."
     )
 

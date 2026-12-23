@@ -2,49 +2,37 @@
 
 ## Current Objective
 
-- Goal: F4 slice 2, daily/weekly Tóm tắt and /tomtat (feat-008, spec #19)
-- Current status: built and reviewed on `feat/008-summary`, PR open; docs PR #20 (grill + spec) also open; production runs `78c8366` (feat-007)
-- Branch: `feat/008-summary` (stacked on `docs/f4-slice2-grill`)
+- Goal: F11 S1, the web app (look only) beside Telegram (feat-002, spec #22, ADR 0003)
+- Current status: built and reviewed on `feat/002-web-app-s1`, PR open; production runs `4775d0c` (feat-008, schema 4)
+- Branch: `feat/002-web-app-s1`
 
 ## Completed This Session
 
-- [x] Deployed on Coolify (crm-vps), https://money.pitask.io.vn
-- [x] feat-003 OpenRouter (#6) and feat-004 Haiku default + bot token out of logs (#7), both deployed and checked live
-- [x] Bot token rotated by owner; verified by fingerprint; Telegram webhook re-registered
-- [x] SePay timeout investigation: tcpdump shows no packets from SePay while it reports connect timeouts; upstream drop (Webico or route)
+- [x] feat-008 Tóm tắt merged (#21) and live `4775d0c`; docs PR #20 merged
+- [x] F11 re-scoped to a web app (ADR 0003 supersedes 0001); system-design §5.6; prototype (Claude design canvas) confirmed; spec #22; docs PR #23 merged
+- [x] feat-002 implemented: migration 5 (web_login_tokens, web_sessions), `WebSessions`, read model `app/webread.py`, pure rules `domain/webmath.py`, routes `app/webapp.py`, Jinja2 templates `web_templates/`; /web and /dangxuat; URL buttons and no link previews in the Telegram adapter
+- [x] Pages checked in a browser at phone and desktop width, light and dark
+- [x] Two-axis code review; fixed: 6 month pills without data, Chuyển nội bộ filter totals, Cần xem lại matches the Khác filter (uncategorised rows too), badge tone and pace colour from the domain, Gợi ý footer/Bước tiếp from summary constants, logout off the event loop, /dangxuat copy per spec, no referrer
 
-- [x] feat-005 implemented test-first; two-axis code review; fixed: expired /xoadulieu confirmation swallowing a message, duplicate note only on the later message, "Đã xoá" line in lists, help reply when the LLM finds no entry, `cafe45k` / `1tr 2`
+## Decisions to confirm with the owner
 
-- [x] feat-008 implemented test-first; two-axis code review; fixed: offered times now filtered through configured quiet hours, uncategorised rows kept out of the entry count, Outbox send/edit helpers shared by budgets and summaries; tests added for time change after sending and the 5-category cap
-- [x] feat-007 merged (#18) and live `78c8366`; first live budget alert sent (Cà phê 87%)
-- [x] feat-007 implemented test-first; two-axis code review; fixed: back-dated entry hiding an alert, alert lost on a failed send, refund changes not checked, two-word amounts in the shortcut, 0đ/ngày wording; suggestions gain category and threshold
+- Plain links + GET forms instead of htmx (no JavaScript, no vendored library)
+- "Đã dùng hết" when spent equals the limit (spec: red Vượt); past-month badge "Cao/Thấp hơn tháng trước X%" / "Ngang tháng trước"
+- Gợi ý page drops the bot's "Đổi giờ hoặc tắt: /tomtat" footer
+- Link previews off for every bot message, not only /web
+- Be Vietnam Pro from Google Fonts (no referrer sent); self-host later if wanted
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 313 tests; mypy strict 41 files (feat-008 branch) |
-| Live test webhook | SePay simulate + bot logs | 200, Haiku, Telegram sent | 2026-12-21 14:25 UTC |
-| Token in logs | `docker logs … \| grep -c api.telegram.org/bot` | 0 | after `00ab175` |
-| Live webhook (M1) | 3 real transfers + bot logs/DB | 200, stored, Telegram sent | 2026-12-22 02:24–02:31 UTC |
-| SePay reachability | `tcpdump` on eth0, 3 min ×3 | no SePay packets during timeouts | 2026-12-21 ~14:40–14:48 UTC |
+| Full gate | `./init.sh` | green | 383 tests; mypy strict 47 files (feat-002 branch) |
+| Wheel has templates | `uv build --wheel` + `unzip -l` | 10 files under web_templates | |
+| Live (feat-008) | SSH crm-vps | `4775d0c`, schema 4, menu has tomtat | 2026-12-23 |
 
-## Blockers / Owner actions
+## Next Steps
 
-- Merge docs PR #20 and the feat-008 PR; redeploy in Coolify (migration 4 runs on start); then in the Coolify terminal run `/app/.venv/bin/financial-advisor set-telegram-webhook` once so the menu shows /tomtat; try `/tomtat`, then check the 21:00 summary
-- Copy choices not in the spec confirmed by the owner (2026-12-23); recorded in system-design §5.8
-
-- Webico ticket and SePay support question sent 2026-12-21; deliveries fine on 2026-12-22, keep watching SePay alerts
-- feat-005 (#12) and feat-006 (#13) merged and live (`fd5c62a`); deploy by Coolify Redeploy after each merge (auto-deploy does not reach Coolify). Try the sample entries live; Son to say what was typed for the 1.000đ 'siêu thị' entry
-- Next feature after F3 slice 1: F4 budgets or F3 slice 2 (receipt photos); grill first
-
-## Next Session Startup
-
-1. Read `CLAUDE.md`, then `progress.md` and `feature_list.json`, then this handoff.
-2. Run `git status` and `gh pr list`.
-3. Run `./init.sh` before editing.
-
-## Recommended Next Step
-
-- If SePay alerts report failures again: repeat the tcpdump capture (`ssh crm-vps`, filter on SePay IPs). Cloudflare proxy as fallback.
-- Code follow-ups: record a real SePay webhook and OpenRouter response as fixtures; reject the SePay "Test send" mock (id 0).
+1. Owner reviews and merges the feat-002 PR (squash)
+2. Owner redeploys in Coolify (migration 5), then runs `set-telegram-webhook` for the menu (web, dangxuat); check the live image tag and schema 5 over SSH
+3. Try /web on the phone; check the first 21:00 Tóm tắt
+4. Grill F11 S2 (manage transactions), then S3 (settings)

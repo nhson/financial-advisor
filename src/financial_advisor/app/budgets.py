@@ -312,26 +312,51 @@ def spending_between(
     )
 
 
-def _spending(
-    conn: sqlite3.Connection, user_id: int, keep: Callable[[datetime], bool]
-) -> tuple[dict[str, int], int]:
+@dataclass(frozen=True)
+class SpendingItem:
+    """One transaction's effect on Chi tiêu: a spending entry adds, a Hoàn tiền subtracts."""
+
+    occurred_at: datetime
+    category: str
+    amount: int  # negative for a refund
+    is_entry: bool  # a spending entry (counts in "N khoản"); False for a refund
+
+
+def spending_items(conn: sqlite3.Connection, user_id: int) -> list[SpendingItem]:
+    """Every row that counts towards Chi tiêu: money out of kind spending, minus Hoàn tiền into
+    its category; Chuyển nội bộ never counts; rows with no category yet are left out."""
     rows = conn.execute(
         """SELECT kind, category, refund_category, amount_vnd, occurred_at FROM transactions
            WHERE user_id = ? AND ((kind = 'spending' AND direction = 'out') OR kind = 'refund')""",
         (user_id,),
     ).fetchall()
+    items = []
+    for r in rows:
+        refund = r["kind"] == "refund"
+        name = r["refund_category"] if refund else r["category"]
+        if not name:
+            continue
+        amount = int(r["amount_vnd"])
+        items.append(
+            SpendingItem(
+                datetime.fromisoformat(r["occurred_at"]),
+                str(name),
+                -amount if refund else amount,
+                not refund,
+            )
+        )
+    return items
+
+
+def _spending(
+    conn: sqlite3.Connection, user_id: int, keep: Callable[[datetime], bool]
+) -> tuple[dict[str, int], int]:
     totals: dict[str, int] = {}
     count = 0
-    for r in rows:
-        if not keep(datetime.fromisoformat(r["occurred_at"])):
-            continue
-        if r["kind"] == "refund":
-            name, amount = r["refund_category"], -int(r["amount_vnd"])
-        else:
-            name, amount = r["category"], int(r["amount_vnd"])
-            count += 1 if name else 0  # still uncategorised: in neither the total nor N
-        if name:
-            totals[str(name)] = totals.get(str(name), 0) + amount
+    for item in spending_items(conn, user_id):
+        if keep(item.occurred_at):
+            totals[item.category] = totals.get(item.category, 0) + item.amount
+            count += item.is_entry
     return totals, count
 
 

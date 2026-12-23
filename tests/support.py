@@ -29,6 +29,7 @@ ACCOUNT = "0123456789"
 SEPAY_SECRET = "sepay-secret"
 TELEGRAM_SECRET = "telegram-secret"
 TEST_MODE_SECRET = "sepay-test-secret"
+WEB_BASE_URL = "https://testserver"
 
 
 @dataclass
@@ -260,6 +261,23 @@ class Harness:
             }
         )
 
+    # --- browser edge (F11 web app) --------------------------------------------------------------
+    def web_link(self) -> str:
+        """Son types /web; the path of the one-time link in the reply's button."""
+        assert self.say("/web").status_code == 200
+        (button,) = self.messenger.last().keyboard[0]  # type: ignore[index]
+        assert button.url and button.url.startswith(WEB_BASE_URL + "/login?t=")
+        return button.url.removeprefix(WEB_BASE_URL)
+
+    def web_login(self) -> None:
+        """Open the link and tap [Vào ứng dụng]: the client now holds a session cookie."""
+        token = self.web_link().split("t=", 1)[1]
+        response = self.client.post("/login", data={"t": token}, follow_redirects=False)
+        assert response.status_code == 303, response.text
+
+    def page(self, path: str = "/", **params: str) -> Any:
+        return self.client.get(path, params=params)
+
     def export_rows(self) -> list[dict[str, str]]:
         import csv
         import io
@@ -287,6 +305,7 @@ def make_harness(tmp_path: Path) -> Harness:
         owner_telegram_id=OWNER_ID,
         telegram_webhook_secret=TELEGRAM_SECRET,
         linked_accounts=[LinkedAccountConfig("TPBank", ACCOUNT, "TPBank cá nhân")],
+        web_base_url=WEB_BASE_URL,
     )
     source = SepaySource(SEPAY_SECRET, api)
     app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock, parser)
@@ -308,5 +327,5 @@ def make_harness(tmp_path: Path) -> Harness:
     )
     app.setup()
     test_app.setup()
-    client = TestClient(build_asgi(app, test_app=test_app))
+    client = TestClient(build_asgi(app, test_app=test_app), base_url="https://testserver")
     return Harness(app, client, messenger, api, classifier, clock, test_app, parser)

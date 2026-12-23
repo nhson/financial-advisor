@@ -2,11 +2,24 @@
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 from financial_advisor.app.service import App
+from financial_advisor.app.webapp import web_routes
+
+
+class _PrivatePages(BaseHTTPMiddleware):
+    """Money pages are never indexed or cached (ADR 0003)."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 def build_asgi(
@@ -42,7 +55,9 @@ def build_asgi(
             Route("/webhooks/sepay-test", sepay_test, methods=["POST"]),
             Route(telegram_path, telegram, methods=["POST"]),
             Route("/healthz", health, methods=["GET"]),
-        ]
+            *web_routes(app),  # the main instance only: test-mode data never appears
+        ],
+        middleware=[Middleware(_PrivatePages)],
     )
 
 

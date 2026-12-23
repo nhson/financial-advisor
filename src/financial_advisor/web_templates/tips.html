@@ -1,0 +1,18 @@
+{% extends "app.html" %}
+{% block tab %}
+{% from "macros.html" import svg %}
+{% for g in tips %}
+{% set alert = g.alert %}
+<article class="card" style="padding:18px;gap:10px">
+<div style="display:flex;align-items:center;gap:10px">
+<span class="ico {{ 'warn' if alert }}" style="flex-basis:32px;height:32px;border-radius:10px;background:{{ 'var(--warn-soft)' if alert else 'var(--brand-soft)' }};{{ '' if alert else 'color:var(--link)' }}">{{ svg('M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4' if alert else 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4', 18) }}</span>
+<span style="flex:1;font-weight:700;font-size:14px">{{ g.label }}</span>
+<span class="muted" style="font-size:13px">{{ g.when }}</span>
+</div>
+<p style="margin:0;font-size:15px;white-space:pre-line">{{ g.body }}</p>
+{% if g.step %}<p style="margin:0;padding:10px 12px;border-radius:12px;background:var(--brand-soft);font-size:14px"><strong>Bước tiếp:</strong> {{ g.step }}</p>{% endif %}
+</article>
+{% else %}
+<p class="muted" style="margin:0;padding:28px 20px;text-align:center;background:var(--card);border-radius:20px">Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat).</p>
+{% endfor %}
+{% endblock %}
