@@ -2,9 +2,9 @@
 
 ## Current Objective
 
-- Goal: F4 slice 1, budgets, alerts and /chi (feat-007, spec #16)
-- Current status: built and reviewed on `feat/007-budgets`, PR open; production runs `fd5c62a`
-- Branch: `feat/007-budgets`
+- Goal: F4 slice 2, daily/weekly Tóm tắt and /tomtat (feat-008, spec #19)
+- Current status: built and reviewed on `feat/008-summary`, PR open; docs PR #20 (grill + spec) also open; production runs `78c8366` (feat-007)
+- Branch: `feat/008-summary` (stacked on `docs/f4-slice2-grill`)
 
 ## Completed This Session
 
@@ -15,13 +15,15 @@
 
 - [x] feat-005 implemented test-first; two-axis code review; fixed: expired /xoadulieu confirmation swallowing a message, duplicate note only on the later message, "Đã xoá" line in lists, help reply when the LLM finds no entry, `cafe45k` / `1tr 2`
 
+- [x] feat-008 implemented test-first; two-axis code review; fixed: offered times now filtered through configured quiet hours, uncategorised rows kept out of the entry count, Outbox send/edit helpers shared by budgets and summaries; tests added for time change after sending and the 5-category cap
+- [x] feat-007 merged (#18) and live `78c8366`; first live budget alert sent (Cà phê 87%)
 - [x] feat-007 implemented test-first; two-axis code review; fixed: back-dated entry hiding an alert, alert lost on a failed send, refund changes not checked, two-word amounts in the shortcut, 0đ/ngày wording; suggestions gain category and threshold
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 272 tests; mypy strict 37 files (feat-007 branch) |
+| Full gate | `./init.sh` | green | 313 tests; mypy strict 41 files (feat-008 branch) |
 | Live test webhook | SePay simulate + bot logs | 200, Haiku, Telegram sent | 2026-12-21 14:25 UTC |
 | Token in logs | `docker logs … \| grep -c api.telegram.org/bot` | 0 | after `00ab175` |
 | Live webhook (M1) | 3 real transfers + bot logs/DB | 200, stored, Telegram sent | 2026-12-22 02:24–02:31 UTC |
@@ -29,7 +31,8 @@
 
 ## Blockers / Owner actions
 
-- Review and merge the feat-007 PR; redeploy in Coolify (migration 3 runs on start); then in the Coolify terminal run `/app/.venv/bin/financial-advisor set-telegram-webhook` once for the command menu; try `/ngansach ăn uống 1tr`, a few entries and `/chi`
+- Merge docs PR #20 and the feat-008 PR; redeploy in Coolify (migration 4 runs on start); then in the Coolify terminal run `/app/.venv/bin/financial-advisor set-telegram-webhook` once so the menu shows /tomtat; try `/tomtat`, then check the 21:00 summary
+- Copy choices not in the spec confirmed by the owner (2026-12-23); recorded in system-design §5.8
 
 - Webico ticket and SePay support question sent 2026-12-21; deliveries fine on 2026-12-22, keep watching SePay alerts
 - feat-005 (#12) and feat-006 (#13) merged and live (`fd5c62a`); deploy by Coolify Redeploy after each merge (auto-deploy does not reach Coolify). Try the sample entries live; Son to say what was typed for the 1.000đ 'siêu thị' entry

@@ -15,6 +15,7 @@ BOT_COMMANDS: tuple[tuple[str, str], ...] = (
     ("start", "Giới thiệu và hướng dẫn"),
     ("chi", "Chi tiêu tháng này theo danh mục"),
     ("ngansach", "Xem và đặt ngân sách"),
+    ("tomtat", "Tóm tắt hàng ngày hoặc hàng tuần"),
     ("export", "Tải file CSV toàn bộ giao dịch"),
     ("xoadulieu", "Xoá toàn bộ dữ liệu"),
 )

@@ -8,7 +8,7 @@ Every alert is a Gợi ý, sent only through ``save_and_send`` (ADR 0001).
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
@@ -39,12 +39,18 @@ PICK_TEXT = "Bấm một danh mục để đặt ngân sách mỗi tháng."
 
 @dataclass(frozen=True)
 class Outbox:
-    """What budgets needs from ``App`` to talk to Son."""
+    """What the budget and summary parts need from ``App`` to talk to Son."""
 
     messenger: Messenger
     chat_id: int
     with_prefix: Callable[[str], str]
     quiet_now: Callable[[], bool]
+
+    def send(self, text: str, keyboard: Keyboard | None = None) -> None:
+        self.messenger.send_message(self.chat_id, self.with_prefix(text), keyboard)
+
+    def edit(self, message_id: int, text: str, keyboard: Keyboard | None = None) -> None:
+        self.messenger.edit_message(self.chat_id, message_id, self.with_prefix(text), keyboard)
 
 
 class Budgets:
@@ -93,12 +99,7 @@ class Budgets:
             return True
         if action == "chi":
             if len(rest) == 7 and rest[4] == "-":
-                self.outbox.messenger.edit_message(
-                    self.outbox.chat_id,
-                    message_id,
-                    self.outbox.with_prefix(self._chi_text(rest)),
-                    self._chi_keyboard(rest),
-                )
+                self.outbox.edit(message_id, self._chi_text(rest), self._chi_keyboard(rest))
             return True
         return False
 
@@ -120,7 +121,7 @@ class Budgets:
             return  # past months never alert
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
-            limit = _limits(conn, user_id, month).get(category)
+            limit = budget_limits(conn, user_id, month).get(category)
             if limit is None:
                 return
             spent = spending_by_category(conn, user_id, month).get(category, 0)
@@ -207,7 +208,7 @@ class Budgets:
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
             spending = spending_by_category(conn, user_id, month)
-            limits = _limits(conn, user_id, month)
+            limits = budget_limits(conn, user_id, month)
             categories = _category_names(conn, user_id)
         lines = []
         for name in categories:
@@ -226,7 +227,7 @@ class Budgets:
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
             spending = spending_by_category(conn, user_id, month)
-            limits = _limits(conn, user_id, month)
+            limits = budget_limits(conn, user_id, month)
         rows = sorted(((n, s) for n, s in spending.items() if s > 0), key=lambda r: -r[1])
         if not rows:
             return f"Tháng {month_label(month)} chưa có chi tiêu nào."
@@ -268,9 +269,7 @@ class Budgets:
 
     # --- helpers ----------------------------------------------------------------------------
     def _send(self, text: str, keyboard: Keyboard | None = None) -> None:
-        self.outbox.messenger.send_message(
-            self.outbox.chat_id, self.outbox.with_prefix(text), keyboard
-        )
+        self.outbox.send(text, keyboard)
 
     def _month(self) -> str:
         return month_of(self.clock())
@@ -299,25 +298,44 @@ def spending_by_category(conn: sqlite3.Connection, user_id: int, month: str) -> 
     """The one Chi tiêu query (for /chi, /ngansach, alerts, the summary and the web page): per
     category in a budget month: money out of kind spending, minus Hoàn tiền
     into that category; Chuyển nội bộ never counts. Every source, Nhập tay included."""
+    totals, _ = _spending(conn, user_id, lambda moment: month_of(moment) == month)
+    return totals
+
+
+def spending_between(
+    conn: sqlite3.Connection, user_id: int, first: date, last: date
+) -> tuple[dict[str, int], int]:
+    """The same Chi tiêu per category for Vietnam days ``first`` to ``last`` (both included),
+    with the number of spending entries (refunds not counted)."""
+    return _spending(
+        conn, user_id, lambda moment: first <= moment.astimezone(VIETNAM).date() <= last
+    )
+
+
+def _spending(
+    conn: sqlite3.Connection, user_id: int, keep: Callable[[datetime], bool]
+) -> tuple[dict[str, int], int]:
     rows = conn.execute(
         """SELECT kind, category, refund_category, amount_vnd, occurred_at FROM transactions
            WHERE user_id = ? AND ((kind = 'spending' AND direction = 'out') OR kind = 'refund')""",
         (user_id,),
     ).fetchall()
     totals: dict[str, int] = {}
+    count = 0
     for r in rows:
-        if month_of(datetime.fromisoformat(r["occurred_at"])) != month:
+        if not keep(datetime.fromisoformat(r["occurred_at"])):
             continue
         if r["kind"] == "refund":
             name, amount = r["refund_category"], -int(r["amount_vnd"])
         else:
             name, amount = r["category"], int(r["amount_vnd"])
+            count += 1 if name else 0  # still uncategorised: in neither the total nor N
         if name:
             totals[str(name)] = totals.get(str(name), 0) + amount
-    return totals
+    return totals, count
 
 
-def _limits(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int]:
+def budget_limits(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int]:
     """Each category's budget for ``month``: its latest row at or before it (0 = none)."""
     rows = conn.execute(
         """SELECT category, limit_vnd FROM budgets b
