@@ -218,7 +218,16 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
 - **Sessions:** server-side, a fixed 30 days (no sliding), cookie Secure + HttpOnly + SameSite=Lax. Đăng xuất ends this device only; `/dangxuat` and /xoadulieu end every session; `/dangxuat` replies "Đã đăng xuất N phiên."
 - **Security:** a CSRF token on every POST form; `X-Robots-Tag: noindex` and `Cache-Control: no-store` on every response; tokens are 32 random bytes stored hashed. Only the main instance serves the app; test-mode data never appears.
 - **Interaction log:** using the web app writes `interactions` kind `web` at most once a day; each web edit is logged like the matching button tap.
-- **Prototype (before the spec):** an interactive phone-first prototype of S1 (login, the four tabs, light/dark) is on a private Claude design canvas: https://claude.ai/artifact/GfLrRgq8Do2ywwSRQtdR4t. Look: calm fintech, Be Vietnam Pro, trust blue #1E40AF, amber for sắp chạm and red for vượt (each with a word, never color alone), frosted bottom tab bar. The S1 spec follows it once Son approves the look.
+- **Prototype (before the spec):** interactive phone + wide-screen prototype on a private Claude design canvas: https://claude.ai/artifact/GfLrRgq8Do2ywwSRQtdR4t. Rebuilt after reviewing Copilot Money, Monarch and YNAB; Son confirmed (2026-12-23), and these replace the round 3 Tổng quan details where they differ:
+  - *Pace, not just percent:* the month's cumulative spending line against last month's total spread evenly (dotted), with a badge ("Nhanh/Chậm hơn tháng trước N% ở cùng thời điểm", ±3% = "Ngang nhịp").
+  - *Budgets by pace:* green "Đúng nhịp"; orange "Có thể vượt X" when spent ÷ days so far × days in month is over the limit (current month); red "Vượt X" once over; a faint mark for today; "Còn X · Y/ngày". Telegram alerts keep 80%/100%.
+  - *Cần xem lại:* the count of the month's transactions in Khác, opening Giao dịch filtered to Khác (fixing stays in Telegram until S2).
+  - *Tổng vào và ra:* 1T/3T/6T/9T/12T ending at the selected month, or Tùy chọn (Từ tháng / Đến tháng, swapped if reversed); Tiền vào (Lương + Thu nhập), Tiền ra (Chi tiêu minus Hoàn tiền), Để dành; saving rate; monthly average; in/out bars per month; Vào từ and top 3 Ra nhiều nhất. Chuyển nội bộ counts as neither.
+  - *Giao dịch:* grouped by day with the day's money-out total; category icons; Ngân hàng / Nhập tay tag; count and in/out totals of the filtered view.
+  - *Gợi ý:* Bước tiếp in its own highlighted box.
+  - *Cài đặt:* "Sắp có" list, the note, then the session card with Đăng xuất last.
+  - *Wide screen:* sidebar and two-column Tổng quan from 900 px; phones keep the bottom tab bar. Font Be Vietnam Pro.
+- **Spec:** S1 is issue #22.
 - **S1 details (round 3):** spec S1 only; S2 and S3 are grilled right before each.
   - *Tổng quan:* month pills (last 6 months, current selected); the month total; one bar per category, largest first, spent / budget (%) like /chi, neutral under 80%, amber 80–99%, red at 100%+, "chưa đặt" without a budget; 6 bars of monthly totals below; tapping a category opens Giao dịch filtered to it and the month.
   - *Gợi ý:* the same month pills; newest first with date, time and a label (Cảnh báo ngân sách / Tóm tắt hàng ngày / Tóm tắt hàng tuần); the text as sent. Empty: "Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat)."

@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-23
-**Active Feature:** feat-008 F4 slice 2 (daily/weekly Tóm tắt, /tomtat): built and reviewed on `feat/008-summary`, PR open (closes #19). After merge: Son redeploys (migration 4), then runs `set-telegram-webhook` once so the menu shows /tomtat. feat-007 (F4 slice 1) is live at `78c8366`
+**Active Feature:** feat-002 F11 S1 web app (look only): grilled (ADR 0003, system-design §5.6), prototype confirmed, spec #22 published (ready-for-agent); next: owner runs `/implement`. feat-008 (Tóm tắt) is live at `4775d0c` (schema 4); first 21:00 summary still to check
 
 ## Status
 
@@ -31,7 +31,7 @@
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. feat-008: merge PR, redeploy (migration 4), `set-telegram-webhook`, then check the first 21:00 summary live
-5. feat-002 (web page): unblocked now that Gợi ý are saved (feat-007)
+5. feat-002 F11 S1 (spec #22); then grill S2 (manage transactions) and S3 (settings)
 
 ## Blockers / Risks
 
