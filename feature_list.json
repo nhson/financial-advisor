@@ -69,6 +69,16 @@
       ],
       "status": "done",
       "evidence": "Branch feat/007-budgets (PR closes #16): ./init.sh green, 272 tests, mypy strict 37 files. Seam 1 tests/test_budgets.py (37), budget arithmetic table tests/test_budget_math.py (35), Telegram setMyCommands request test (1). Two-axis code review done; findings fixed. Migration 3 (suggestions, budget_alerts). Not yet deployed."
+    },
+    {
+      "id": "feat-008",
+      "name": "F4 slice 2: daily/weekly summary (Tóm tắt) with Bước tiếp",
+      "description": "PRD F4 slice 2. Daily summary at 21:00 by default (or weekly on Sunday, or off) set with /tomtat buttons; today/week by category, month and budget lines, one numeric Bước tiếp; empty-day cash nudge; Gợi ý via save_and_send when it has Bước tiếp; catch-up < 2 h outside quiet hours, never twice a day; test-mode never sends. Migration 4. Spec issue: #19 (ready-for-agent).",
+      "dependencies": [
+        "feat-007"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }
