@@ -79,6 +79,7 @@ Pure domain helpers (money formatting, budget month) are covered through seam 1;
 ## Architecture rules
 
 - Every Gợi ý (suggestion) is created through one domain function that saves it, then sends it; never send a suggestion straight to Telegram. Enforced by a test that checks each suggestion message has a saved row. Why: the web page (F11) shows saved Gợi ý only. See `docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md`.
+- The coach (F1) only reads, and never does arithmetic: the app computes every amount and checks each one in an answer before sending. A coach answer is a reply, not a Gợi ý, so it does not go through that function. To be enforced by tests at the primary seam when F1 is built. See `docs/adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md`.
 - (add a rule each time grilling settles one; say where it is enforced, e.g. lint)
 - Use the glossary terms from `CONTEXT.md` in code and copy. UI copy is Vietnamese.
 

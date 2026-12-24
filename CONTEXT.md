@@ -91,8 +91,18 @@ _Avoid_: báo cáo (để dành cho báo cáo tháng, F10), digest
 Một việc cụ thể, bằng con số, đi kèm tóm tắt hoặc cảnh báo ngân sách: danh mục gần chạm ngân sách nhất còn bao nhiêu mỗi ngày đến cuối tháng; nếu mọi ngân sách đã vượt thì danh mục vượt nhiều nhất. Không có ngân sách thì không có Bước tiếp.
 _Avoid_: lời khuyên (nghe như tư vấn tài chính)
 
+### Coach
+
+**Coach** *(AI money coach)*:
+Phần của bot trả lời câu hỏi về tiền bằng lời, trên Telegram, từ dữ liệu của chính người dùng. Chỉ đọc: muốn thay đổi gì, coach chỉ sang lệnh hoặc trang web phù hợp. Số tiền do ứng dụng tính, coach chỉ diễn đạt. Xưng "mình", gọi "bạn".
+_Avoid_: trợ lý ảo, chatbot, cố vấn (nghe như tư vấn tài chính có giấy phép)
+
+**Câu hỏi** *(question)*:
+Tin nhắn bằng lời mà người dùng chờ coach trả lời, kể cả khi có số ("tháng 11 tiêu bao nhiêu", "có nên mua điện thoại 5tr không?"). Không phải Nhập tay: không lưu giao dịch nào. Khi không chắc, bot hỏi lại bằng hai nút Ghi khoản này và Trả lời câu hỏi.
+_Avoid_: yêu cầu, lệnh (lệnh bắt đầu bằng "/")
+
 ### Gợi ý
 
 **Gợi ý** *(suggestion)*:
-Một bước tiếp theo cụ thể mà bot đề xuất từ dữ liệu của chính người dùng: số tiền nên để dành khi nhận lương, còn bao nhiêu mỗi ngày đến cuối tháng, một lãi suất tiết kiệm tốt hơn. Mỗi gợi ý được lưu lại khi gửi, để xem lại trên trang web. Chỉ mang tính giáo dục, không phải tư vấn đầu tư.
+Một bước tiếp theo cụ thể mà bot đề xuất từ dữ liệu của chính người dùng: số tiền nên để dành khi nhận lương, còn bao nhiêu mỗi ngày đến cuối tháng, một lãi suất tiết kiệm tốt hơn. Mỗi gợi ý được lưu lại khi gửi, để xem lại trên trang web. Gợi ý do bot chủ động đưa ra; câu trả lời của coach không phải là Gợi ý, dù có kèm lời khuyên. Chỉ mang tính giáo dục, không phải tư vấn đầu tư.
 _Avoid_: khuyến nghị, lời khuyên (nghe như tư vấn tài chính có giấy phép), recommendation
