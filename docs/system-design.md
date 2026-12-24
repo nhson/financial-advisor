@@ -227,7 +227,7 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
   - *Gợi ý:* Bước tiếp in its own highlighted box.
   - *Cài đặt:* "Sắp có" list, the note, then the session card with Đăng xuất last.
   - *Wide screen:* sidebar and two-column Tổng quan from 900 px; phones keep the bottom tab bar. Font Be Vietnam Pro.
-- **Spec:** S1 is issue #22; S2 is issue #25; S3 is issue #29.
+- **Spec:** S1 is issue #22; S2 is issue #25; S3 is issue #29; S4 is issue #33.
 - **S1 details (round 3):** spec S1 only; S2 and S3 are grilled right before each.
   - *Tổng quan:* month pills (last 6 months, current selected); the month total; one bar per category, largest first, spent / budget (%) like /chi, neutral under 80%, amber 80–99%, red at 100%+, "chưa đặt" without a budget; 6 bars of monthly totals below; tapping a category opens Giao dịch filtered to it and the month.
   - *Gợi ý:* the same month pills; newest first with date, time and a label (Cảnh báo ngân sách / Tóm tắt hàng ngày / Tóm tắt hàng tuần); the text as sent. Empty: "Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat)."
@@ -244,7 +244,7 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
 - **S3 details (grilled 2026-12-24, ADR 0003 update; feat-010):**
   - *Routes:* `GET /settings/budgets`, `GET`/`POST /settings/budgets/edit` (`cat` by name), `GET`/`POST /settings/summary`, `GET /settings/export.csv`, `GET`/`POST /settings/delete` (only asks).
   - *Shared actions:* `Budgets.set_limit`, `Summaries.change`, `App.export_csv` and `App.request_delete` (the `/xoadulieu` warning; the wait for XOÁ starts only after it was sent).
-  - *Cài đặt:* Ngân sách, Tóm tắt, Xuất CSV and Xoá dữ liệu become working rows; Danh mục keeps "Sắp có" until S4. Still no JavaScript; every change is a CSRF-protected POST; no migration expected.
+  - *Cài đặt:* Ngân sách, Tóm tắt, Xuất CSV and Xoá dữ liệu become working rows; Danh mục followed in S4. Still no JavaScript; every change is a CSRF-protected POST; no migration expected.
   - *Ngân sách:* one page lists every danh mục with this month's spending and its budget; tapping one opens a form in the bot's notation ("3tr", "500k") with a separate Bỏ ngân sách button. An invalid amount shows the error on the form and keeps what was typed. Same rules as `/ngansach`: from this month on, repeats monthly, past months keep their limit, thresholds already passed under the new limit do not alert. The confirmation shows on the web only.
   - *Ways in:* Cài đặt, and a Sửa link on the Ngân sách card of Tổng quan (current month only). A category there still opens its transactions. Saving returns to Tổng quan when the edit started there, else to the Ngân sách list.
   - *Tóm tắt:* the `/tomtat` choices (Hàng ngày, Hàng tuần, Tắt; the same hours) in one form with Lưu; Tắt ignores the time.
@@ -252,10 +252,10 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
   - *Xoá dữ liệu:* the page says what will be lost and has Gửi xác nhận tới Telegram; the bot sends the `/xoadulieu` warning, with sound even in quiet hours, and deletes only when Son types XOÁ there within 5 minutes. The web then says "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới." No cancel button on the web. If the Telegram send fails, the web says so and no delete stays pending. The wipe ends the web sessions, as today.
   - *Interaction log:* `web_edit` per Ngân sách or Tóm tắt change; CSV and delete requests are not logged separately.
   - *Out of scope:* past or future months' budgets, an overall budget, filtered CSV, custom Tóm tắt times.
-- **S4 details (grilled 2026-12-24, ADR 0003 update; not built yet):**
+- **S4 details (grilled 2026-12-24, ADR 0003 update; built as feat-012):**
   - *Actions:* add, rename, change icon, hide and show again (Ẩn / Hiện lại), on the web only. Khác can be neither renamed nor hidden.
   - *Page:* Cài đặt → Danh mục lists the visible ones with their icons, + Thêm danh mục at the top and an Đã ẩn section with Hiện lại at the bottom. Tapping one opens a form: name, icon, Lưu, Ẩn (no extra confirm; the form says the budget is removed). A new one goes just before Khác.
-  - *Names:* 1 to 30 characters; unique ignoring accents and case, hidden ones included (then the page offers Hiện lại); not Lương, Thu nhập, Hoàn tiền or Chuyển nội bộ; at most 30 visible. The form says the name is sent to the LLM, so no private details, and that a clear name helps it choose.
+  - *Names:* 1 to 30 characters; unique ignoring accents, case and punctuation, hidden ones included (then the page offers Hiện lại); not Lương, Thu nhập, Hoàn tiền or Chuyển nội bộ; at most 30 visible. The form says the name is sent to the LLM, so no private details, and that a clear name helps it choose.
   - *Icon:* one of about 12 ready-made icons, each with its colour; default a neutral tag. A rename keeps it.
   - *Rename:* applies to transactions, refunds, rules, budgets, alert thresholds and later CSV files, for every month. Saved Gợi ý keep their text; old Telegram messages change only at their next edit.
   - *Hide:* gone from every picker and from what the bot may choose; still shown wherever it has transactions (Tổng quan, /chi, Giao dịch and its filter, CSV). Its rules pause until shown again. Its Ngân sách is removed from this month on; past months keep theirs.
@@ -263,7 +263,10 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
   - *Telegram:* buttons carry a fixed id instead of a list position. Buttons on old messages keep picking the right category (their positions are those of the 12 starters); if it is hidden now, nothing changes and the current choices are shown.
   - *Start-up:* starter categories are only added once. Today every start re-adds a missing one, which would undo a rename.
   - *`/xoadulieu`:* back to the 12 starters; its warning also names danh mục.
-  - *Migration:* needed; tested on a database with the S3 schema first. *Interaction log:* `web_edit` per saved change.
+  - *Migration:* number 6 adds `starter` (which starter a category came from: keywords, icon and old buttons follow it), `hidden` and `icon`, and rebuilds the table with AUTOINCREMENT so an id in an old button never comes back as another category. Each migration and its version row are one transaction: an interrupted start does it again.
+  - *One owner:* `app/categories.py` holds the list; App, budgets and web pages read and change it only there. Names are stored in other tables, so the list changes only under its lock, `steady`; code that reads a name and uses it after a Telegram send holds the lock too. An LLM call does not: `settle` turns its answer into today's name when saving (Khác if hidden meanwhile).
+  - *Routes:* `/settings/categories`, `/settings/categories/new`, `/settings/categories/{id}`.
+  - *Interaction log:* `web_edit` per saved change.
   - *Out of scope:* merging, reordering, deleting for good, own keywords, Telegram commands.
 - **Gợi ý:** shown from the saved rows only; every Gợi ý is written by `save_and_send` in `app/suggestions.py` (architecture rule in `CLAUDE.md`, ADR 0001/0003).
 

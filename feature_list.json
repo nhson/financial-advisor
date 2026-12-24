@@ -111,7 +111,17 @@
         "feat-005"
       ],
       "status": "done",
-      "evidence": "Branch fix/huge-amounts: ./init.sh green, 469 tests; seam 1 tests/test_manual_entry.py (+5), tests/test_web_settings.py (+1), all but the upper-limit case failing before the fix. No migration. PR #31 merged; not yet deployed."
+      "evidence": "Branch fix/huge-amounts: ./init.sh green, 469 tests; seam 1 tests/test_manual_entry.py (+5), tests/test_web_settings.py (+1), all but the upper-limit case failing before the fix. No migration. PR #31 merged; live 35f9dd1 (image tag checked over SSH 2026-12-24)."
+    },
+    {
+      "id": "feat-012",
+      "name": "F11 S4: categories on the web",
+      "description": "PRD F11 / ADR 0003, slice S4. Danh mục page in Cài đặt: add, rename, icon, hide and show again; renames cover past data; keywords and icons follow the category; Telegram buttons carry ids, old ones keep working; starters seeded once; /xoadulieu returns to the 12 starters. Migration 6: copy the live database before the redeploy. Spec issue: #33 (ready-for-agent).",
+      "dependencies": [
+        "feat-010"
+      ],
+      "status": "done",
+      "evidence": "2026-12-24: ./init.sh green, 518 tests (49 in tests/test_web_categories.py: upgrade of a schema-5 database, interrupted upgrade, renames during sends and LLM calls, old and new buttons, wipe); pages checked in a browser at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
     }
   ]
 }

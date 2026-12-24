@@ -394,8 +394,7 @@ def test_cai_dat_links_to_every_setting(h: Harness) -> None:
     for path in (BUDGETS, SUMMARY, EXPORT, WIPE):
         assert f'href="{path}"' in html
     assert "Tóm tắt Hàng tuần, Chủ nhật lúc 18:00" in page
-    assert "Danh mục Sắp có" in page
-    assert page.count("Sắp có") == 1
+    assert "Sắp có" not in page
 
 
 def test_everything_needs_a_session(h: Harness) -> None:

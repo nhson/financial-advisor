@@ -1,0 +1,30 @@
+{% extends "sub.html" %}
+{% block heading %}Danh mục{% endblock %}
+{% block content %}
+{% from "macros.html" import cat_icon %}
+<a class="btn btn-main" href="/settings/categories/new" style="display:flex;align-items:center;justify-content:center">+ Thêm danh mục</a>
+<section class="card" style="padding:8px 20px;gap:0">
+{% for c in categories if not c.hidden %}
+{% set row = "display:flex;gap:12px;align-items:center;padding:12px 0;color:var(--text);" ~ ("border-top:1px solid var(--line)" if not loop.first else "") %}
+{% if c.fixed %}
+<div style="{{ row }}">{{ cat_icon(looks[c.name]) }}<span style="flex:1;font-weight:600;font-size:15px">{{ c.name }}</span><span class="muted" style="font-size:13px;text-align:right">Nơi chứa khoản chưa xếp được</span></div>
+{% else %}
+<a href="/settings/categories/{{ c.id }}" style="{{ row }}">{{ cat_icon(looks[c.name]) }}<span style="flex:1;min-width:0;font-weight:600;font-size:15px;overflow-wrap:anywhere">{{ c.name }}</span></a>
+{% endif %}
+{% endfor %}
+</section>
+{% for c in categories if c.hidden %}
+{% if loop.first %}
+<section class="card" style="gap:0">
+<h2 style="margin-bottom:4px">Đã ẩn</h2>
+<p class="hint" style="margin-bottom:8px">Không chọn được nữa; giao dịch cũ vẫn giữ và vẫn tính vào chi tiêu.</p>
+{% endif %}
+<form method="post" data-name="{{ c.name }}" action="/settings/categories/{{ c.id }}" style="display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{{ cat_icon(looks[c.name]) }}
+<a href="/settings/categories/{{ c.id }}" style="flex:1;min-width:0;color:var(--muted);font-weight:600;font-size:15px;overflow-wrap:anywhere">{{ c.name }}</a>
+<button class="btn btn-soft" name="action" value="show" aria-label="Hiện lại {{ c.name }}" style="min-height:44px;font-size:14px">Hiện lại</button>
+</form>
+{% if loop.last %}</section>{% endif %}
+{% endfor %}
+{% endblock %}

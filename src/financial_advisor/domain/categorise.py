@@ -1,6 +1,6 @@
 """Phân loại: learned Quy tắc phân loại → built-in keywords → the LLM; "Khác" as fallback."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -26,6 +26,7 @@ STARTER_CATEGORIES: tuple[str, ...] = (
     FALLBACK_CATEGORY,
 )
 
+# By starter, whatever it is called now.
 # Folded phrases (lowercase, no accents), matched as whole words against the memo key.
 KEYWORDS: dict[str, tuple[str, ...]] = {
     "Cà phê": (
@@ -126,6 +127,14 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 
+@dataclass(frozen=True)
+class Choices:
+    """The visible Danh mục at one moment: all the bot may choose from."""
+
+    ids: Mapping[str, int]  # by name, in display order
+    by_starter: Mapping[str, str]  # starter → its name now
+
+
 class RuleOutcome(StrEnum):
     CATEGORY = "category"
     INTERNAL_TRANSFER = "internal_transfer"
@@ -157,11 +166,12 @@ def matching_rule(memo: str, rules: Sequence[Rule]) -> Rule | None:
     return max(hits, key=lambda r: len(r.match_value), default=None)
 
 
-def keyword_category(memo: str) -> str | None:
+def keyword_category(memo: str, by_starter: Mapping[str, str]) -> str | None:
+    """The category whose built-in keyword is the longest match; hidden ones do not count."""
     key = memo_key(memo)
     best: tuple[int, str] | None = None
-    for category, phrases in KEYWORDS.items():
-        for phrase in phrases:
+    for starter, category in by_starter.items():
+        for phrase in KEYWORDS.get(starter, ()):
             if contains_phrase(key, phrase) and (best is None or len(phrase) > best[0]):
                 best = (len(phrase), category)
     return best[1] if best else None
@@ -173,11 +183,12 @@ def categorise(
     amount_vnd: int,
     memo: str,
     rules: Sequence[Rule],
-    categories: Sequence[str],
+    choices: Choices,
     classify: Callable[[ClassificationRequest], str | None],
     salary_threshold_vnd: int,
 ) -> Categorised:
-    rule = matching_rule(memo, rules)
+    # A rule for a hidden category pauses, as if it were not there.
+    rule = matching_rule(memo, [r for r in rules if not r.category or r.category in choices.ids])
     if direction == "in":
         if rule and rule.outcome is RuleOutcome.SALARY:
             return Categorised(Kind.SALARY, None, learned=True)
@@ -191,18 +202,18 @@ def categorise(
 
     if rule and rule.outcome is RuleOutcome.INTERNAL_TRANSFER:
         return Categorised(Kind.INTERNAL_TRANSFER, None, learned=True)
-    if rule and rule.outcome is RuleOutcome.CATEGORY and rule.category in categories:
+    if rule and rule.outcome is RuleOutcome.CATEGORY:
         return Categorised(Kind.SPENDING, rule.category, learned=True)
 
-    category = keyword_category(memo)
-    if category not in categories:
+    category = keyword_category(memo, choices.by_starter)
+    if category is None:
         answer = classify(
             ClassificationRequest(
                 memo=mask_digits(memo),
                 amount_text=format_vnd(amount_vnd),
                 direction=direction,
-                categories=tuple(categories),
+                categories=tuple(choices.ids),
             )
         )
-        category = answer if answer in categories else FALLBACK_CATEGORY
+        category = answer if answer in choices.ids else FALLBACK_CATEGORY
     return Categorised(Kind.SPENDING, category, learned=False)

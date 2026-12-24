@@ -1,5 +1,6 @@
 """The web app's routes (F11, ADR 0003): login by one-time link, four tabs (S1), managing
-transactions (S2): a page per transaction, its actions and the Nhập tay form; and settings (S3).
+transactions (S2): a page per transaction, its actions and the Nhập tay form; settings (S3) and
+the Danh mục list (S4).
 
 Server-rendered HTML; every view is a plain link (state in the query string), so the back button
 and deep links work and no JavaScript is needed. Every change is a POST form carrying the session's
@@ -8,7 +9,7 @@ read once). Only the main instance serves it.
 """
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlencode
@@ -20,6 +21,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from financial_advisor.app import webread
+from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
 from financial_advisor.app.service import (
     CHANGES,
     DELETE_INTRO,
@@ -42,8 +44,10 @@ LEARNED = " · lần sau mình nhớ"
 UNCLASSIFIED = " (chưa phân loại được, chọn danh mục bên dưới)"
 NOT_FOUND = "Không tìm thấy giao dịch"
 NO_CATEGORY = "Không tìm thấy danh mục"
+UNKNOWN_CATEGORY = "Chọn một danh mục trong danh sách."
 SETTINGS = "/?tab=settings"
 BUDGETS = "/settings/budgets"
+CATEGORIES = "/settings/categories"
 SUMMARY = "/settings/summary"
 EXPORT = "/settings/export.csv"
 WIPE = "/settings/delete"
@@ -87,6 +91,55 @@ ICONS = {
     "Chuyển nội bộ": ("M7 7h13l-3-3M17 17H4l3 3", "#6B7280"),
     "Khác": ("M5 12h.01M12 12h.01M19 12h.01", "#6B7280"),
 }
+TAG = ("M3 12V4h8l10 10-8 8zM7.5 8.5h.01", "#6B7280")  # an added Danh mục with no icon chosen
+# The icons on offer for a Danh mục: label for screen readers, stroke path, hue.
+CHOSEN_ICONS = {
+    "plane": ("Du lịch", "M21 4L3 12l7 2 3 7zM10 14l5-5", "#0C8599"),
+    "pet": (
+        "Thú cưng",
+        "M6 13a2 2 0 100-4 2 2 0 000 4zM18 13a2 2 0 100-4 2 2 0 000 4z"
+        "M10 8a2 2 0 100-4 2 2 0 000 4zM14 8a2 2 0 100-4 2 2 0 000 4z"
+        "M12 12c-3 0-5 2.5-5 5 0 3 3 3 5 3s5 0 5-3c0-2.5-2-5-5-5z",
+        "#A0522D",
+    ),
+    "gift": (
+        "Quà tặng",
+        "M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 6 7 4.5S10 3 12 7z"
+        "M12 7c3 0 5-1 5-2.5S14 3 12 7z",
+        "#D6336C",
+    ),
+    "child": (
+        "Con cái",
+        "M12 21a9 9 0 100-18 9 9 0 000 18zM9 10h.01M15 10h.01M9 15c1.5 1.5 4.5 1.5 6 0",
+        "#E67700",
+    ),
+    "sport": ("Thể thao", "M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12", "#2B8A3E"),
+    "beauty": (
+        "Làm đẹp",
+        "M6 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM20 4L8.1 15.9M14.5 14.5L20 20"
+        "M8.1 8.1L12 12",
+        "#AE3EC9",
+    ),
+    "phone": ("Điện thoại", "M7 2h10v20H7zM11 18h2", "#1971C2"),
+    "tool": (
+        "Sửa chữa",
+        "M15 4a5 5 0 00-4.5 7L4 17.5 6.5 20 13 13.5A5 5 0 0020 9l-3 3-3-3 3-3a5 5 0 00-2-2z",
+        "#5C677D",
+    ),
+    "star": (
+        "Đặc biệt",
+        "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+        "#F08C00",
+    ),
+    "card": ("Trả nợ", "M3 6h18v12H3zM3 10h18M7 15h3", "#C2262E"),
+    "work": ("Công việc", "M3 8h18v12H3zM9 8V5h6v3M3 13h18", "#364FC7"),
+    "plant": (
+        "Cây cối",
+        "M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 14c0-3 3-5 7-5 0 3-3 5-7 5z",
+        "#0F8A5F",
+    ),
+}
+UNKNOWN_ICON = "Chọn một biểu tượng trong danh sách."
 NAV_ICONS = {
     "home": "M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10",
     "tx": "M4 6h16M4 12h16M4 18h10",
@@ -103,7 +156,11 @@ _env = Environment(
 _env.filters["vnd"] = format_vnd
 _env.filters["short"] = compact_vnd
 _env.globals.update(
-    ICONS=ICONS, NAV_ICONS=NAV_ICONS, TABS=TABS, PRESETS=PRESETS, MONEY_IN=MONEY_IN_CHOICES
+    CHOSEN_ICONS=CHOSEN_ICONS,
+    NAV_ICONS=NAV_ICONS,
+    TABS=TABS,
+    PRESETS=PRESETS,
+    MONEY_IN=MONEY_IN_CHOICES,
 )
 _env.filters["urlq"] = lambda value: quote(str(value), safe="")
 
@@ -111,11 +168,27 @@ _env.filters["urlq"] = lambda value: quote(str(value), safe="")
 Endpoint = Callable[[Request], Awaitable[Response]]
 
 
-def icon(name: str) -> tuple[str, str]:
-    return ICONS.get(name, ICONS["Khác"])
+Look = tuple[str, str]  # stroke path, hue
 
 
-_env.globals["icon"] = icon
+class Looks(dict[str, Look]):
+    """How each Danh mục and kind looks, by the name shown now; anything else looks like Khác."""
+
+    def __init__(self, categories: Categories) -> None:
+        super().__init__({name: ICONS[name] for name in ("Lương", "Thu nhập", "Chuyển nội bộ")})
+        self.update({c.name: look(c) for c in categories.all()})
+
+    def __missing__(self, name: str) -> Look:
+        return ICONS["Khác"]
+
+
+def look(category: Category) -> Look:
+    if category.icon in CHOSEN_ICONS:
+        _, path, hue = CHOSEN_ICONS[category.icon]
+        return path, hue
+    return ICONS[category.starter] if category.starter else TAG
+
+
 _env.globals["month_label"] = webread.label
 
 
@@ -158,6 +231,7 @@ def web_routes(app: App) -> list[Route]:
                 "until": session.expires_at.astimezone(VIETNAM).strftime("%d/%m/%Y"),
                 "link": _linker(tab, month, q),
                 "flash": flash,
+                "looks": Looks(app.categories),
             }
             if tab == "home":
                 values["o"] = webread.overview(
@@ -247,7 +321,10 @@ def web_routes(app: App) -> list[Route]:
         flash = _flash(request)
         here = f"/tx/{tx_id}?back={quote(back, safe='')}"
         values: dict[str, Any] = {"tx": tx, "back": back, "here": here, "csrf": session.csrf}
-        values.update(flash=flash, categories=app.categories(), dup=app.possible_duplicate(tx_id))
+        values.update(
+            flash=flash, categories=app.categories.names(), dup=app.possible_duplicate(tx_id)
+        )
+        values["looks"] = Looks(app.categories)
         return _shown_once(_html("detail.html", **values), flash)
 
     async def delete_page(request: Request) -> Response:
@@ -295,7 +372,10 @@ def web_routes(app: App) -> list[Route]:
             app.change_transaction(tx_id, change, form.get("category") or None) if change else None
         )
         if changed is None:
-            return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}")
+            stale = change in (TxChange.CATEGORY, TxChange.REFUND)  # a Danh mục hidden since
+            return _redirect(
+                f"/tx/{tx_id}?back={quote(back, safe='')}", UNKNOWN_CATEGORY if stale else None
+            )
         app.log_web_edit()
         verb = "Đã đổi sang" if change is TxChange.CATEGORY else "Đã ghi là"
         return _redirect(back, f"{verb} {changed.label}" + (LEARNED if changed.learned else ""))
@@ -311,7 +391,9 @@ def web_routes(app: App) -> list[Route]:
         back = _back(request.query_params.get("back"))
         today = app.clock().astimezone(VIETNAM).date().isoformat()
         form = EntryForm(values={"direction": "out", "day": today}, today=today)
-        return _html("new.html", f=form, back=back, csrf=session.csrf, categories=app.categories())
+        return _html(
+            "new.html", f=form, back=back, csrf=session.csrf, categories=app.categories.names()
+        )
 
     async def new_entry(request: Request) -> Response:
         form = await _form(request)
@@ -324,7 +406,7 @@ def web_routes(app: App) -> list[Route]:
         if not app.web.csrf_ok(session, raw.get("csrf") or None):
             return HTMLResponse("Forbidden", status_code=403)
         back = _back(raw.get("back"))
-        categories = app.categories()
+        categories = app.categories.names()
         form, entry = read_entry_form(raw, app.clock(), categories)
         if entry is None:
             values = {"f": form, "back": back, "csrf": session.csrf, "categories": categories}
@@ -350,7 +432,7 @@ def web_routes(app: App) -> list[Route]:
 
         return endpoint
 
-    def poster(act: Callable[[dict[str, str], Session], Response]) -> Endpoint:
+    def poster(act: Callable[[Request, dict[str, str], Session], Response]) -> Endpoint:
         """A change that needs a session and its CSRF token."""
 
         def checked(request: Request, form: dict[str, str]) -> Response:
@@ -359,7 +441,7 @@ def web_routes(app: App) -> list[Route]:
                 return _refused()
             if not app.web.csrf_ok(session, form.get("csrf") or None):
                 return HTMLResponse("Forbidden", status_code=403)
-            return act(form, session)
+            return act(request, form, session)
 
         async def endpoint(request: Request) -> Response:
             return await run_in_threadpool(checked, request, await _form(request))
@@ -376,6 +458,7 @@ def web_routes(app: App) -> list[Route]:
             after=_back(origin, BUDGETS),
             month=month_label(month_of(app.clock())),
             budgets=app.budgets.this_month(),
+            looks=Looks(app.categories),
             flash=flash,
         )
         return _shown_once(page, flash)
@@ -393,7 +476,7 @@ def web_routes(app: App) -> list[Route]:
         q = request.query_params
         return budget_form(q.get("cat", ""), _back(q.get("back"), BUDGETS), session)
 
-    def save_budget(form: dict[str, str], session: Session) -> Response:
+    def save_budget(request: Request, form: dict[str, str], session: Session) -> Response:
         category, typed = form.get("category", ""), form.get("amount", "").strip()
         back = _back(form.get("back"), BUDGETS)
         amount = 0 if form.get("remove") else read_amount(typed)
@@ -403,6 +486,86 @@ def web_routes(app: App) -> list[Route]:
         if done is None:
             return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
         app.log_web_edit()
+        return _redirect(back, done)
+
+    # --- S4: Danh mục -------------------------------------------------------------------------
+    def categories_page(request: Request, session: Session) -> Response:
+        flash = _flash(request)
+        page = _html(
+            "categories.html",
+            back=_back(request.query_params.get("back"), SETTINGS),
+            categories=app.categories.all(),
+            looks=Looks(app.categories),
+            csrf=session.csrf,
+            flash=flash,
+        )
+        return _shown_once(page, flash)
+
+    def category_form(
+        category: Category | None,
+        back: str,
+        session: Session,
+        typed: Typed | None = None,
+        refused: Refused | None = None,
+    ) -> Response:
+        """The form to add one (``category`` None) or change one."""
+        if typed is None:
+            typed = Typed(category.name, category.icon or "") if category else Typed("", "")
+        return _html(
+            "category.html",
+            status=400 if refused else 200,
+            category=category,
+            default_look=look(replace(category, icon=None)) if category else TAG,
+            name=typed.name,
+            icon=typed.icon,
+            limit=NAME_LIMIT,
+            back=back,
+            csrf=session.csrf,
+            refused=refused,
+        )
+
+    def new_category_page(request: Request, session: Session) -> Response:
+        return category_form(None, _back(request.query_params.get("back"), CATEGORIES), session)
+
+    def add_category(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), CATEGORIES)
+        typed = Typed(form.get("name", "").strip(), form.get("icon", ""))
+        done = typed.refused or app.categories.add(typed.name, typed.icon or None)
+        if isinstance(done, Refused):
+            return category_form(None, back, session, typed, done)
+        app.log_web_edit()
+        return _redirect(back, done)
+
+    def changeable(request: Request) -> Category | None:
+        """The one in the address; Khác is not for changing."""
+        category = app.categories.get(int(request.path_params["category_id"]))
+        return None if category is None or category.fixed else category
+
+    def category_page(request: Request, session: Session) -> Response:
+        back = _back(request.query_params.get("back"), CATEGORIES)
+        category = changeable(request)
+        if category is None:
+            return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
+        return category_form(category, back, session)
+
+    def change_category(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), CATEGORIES)
+        category = changeable(request)
+        if category is None:
+            return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
+        typed: Typed | None = None
+        done: str | Refused | None = None
+        if form.get("action") == "hide":
+            done = app.hide_category(category)
+        elif form.get("action") == "show":
+            done = app.categories.show(category)
+        elif form.get("action") == "save":
+            typed = Typed(form.get("name", "").strip(), form.get("icon", ""))
+            done = typed.refused or app.categories.save(category, typed.name, typed.icon or None)
+        if isinstance(done, Refused):
+            return category_form(category, back, session, typed, done)
+        if done:
+            app.log_web_edit()
         return _redirect(back, done)
 
     def summary_form(
@@ -426,7 +589,7 @@ def web_routes(app: App) -> list[Route]:
             kind, str(hour), _back(request.query_params.get("back"), SETTINGS), session
         )
 
-    def save_summary(form: dict[str, str], session: Session) -> Response:
+    def save_summary(request: Request, form: dict[str, str], session: Session) -> Response:
         kind, hour = form.get("kind", ""), form.get("hour", "")
         back = _back(form.get("back"), SETTINGS)
         if not app.summaries.change(kind, int(hour) if hour.isdecimal() else None):
@@ -455,7 +618,7 @@ def web_routes(app: App) -> list[Route]:
     def wipe_page(request: Request, session: Session) -> Response:
         return wipe_form(_back(request.query_params.get("back"), SETTINGS), session)
 
-    def ask_wipe(form: dict[str, str], session: Session) -> Response:
+    def ask_wipe(request: Request, form: dict[str, str], session: Session) -> Response:
         """Only asks: the data goes when Son types XOÁ in Telegram, never from here."""
         back = _back(form.get("back"), SETTINGS)
         if not app.request_delete():
@@ -463,6 +626,11 @@ def web_routes(app: App) -> list[Route]:
         return _redirect(back, DELETE_ASKED)
 
     return [
+        Route(CATEGORIES, getter(categories_page), methods=["GET"]),
+        Route(f"{CATEGORIES}/new", getter(new_category_page), methods=["GET"]),
+        Route(f"{CATEGORIES}/new", poster(add_category), methods=["POST"]),
+        Route(f"{CATEGORIES}/{{category_id:int}}", getter(category_page), methods=["GET"]),
+        Route(f"{CATEGORIES}/{{category_id:int}}", poster(change_category), methods=["POST"]),
         Route(EXPORT, getter(export), methods=["GET"]),
         Route(WIPE, getter(wipe_page), methods=["GET"]),
         Route(WIPE, poster(ask_wipe), methods=["POST"]),
@@ -481,6 +649,19 @@ def web_routes(app: App) -> list[Route]:
         Route("/tx/{tx_id:int}", tx_action, methods=["POST"]),
         Route("/tx/{tx_id:int}/xoa", delete_page, methods=["GET"]),
     ]
+
+
+@dataclass(frozen=True)
+class Typed:
+    """The Danh mục form as Son filled it in."""
+
+    name: str
+    icon: str  # "" = Mặc định
+
+    @property
+    def refused(self) -> Refused | None:
+        known = not self.icon or self.icon in CHOSEN_ICONS
+        return None if known else Refused(UNKNOWN_ICON, "icon")
 
 
 @dataclass
