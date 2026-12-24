@@ -38,7 +38,7 @@ backfill on first start). Data lives in SQLite under `/data`.
      | `SEPAY_API_TOKEN` | from my.sepay.vn |
      | `OPENROUTER_API_KEY` | openrouter.ai → Keys (add credits first) |
      | `OPENROUTER_MODELS` | optional, comma-separated, tried in order; default `anthropic/claude-haiku-5.5`; e.g. `z-ai/glm-5.3:free,anthropic/claude-haiku-5.5` tries a free model first |
-     | `OPENROUTER_COACH_MODELS` | optional, same format: the model that answers questions; default `anthropic/claude-haiku-5.5` |
+     | `OPENROUTER_COACH_MODELS` | optional, same format: the model that answers questions; default `anthropic/claude-sonnet-5.6` (about 530đ a question; `anthropic/claude-haiku-5.5` about 28đ) |
      | `LLM_MONTHLY_LIMIT_VND` | optional: monthly limit for all LLM use, default `100000` |
 
      Leave `DATABASE_PATH`, `TEST_DATABASE_PATH`, `LINKED_ACCOUNTS_FILE`, `HOST` and `PORT` to the

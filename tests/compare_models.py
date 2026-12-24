@@ -318,6 +318,7 @@ def report(pairs: list[tuple[Run, Run]], ratings: str) -> str:
     if len(rated) != len(pairs):
         missing = sorted({*range(1, len(pairs) + 1)} - rated)
         raise SystemExit(f"not rated yet: {missing}")
+    pairs = [pair for pair in pairs if all(run.calls for run in pair)]  # the app answered itself
     lines = [f"{len(pairs)} pairs, no difference in {len(pairs) - sum(wins.values())}"]
     for model in MODELS:
         runs = [run for pair in pairs for run in pair if run.model == model]

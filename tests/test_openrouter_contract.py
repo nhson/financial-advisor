@@ -7,12 +7,14 @@ recorded live responses after the first real call, as with the SePay fixtures.
 import json
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
 from financial_advisor.adapters.openrouter import (
+    DEFAULT_COACH_MODELS,
     DEFAULT_MODELS,
     OpenRouterClassifier,
     OpenRouterCoachModel,
@@ -175,8 +177,9 @@ def test_no_long_digit_run_leaves_the_process() -> None:
     assert "45.000đ" in user and "tiền ra" in user
 
 
-def test_default_is_claude_haiku_only() -> None:
+def test_default_is_claude_haiku_only_and_sonnet_for_the_coach() -> None:
     assert DEFAULT_MODELS == (PAID,)
+    assert DEFAULT_COACH_MODELS == ("anthropic/claude-sonnet-5.6",)
 
 
 def test_free_model_answers_first() -> None:
@@ -430,6 +433,26 @@ SPENDING = Lookup(
 QUESTION = CoachRequest("chuyển 0123456789 bao nhiêu?", date(2026, 12, 19), (SPENDING,))
 WANTED = LookupRequest("chi_tieu", {"first": "2026-12-01"})
 WANTS_LOOKUP = json.dumps({"lookups": [{"name": WANTED.name, "args": WANTED.args}], "answer": None})
+
+
+def recorded(name: str) -> tuple[int, dict[str, Any]]:
+    """What OpenRouter really sent back (Sonnet, 2026-12-24, made-up data)."""
+    path = Path(__file__).parent / "fixtures" / "openrouter" / f"{name}.json"
+    body: dict[str, Any] = json.loads(path.read_text("utf-8"))
+    return 200, body
+
+
+def test_coach_recorded_responses() -> None:
+    h = Harness(recorded("coach_lookup"), recorded("coach_answer"))
+    args = {"first": "2026-12-01", "last": "2026-12-19", "category": ""}
+    wanted = LookupRequest("chi_tieu", args)
+    assert h.coach().next_step(QUESTION, 20) == CoachStep(lookups=(wanted,))
+    answer = h.coach().next_step(QUESTION, 20)
+    assert answer is not None and answer.lookups == ()
+    assert answer.answer and answer.answer.startswith("Từ 1/12 đến 19/12, bạn chi cà phê 215 nghìn")
+    model, tokens_in, tokens_out, cost_vnd = h.usage[0]
+    assert (model, tokens_in, tokens_out) == ("anthropic/claude-sonnet-5.6", 4047, 57)
+    assert cost_vnd == pytest.approx(225.3, abs=0.1)
 
 
 def test_coach_request_shape() -> None:
