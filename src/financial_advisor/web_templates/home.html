@@ -69,7 +69,7 @@
 
 {% if o.budgets %}
 <section class="card" style="gap:2px">
-<div class="row" style="margin-bottom:6px"><h2>Ngân sách</h2><span class="muted" style="font-size:13px">{{ ("Còn " ~ o.days_left ~ " ngày") if o.current else "Đã hết tháng" }}</span></div>
+<div class="row" style="margin-bottom:6px"><h2>Ngân sách</h2><span style="display:flex;align-items:center;gap:10px"><span class="muted" style="font-size:13px">{{ ("Còn " ~ o.days_left ~ " ngày") if o.current else "Đã hết tháng" }}</span>{% if o.current %}<a class="chip" href="/settings/budgets?back={{ link()|urlq }}" aria-label="Sửa ngân sách">Sửa</a>{% endif %}</span></div>
 {% for b in o.budgets %}
 {% set tone = b.pace.tone %}
 <a href="{{ link(tab='tx', cat=b.category) }}" style="display:flex;gap:12px;align-items:center;padding:12px 0;color:var(--text)">

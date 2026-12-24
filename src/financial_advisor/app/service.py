@@ -104,16 +104,21 @@ HELP_TEXT = (
     'Hỏi bằng lời (ví dụ "tháng này tiêu bao nhiêu?") sẽ có ở bản sau.'
 )
 
-DELETE_CONFIRM_TEXT = (
-    "Bạn sắp xoá toàn bộ dữ liệu của mình trong bot:\n"
-    "• tất cả giao dịch\n"
-    "• các quy tắc phân loại bot đã học\n"
-    "• ngân sách và mục tiêu tiết kiệm\n"
-    "• các gợi ý bot đã gửi\n"
-    "• lịch sử trò chuyện và nhật ký sử dụng\n\n"
+DELETE_INTRO = "Bạn sắp xoá toàn bộ dữ liệu của mình trong bot:"
+DELETE_LOSES = (  # also listed on the web's Xoá dữ liệu page
+    "tất cả giao dịch",
+    "các quy tắc phân loại bot đã học",
+    "ngân sách và mục tiêu tiết kiệm",
+    "các gợi ý bot đã gửi",
+    "lịch sử trò chuyện và nhật ký sử dụng",
+)
+DELETE_KEEPS = (
     "Việc này không thể hoàn tác. Cấu hình tài khoản liên kết và Telegram của bạn vẫn được giữ "
     "để bot tiếp tục chạy. Bản dữ liệu SePay lưu riêng không bị ảnh hưởng (bạn tự quản lý ở "
-    "my.sepay.vn).\n\n"
+    "my.sepay.vn)."
+)
+DELETE_CONFIRM_TEXT = (
+    "\n".join([DELETE_INTRO, *(f"• {lost}" for lost in DELETE_LOSES)]) + f"\n\n{DELETE_KEEPS}\n\n"
     "Để xác nhận, gõ đúng chữ XOÁ trong 5 phút tới. Gõ bất kỳ gì khác để huỷ."
 )
 DELETE_DONE_TEXT = "Đã xoá toàn bộ dữ liệu. Giao dịch mới vẫn sẽ được báo như bình thường."
@@ -220,6 +225,13 @@ class Added:
     label: str
     learned: bool
     unclassified: bool  # the LLM could not be reached: filed under Khác
+
+
+@dataclass(frozen=True)
+class CsvFile:
+    name: str
+    content: bytes
+    count: int  # transactions in it
 
 
 class App:
@@ -391,15 +403,7 @@ class App:
         elif command == "/export":
             self._export()
         elif command == "/xoadulieu":
-            with self.db.connect() as conn:
-                conn.execute(
-                    """INSERT INTO pending_actions (user_id, action, expires_at)
-                       VALUES (?, 'delete_all', ?)
-                       ON CONFLICT (user_id) DO UPDATE SET action = excluded.action,
-                           expires_at = excluded.expires_at""",
-                    (self._owner_id(conn), _iso(self.clock() + DELETE_CONFIRM_WINDOW)),
-                )
-            self._reply(DELETE_CONFIRM_TEXT)
+            self._ask_delete()
         else:
             self._reply(HELP_TEXT)
 
@@ -691,6 +695,28 @@ class App:
         if pending is None or datetime.fromisoformat(pending["expires_at"]) < self.clock():
             return None
         return str(pending["action"])
+
+    def request_delete(self) -> bool:
+        """The web's delete request: ask in Telegram, where only XOÁ deletes. False if the
+        warning could not be sent; then nothing is waiting for an XOÁ."""
+        try:
+            self._ask_delete()
+        except Exception as exc:  # the adapter's error type is not the core's business
+            log.warning("delete warning not sent: %s", exc)
+            return False
+        return True
+
+    def _ask_delete(self) -> None:
+        """Send the warning (with sound, always), then wait for XOÁ: an unsent warning leaves
+        no wait, not even an earlier one."""
+        self._take_pending()
+        self._reply(DELETE_CONFIRM_TEXT)
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO pending_actions (user_id, action, expires_at)"
+                " VALUES (?, 'delete_all', ?)",
+                (self._owner_id(conn), _iso(self.clock() + DELETE_CONFIRM_WINDOW)),
+            )
 
     def _answer_delete(self, text: str) -> None:
         """The /xoadulieu confirmation: XOÁ wipes, anything else cancels."""
@@ -1001,6 +1027,13 @@ class App:
             )
 
     def _export(self) -> None:
+        file = self.export_csv()
+        self.messenger.send_document(
+            self.config.owner_telegram_id, file.name, file.content, f"{file.count} giao dịch"
+        )
+
+    def export_csv(self) -> CsvFile:
+        """Every transaction as CSV: what /export sends and the web downloads."""
         with self.db.connect() as conn:
             rows = conn.execute(
                 """SELECT t.*, a.label AS account_label FROM transactions t
@@ -1025,12 +1058,8 @@ class App:
                 ]
             )
         today = self.clock().astimezone(VIETNAM).strftime("%Y%m%d")
-        self.messenger.send_document(
-            self.config.owner_telegram_id,
-            f"giao-dich-{today}.csv",
-            ("\ufeff" + out.getvalue()).encode("utf-8"),  # BOM so Excel reads Vietnamese
-            f"{len(rows)} giao dịch",
-        )
+        content = ("\ufeff" + out.getvalue()).encode("utf-8")  # BOM so Excel reads Vietnamese
+        return CsvFile(f"giao-dich-{today}.csv", content, len(rows))
 
     # --- jobs --------------------------------------------------------------------------------
     def _enqueue(self, conn: sqlite3.Connection, job_type: str, payload: dict[str, object]) -> None:

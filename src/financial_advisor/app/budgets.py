@@ -53,6 +53,16 @@ class Outbox:
         self.messenger.edit_message(self.chat_id, message_id, self.with_prefix(text), keyboard)
 
 
+@dataclass(frozen=True)
+class BudgetLine:
+    """One Danh mục this month, as /ngansach and the web list it."""
+
+    category: str
+    spent: int
+    limit: int | None  # None: chưa đặt
+    percent: int | None
+
+
 class Budgets:
     def __init__(
         self,
@@ -163,8 +173,16 @@ class Budgets:
         self._send(ASK_TEXT.format(category=category))
 
     def _set(self, category: str, amount: int) -> None:
-        """From this month on; past months keep their limit. Thresholds already passed under
-        the new limit count as alerted, those still ahead re-arm."""
+        text = self.set_limit(category, amount)
+        self._send(UNKNOWN_CATEGORY_TEXT if text is None else text)
+
+    def set_limit(self, category: str, amount: int) -> str | None:
+        """Set (or with 0 remove) a Ngân sách, from Telegram or the web; returns the line that
+        confirms it, or None for an unknown Danh mục (nothing changes). It applies from this
+        month on; past months keep their limit. Thresholds already passed under the new limit
+        count as alerted, those still ahead re-arm."""
+        if category not in self._categories():
+            return None
         month = self._month()
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
@@ -188,7 +206,7 @@ class Budgets:
                     f"Ngân sách {category}: {format_vnd(amount)}/tháng. "
                     f"Tháng này đã chi {format_vnd(max(0, spent))} ({state.percent}%)."
                 )
-        self._send(text)
+        return text
 
     def _match_category(self, words: str) -> str | None:
         """Whole name or the part before "/", ignoring accents and case; None unless exactly one."""
@@ -203,7 +221,8 @@ class Budgets:
         return found[0] if len(found) == 1 else None
 
     # --- texts ------------------------------------------------------------------------------
-    def _view_text(self) -> str:
+    def this_month(self) -> list[BudgetLine]:
+        """Every Danh mục with this month's Chi tiêu and its Ngân sách."""
         month = self._month()
         with self.db.connect() as conn:
             user_id = self.owner_id(conn)
@@ -212,16 +231,24 @@ class Budgets:
             categories = _category_names(conn, user_id)
         lines = []
         for name in categories:
-            spent = max(0, spending.get(name, 0))
-            if name in limits:
-                limit = limits[name]
-                percent = status(spent, limit).percent
-                lines.append(f"• {name}: {format_vnd(spent)} / {format_vnd(limit)} ({percent}%)")
-            elif spent > 0:
-                lines.append(f"• {name}: {format_vnd(spent)} (chưa đặt)")
-        if not limits:
+            spent, limit = max(0, spending.get(name, 0)), limits.get(name)
+            percent = None if limit is None else status(spent, limit).percent
+            lines.append(BudgetLine(name, spent, limit, percent))
+        return lines
+
+    def _view_text(self) -> str:
+        budgets = self.this_month()
+        lines = []
+        for b in budgets:
+            if b.limit is not None:
+                amounts = f"{format_vnd(b.spent)} / {format_vnd(b.limit)}"
+                lines.append(f"• {b.category}: {amounts} ({b.percent}%)")
+            elif b.spent > 0:
+                lines.append(f"• {b.category}: {format_vnd(b.spent)} (chưa đặt)")
+        if all(b.limit is None for b in budgets):
             lines.append("Chưa có ngân sách nào.")
-        return "\n".join([f"Ngân sách tháng {month_label(month)}:", *lines, "", PICK_TEXT])
+        month = month_label(self._month())
+        return "\n".join([f"Ngân sách tháng {month}:", *lines, "", PICK_TEXT])
 
     def _chi_text(self, month: str) -> str:
         with self.db.connect() as conn:

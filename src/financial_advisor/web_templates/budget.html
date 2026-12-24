@@ -1,0 +1,17 @@
+{% extends "sub.html" %}
+{% block heading %}Ngân sách {{ b.category }}{% endblock %}
+{% block content %}
+<p class="hint num">{% if b.limit is none %}Chưa đặt ngân sách.{% else %}Đang đặt {{ b.limit|vnd }}/tháng.{% endif %} Tháng này đã chi {{ b.spent|vnd }}.</p>
+<form method="post" action="/settings/budgets/edit" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<input type="hidden" name="category" value="{{ b.category }}">
+<div class="field"{% if error %} data-error{% endif %}>
+<label for="amount">Số tiền mỗi tháng</label>
+<input id="amount" name="amount" value="{{ typed }}" placeholder="3tr" autocomplete="off" required{% if error %} aria-invalid="true" aria-describedby="amount-err"{% endif %}>
+{% if error %}<p class="err" id="amount-err">{{ error }}</p>{% endif %}
+<p class="hint">Như khi gõ cho bot: 3tr, 500k. Áp dụng từ tháng này và lặp lại mỗi tháng; các tháng trước giữ ngân sách cũ.</p>
+</div>
+<button class="btn btn-main" type="submit">Lưu</button>
+{% if b.limit is not none %}<button class="btn btn-soft" type="submit" name="remove" value="1">Bỏ ngân sách</button>{% endif %}
+</form>
+{% endblock %}

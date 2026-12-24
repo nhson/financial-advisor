@@ -1,0 +1,15 @@
+{% extends "sub.html" %}
+{% block heading %}Xoá dữ liệu{% endblock %}
+{% block content %}
+{% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
+<section class="card">
+<p style="margin:0">{{ intro }}</p>
+<ul style="margin:0;padding-left:20px">{% for lost in loses %}<li>{{ lost }}</li>{% endfor %}</ul>
+<p class="muted" style="margin:0;font-size:14px">{{ keeps }}</p>
+</section>
+<p class="hint">Chưa xoá gì khi bấm nút này. Bot sẽ hỏi lại trong Telegram; dữ liệu chỉ bị xoá khi bạn gõ XOÁ ở đó.</p>
+<form method="post" action="/settings/delete" class="btn-grid" style="grid-template-columns:1fr">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<button class="btn btn-bad" type="submit" style="text-align:center">Gửi xác nhận tới Telegram</button>
+</form>
+{% endblock %}

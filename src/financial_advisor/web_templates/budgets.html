@@ -1,0 +1,18 @@
+{% extends "sub.html" %}
+{% block heading %}Ngân sách{% endblock %}
+{% block content %}
+{% from "macros.html" import cat_icon %}
+<p class="hint">Tháng {{ month }}. Bấm một danh mục để đặt ngân sách mỗi tháng.</p>
+<section class="card" style="padding:8px 20px;gap:0">
+{% for b in budgets %}
+<a href="/settings/budgets/edit?cat={{ b.category|urlq }}&amp;back={{ after|urlq }}" style="display:flex;gap:12px;align-items:center;padding:12px 0;color:var(--text);{{ 'border-top:1px solid var(--line)' if not loop.first }}">
+{{ cat_icon(b.category) }}
+<span style="flex:1;min-width:0;display:flex;flex-direction:column">
+<span style="font-weight:600;font-size:15px">{{ b.category }}</span>
+<span class="num muted" style="font-size:13px">{% if b.limit is none %}{{ b.spent|vnd }} · chưa đặt{% else %}{{ b.spent|vnd }} / {{ b.limit|vnd }} ({{ b.percent }}%){% endif %}</span>
+</span>
+<span aria-hidden="true" class="muted">›</span>
+</a>
+{% endfor %}
+</section>
+{% endblock %}

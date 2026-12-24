@@ -1,5 +1,5 @@
-"""The web app's routes (F11, ADR 0003): login by one-time link, four tabs (S1), and managing
-transactions (S2): a page per transaction, its actions and the Nhập tay form.
+"""The web app's routes (F11, ADR 0003): login by one-time link, four tabs (S1), managing
+transactions (S2): a page per transaction, its actions and the Nhập tay form; and settings (S3).
 
 Server-rendered HTML; every view is a plain link (state in the query string), so the back button
 and deep links work and no JavaScript is needed. Every change is a POST form carrying the session's
@@ -7,6 +7,7 @@ CSRF token, answered with a redirect back to where Son was and a one-line confir
 read once). Only the main instance serves it.
 """
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -19,9 +20,17 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from financial_advisor.app import webread
-from financial_advisor.app.service import CHANGES, App, NewEntry, TxChange
+from financial_advisor.app.service import (
+    CHANGES,
+    DELETE_INTRO,
+    DELETE_KEEPS,
+    DELETE_LOSES,
+    App,
+    NewEntry,
+    TxChange,
+)
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
-from financial_advisor.domain.budgets import month_of
+from financial_advisor.domain.budgets import month_label, month_of, read_amount
 from financial_advisor.domain.entry import at_day, bare_amount
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
 from financial_advisor.domain.money import format_signed, format_vnd
@@ -32,6 +41,16 @@ FLASH = "fa_flash"  # the one-line confirmation after a change, shown once
 LEARNED = " · lần sau mình nhớ"
 UNCLASSIFIED = " (chưa phân loại được, chọn danh mục bên dưới)"
 NOT_FOUND = "Không tìm thấy giao dịch"
+NO_CATEGORY = "Không tìm thấy danh mục"
+SETTINGS = "/?tab=settings"
+BUDGETS = "/settings/budgets"
+SUMMARY = "/settings/summary"
+EXPORT = "/settings/export.csv"
+WIPE = "/settings/delete"
+DELETE_ASKED = "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới."
+DELETE_NOT_ASKED = "Chưa gửi được tin tới Telegram nên chưa có gì bị xoá. Thử lại sau nhé."
+SUMMARY_KINDS = {"daily": "Hàng ngày", "weekly": "Hàng tuần (Chủ nhật)", "off": "Tắt"}
+UNREADABLE_AMOUNT = "Mình chưa đọc được số tiền. Ví dụ: 3tr hoặc 500k."
 MEMO_LIMIT = 200
 # The money-in Loại field of the form, and the kind buttons of a money-in page.
 MONEY_IN_CHOICES = {
@@ -87,6 +106,9 @@ _env.globals.update(
     ICONS=ICONS, NAV_ICONS=NAV_ICONS, TABS=TABS, PRESETS=PRESETS, MONEY_IN=MONEY_IN_CHOICES
 )
 _env.filters["urlq"] = lambda value: quote(str(value), safe="")
+
+
+Endpoint = Callable[[Request], Awaitable[Response]]
 
 
 def icon(name: str) -> tuple[str, str]:
@@ -168,6 +190,9 @@ def web_routes(app: App) -> list[Route]:
                 )
             elif tab == "tips":
                 values["tips"] = webread.suggestions(conn, session.user_id, month)
+            else:
+                state = app.summaries.state()
+                values["summary"] = state[0].upper() + state[1:]
         return _shown_once(_html(f"{tab}.html", **values), flash)
 
     async def login_page(request: Request) -> Response:
@@ -309,7 +334,143 @@ def web_routes(app: App) -> list[Route]:
         text += (LEARNED if added.learned else "") + (UNCLASSIFIED if added.unclassified else "")
         return _redirect(f"/tx/{added.tx_id}?back={quote(back, safe='')}", text)
 
+    # --- S3: settings -----------------------------------------------------------------------
+    def getter(show: Callable[[Request, Session], Response]) -> Endpoint:
+        """A page that needs a session."""
+
+        def checked(request: Request) -> Response:
+            _, session = current_session(request)
+            if session is None:
+                return _refused()
+            app.log_web_visit()
+            return show(request, session)
+
+        async def endpoint(request: Request) -> Response:
+            return await run_in_threadpool(checked, request)
+
+        return endpoint
+
+    def poster(act: Callable[[dict[str, str], Session], Response]) -> Endpoint:
+        """A change that needs a session and its CSRF token."""
+
+        def checked(request: Request, form: dict[str, str]) -> Response:
+            _, session = current_session(request)
+            if session is None:
+                return _refused()
+            if not app.web.csrf_ok(session, form.get("csrf") or None):
+                return HTMLResponse("Forbidden", status_code=403)
+            return act(form, session)
+
+        async def endpoint(request: Request) -> Response:
+            return await run_in_threadpool(checked, request, await _form(request))
+
+        return endpoint
+
+    def budgets_page(request: Request, session: Session) -> Response:
+        # Opened from Tổng quan (with ``back``), an edit ends there; else back on this list.
+        origin = request.query_params.get("back")
+        flash = _flash(request)
+        page = _html(
+            "budgets.html",
+            back=_back(origin, SETTINGS),
+            after=_back(origin, BUDGETS),
+            month=month_label(month_of(app.clock())),
+            budgets=app.budgets.this_month(),
+            flash=flash,
+        )
+        return _shown_once(page, flash)
+
+    def budget_form(
+        category: str, back: str, session: Session, typed: str = "", error: str | None = None
+    ) -> Response:
+        line = next((b for b in app.budgets.this_month() if b.category == category), None)
+        if line is None:
+            return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
+        values = {"b": line, "back": back, "csrf": session.csrf, "typed": typed, "error": error}
+        return _html("budget.html", status=400 if error else 200, **values)
+
+    def budget_page(request: Request, session: Session) -> Response:
+        q = request.query_params
+        return budget_form(q.get("cat", ""), _back(q.get("back"), BUDGETS), session)
+
+    def save_budget(form: dict[str, str], session: Session) -> Response:
+        category, typed = form.get("category", ""), form.get("amount", "").strip()
+        back = _back(form.get("back"), BUDGETS)
+        amount = 0 if form.get("remove") else read_amount(typed)
+        if amount is None:
+            return budget_form(category, back, session, typed, UNREADABLE_AMOUNT)
+        done = app.budgets.set_limit(category, amount)
+        if done is None:
+            return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
+        app.log_web_edit()
+        return _redirect(back, done)
+
+    def summary_form(
+        kind: str, hour: str, back: str, session: Session, error: str | None = None
+    ) -> Response:
+        return _html(
+            "summary.html",
+            status=400 if error else 200,
+            kinds=SUMMARY_KINDS,
+            hours=app.summaries.hours,
+            kind=kind,
+            hour=hour,
+            back=back,
+            csrf=session.csrf,
+            error=error,
+        )
+
+    def summary_page(request: Request, session: Session) -> Response:
+        kind, hour = app.summaries.setting()
+        return summary_form(
+            kind, str(hour), _back(request.query_params.get("back"), SETTINGS), session
+        )
+
+    def save_summary(form: dict[str, str], session: Session) -> Response:
+        kind, hour = form.get("kind", ""), form.get("hour", "")
+        back = _back(form.get("back"), SETTINGS)
+        if not app.summaries.change(kind, int(hour) if hour.isdecimal() else None):
+            error = "Chọn một kiểu và một giờ trong danh sách."
+            return summary_form(kind, hour, back, session, error)
+        app.log_web_edit()
+        return _redirect(back, app.summaries.state_line())
+
+    def export(request: Request, session: Session) -> Response:
+        file = app.export_csv()
+        headers = {"Content-Disposition": f'attachment; filename="{file.name}"'}
+        return Response(file.content, media_type="text/csv", headers=headers)
+
+    def wipe_form(back: str, session: Session, error: str | None = None) -> Response:
+        return _html(
+            "wipe.html",
+            status=503 if error else 200,
+            intro=DELETE_INTRO,
+            loses=DELETE_LOSES,
+            keeps=DELETE_KEEPS,
+            back=back,
+            csrf=session.csrf,
+            error=error,
+        )
+
+    def wipe_page(request: Request, session: Session) -> Response:
+        return wipe_form(_back(request.query_params.get("back"), SETTINGS), session)
+
+    def ask_wipe(form: dict[str, str], session: Session) -> Response:
+        """Only asks: the data goes when Son types XOÁ in Telegram, never from here."""
+        back = _back(form.get("back"), SETTINGS)
+        if not app.request_delete():
+            return wipe_form(back, session, DELETE_NOT_ASKED)
+        return _redirect(back, DELETE_ASKED)
+
     return [
+        Route(EXPORT, getter(export), methods=["GET"]),
+        Route(WIPE, getter(wipe_page), methods=["GET"]),
+        Route(WIPE, poster(ask_wipe), methods=["POST"]),
+        Route(SUMMARY, getter(summary_page), methods=["GET"]),
+        Route(SUMMARY, poster(save_summary), methods=["POST"]),
+        Route(BUDGETS, getter(budgets_page), methods=["GET"]),
+        Route(f"{BUDGETS}/edit", getter(budget_page), methods=["GET"]),
+        Route(f"{BUDGETS}/edit", poster(save_budget), methods=["POST"]),
         Route("/", home, methods=["GET"]),
         Route("/login", login_page, methods=["GET"]),
         Route("/login", login, methods=["POST"]),
@@ -377,7 +538,7 @@ def read_entry_form(
     return form, entry
 
 
-def _back(value: str | None) -> str:
+def _back(value: str | None, default: str = "/?tab=tx") -> str:
     """Where to return after an action: a path on this app only (never another site)."""
     if (
         value
@@ -387,7 +548,7 @@ def _back(value: str | None) -> str:
         and value.isprintable()
     ):
         return value
-    return "/?tab=tx"
+    return default
 
 
 def _redirect(to: str, flash: str | None = None) -> Response:

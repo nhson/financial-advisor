@@ -55,15 +55,31 @@ class Summaries:
         """``sum:daily|weekly|off`` or ``sum:h:<hour>``; False if it is not a summary button."""
         if action != "sum":
             return False
-        kind, hour = self._setting()
+        kind, hour = self.setting()
         if rest in KINDS:
-            kind = rest
-        elif rest.startswith("h:") and rest[2:].isdigit() and int(rest[2:]) in self.hours:
-            hour = int(rest[2:])
-            if kind == "off":  # picking a time turns summaries back on
-                kind = "daily"
+            self._save(rest, hour)
+        elif rest.startswith("h:") and rest[2:].isdigit():
+            # picking a time turns summaries back on
+            if not self.change("daily" if kind == "off" else kind, int(rest[2:])):
+                return True
         else:
             return True
+        self.outbox.edit(message_id, *self._setting_message())
+        return True
+
+    def change(self, kind: str, hour: int | None) -> bool:
+        """Set kind and time together (the web form, or a time tapped in Telegram); False if
+        either is not on offer, and nothing changes. Tắt ignores the hour and keeps the stored
+        one for when summaries come back."""
+        if kind == "off":
+            hour = self.setting()[1]
+        elif kind not in KINDS or hour not in self.hours:
+            return False
+        assert hour is not None
+        self._save(kind, hour)
+        return True
+
+    def _save(self, kind: str, hour: int) -> None:
         with self.db.connect() as conn:
             conn.execute(
                 """INSERT INTO summary_settings (user_id, kind, hour) VALUES (?, ?, ?)
@@ -71,10 +87,8 @@ class Summaries:
                        hour = excluded.hour""",
                 (self.owner_id(conn), kind, hour),
             )
-        self.outbox.edit(message_id, *self._setting_message())
-        return True
 
-    def _setting(self) -> tuple[str, int]:
+    def setting(self) -> tuple[str, int]:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT kind, hour FROM summary_settings WHERE user_id = ?",
@@ -82,14 +96,19 @@ class Summaries:
             ).fetchone()
         return (str(row["kind"]), int(row["hour"])) if row else DEFAULT
 
-    def _setting_message(self) -> tuple[str, Keyboard]:
-        kind, hour = self._setting()
+    def state(self) -> str:
+        """The current setting without its label: "hàng ngày lúc 21:00"."""
+        kind, hour = self.setting()
         if kind == "daily":
-            state = f"Tóm tắt: hàng ngày lúc {hour:02d}:00."
-        elif kind == "weekly":
-            state = f"Tóm tắt: hàng tuần, Chủ nhật lúc {hour:02d}:00."
-        else:
-            state = "Tóm tắt: đang tắt."
+            return f"hàng ngày lúc {hour:02d}:00"
+        if kind == "weekly":
+            return f"hàng tuần, Chủ nhật lúc {hour:02d}:00"
+        return "đang tắt"
+
+    def state_line(self) -> str:
+        return f"Tóm tắt: {self.state()}."
+
+    def _setting_message(self) -> tuple[str, Keyboard]:
         keyboard: Keyboard = [
             [
                 Button("Hàng ngày", "sum:daily"),
@@ -98,7 +117,7 @@ class Summaries:
             ],
             [Button(f"{h:02d}:00", f"sum:h:{h}") for h in self.hours],
         ]
-        return f"{state}\nBấm để đổi kiểu hoặc giờ gửi.", keyboard
+        return f"{self.state_line()}\nBấm để đổi kiểu hoặc giờ gửi.", keyboard
 
     # --- scheduler edge ---------------------------------------------------------------------
     def tick(self) -> None:
@@ -107,7 +126,7 @@ class Summaries:
         stays unsent, so the next tick retries inside the window."""
         if not self.enabled:
             return
-        kind, hour = self._setting()
+        kind, hour = self.setting()
         now = self.clock()
         local = now.astimezone(VIETNAM)
         today = local.date()

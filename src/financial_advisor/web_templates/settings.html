@@ -1,11 +1,13 @@
 {% extends "app.html" %}
 {% block tab %}
+{% macro item(name, href, note='') %}<a href="{{ href }}" class="row" style="align-items:center;flex-wrap:nowrap;min-height:52px;color:var(--text);border-bottom:1px solid var(--line)"><span style="font-size:15px;font-weight:600">{{ name }}</span><span class="muted" style="font-size:13px;text-align:right">{{ note }} <span aria-hidden="true">›</span></span></a>{% endmacro %}
 <section class="card" style="padding:8px 20px;gap:0">
-{% for name in ('Ngân sách', 'Tóm tắt hàng ngày', 'Danh mục', 'Xuất CSV và xoá dữ liệu') %}
-<div class="row muted" style="align-items:center;min-height:52px;{{ 'border-top:1px solid var(--line)' if not loop.first }}"><span style="font-size:15px">{{ name }}</span><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip)">Sắp có</span></div>
-{% endfor %}
+{{ item('Ngân sách', '/settings/budgets') }}
+{{ item('Tóm tắt', '/settings/summary', summary) }}
+{{ item('Xuất CSV', '/settings/export.csv', 'Toàn bộ giao dịch') }}
+{{ item('Xoá dữ liệu', '/settings/delete') }}
+<div class="row muted" style="align-items:center;min-height:52px"><span style="font-size:15px">Danh mục</span><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip)">Sắp có</span></div>
 </section>
-<p class="muted" style="margin:0;font-size:14px;padding:0 4px">Đổi ngân sách, tóm tắt và các cài đặt khác trong Telegram (sắp có trên web).</p>
 <section class="card">
 <h2 style="font-size:17px">Phiên đăng nhập</h2>
 <p class="muted" style="margin:0;font-size:14px">Thiết bị này đăng nhập đến {{ until }}. Gõ /dangxuat trong Telegram để đăng xuất mọi thiết bị.</p>
