@@ -88,3 +88,9 @@ def test_it_stops_when_answers_fail(works_until: int, asked: int) -> None:
     runs = compare.ask_all(build)
     assert 2 <= len(runs) <= asked
     assert sum(map(compare.failed, runs)) >= 2
+
+
+def test_a_pair_no_model_answered_does_not_count() -> None:
+    unasked = (Run(1, HAIKU, "x"), Run(1, SONNET, "x"))
+    text = compare.report([pair(0), unasked], "1B 2Bb")
+    assert "1 pairs, no difference in 0" in text and "better in 1; understood 1 of 1" in text

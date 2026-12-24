@@ -98,8 +98,8 @@ Phần của bot trả lời câu hỏi về tiền bằng lời, trên Telegram
 _Avoid_: trợ lý ảo, chatbot, cố vấn (nghe như tư vấn tài chính có giấy phép)
 
 **Câu hỏi** *(question)*:
-Tin nhắn bằng lời mà người dùng chờ coach trả lời, kể cả khi có số ("tháng 11 tiêu bao nhiêu", "có nên mua điện thoại 5tr không?"). Không phải Nhập tay: không lưu giao dịch nào. Khi không chắc, bot hỏi lại bằng hai nút Ghi khoản này và Trả lời câu hỏi.
-_Avoid_: yêu cầu, lệnh (lệnh bắt đầu bằng "/")
+Tin nhắn bằng lời mà người dùng chờ coach trả lời, kể cả khi có số ("tháng 11 tiêu bao nhiêu", "có nên mua điện thoại 5tr không?"). Gồm cả tin nhờ bot làm việc gì ("đặt ngân sách cà phê 300k giúp mình"): coach không làm thay mà chỉ lệnh hoặc trang cần dùng. Không phải Nhập tay: không lưu giao dịch nào. Khi không chắc, bot hỏi lại bằng hai nút Ghi khoản này và Trả lời câu hỏi.
+_Avoid_: lệnh (lệnh bắt đầu bằng "/")
 
 ### Gợi ý
 

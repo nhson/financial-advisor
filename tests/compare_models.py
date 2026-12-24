@@ -311,6 +311,8 @@ def report(pairs: list[tuple[Run, Run]], ratings: str) -> str:
             raise SystemExit(f"cannot read {mark!r}")
         rated.add(int(match[1]))
         a, b = pairs[int(match[1]) - 1]
+        if not a.calls or not b.calls:
+            continue  # the app answered by itself: says nothing about the models
         if match[2] != "=":
             wins[(a if match[2] == "A" else b).model] += 1
         for letter in set(match[3]):
@@ -318,7 +320,7 @@ def report(pairs: list[tuple[Run, Run]], ratings: str) -> str:
     if len(rated) != len(pairs):
         missing = sorted({*range(1, len(pairs) + 1)} - rated)
         raise SystemExit(f"not rated yet: {missing}")
-    pairs = [pair for pair in pairs if all(run.calls for run in pair)]  # the app answered itself
+    pairs = [(a, b) for a, b in pairs if a.calls and b.calls]
     lines = [f"{len(pairs)} pairs, no difference in {len(pairs) - sum(wins.values())}"]
     for model in MODELS:
         runs = [run for pair in pairs for run in pair if run.model == model]

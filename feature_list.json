@@ -169,7 +169,7 @@
         "feat-016"
       ],
       "status": "done",
-      "evidence": "2026-12-24: blind comparison on made-up data, 14.988đ (4.318đ of it a first run refused by region from the Mac): Sonnet better in 16 of 19, Haiku in 3; Sonnet is the default. Requests such as 'đặt ngân sách cà phê 300k' are no longer saved as spending. Coach fixtures recorded. 748 tests green. Not merged or deployed yet."
+      "evidence": "2026-12-24: blind comparison on made-up data, 14.988đ (4.318đ of it a first run refused by region from the Mac): Sonnet better in 16 of 19, Haiku in 3; Sonnet is the default. Requests such as 'đặt ngân sách cà phê 300k' are no longer saved as spending. Coach fixtures recorded. 763 tests green. Not merged or deployed yet."
     }
   ]
 }

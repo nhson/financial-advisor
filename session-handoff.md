@@ -19,7 +19,7 @@
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | `./init.sh` | green | 748 tests; mypy strict 62 files |
+| Full gate | `./init.sh` | green | 763 tests; mypy strict 62 files |
 | Browser | local demo, fake data | ok | 390 and 320 px, light and dark |
 | Live (feat-012) | SSH crm-vps | `9467d6b`, healthy, schema 6 | 12 categories and 19 transactions match the copy |
 

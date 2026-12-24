@@ -82,6 +82,20 @@ QUESTIONS = [
     "ngan sach an uong 2tr",
     "xoá khoản cafe 45k",
     "đổi danh mục khoản 45k sang ăn uống",
+    "đặt hạn mức cà phê 300k",
+    "đặt giới hạn ăn uống 1tr2",
+    "tăng cà phê lên 500k",
+    "xoá cafe 45k",
+    "xoá giúp khoản cafe 45k",
+    "huỷ khoản 45k",
+    "bỏ khoản 45k hôm qua",
+    "đổi cafe 45k sang ăn uống",
+    "tìm các khoản trên 500k",
+    "liệt kê các khoản trên 500k",
+    "5 khoản lớn nhất",
+    "nhắc mình trả tiền nhà 5tr",
+    "mua điện thoại 5tr được ko",
+    "muốn mua điện thoại 5tr",
 ]
 
 

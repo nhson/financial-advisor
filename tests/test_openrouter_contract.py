@@ -1,7 +1,8 @@
 """OpenRouter adapter contract: the request we send and how each documented response maps.
 
-Responses follow OpenRouter's chat completions format (docs read 2026-12-21). Replace them with
-recorded live responses after the first real call, as with the SePay fixtures.
+Responses follow OpenRouter's chat completions format (docs read 2026-12-21). The coach's normal
+answers are also checked with recorded responses (fixtures/openrouter); errors and unusable
+answers are written by hand.
 """
 
 import json
