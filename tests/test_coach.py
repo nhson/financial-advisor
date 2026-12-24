@@ -283,8 +283,9 @@ def test_the_update_is_accepted_and_the_rest_goes_on_while_it_thinks(h: Harness)
 def test_a_question_that_waited_too_long_gets_no_late_answer(h: Harness) -> None:
     gate = threading.Event()
     h.coach.script = [slowly(gate, answer("Một.")), answer("Hai.")]
-    h.app.coach.answer_seconds = 0.2
+    h.app.coach.answer_seconds = 0.5
     deliver(h, 900, ASK)
+    h.app.coach.answer_seconds = 0.1  # over while the first one is still being answered
     deliver(h, 901, ASK)
     h.app.coach.wait()
     gate.set()
