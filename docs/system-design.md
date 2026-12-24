@@ -138,11 +138,12 @@ flowchart LR
 
 ### 5.4 Coach question (F1)
 
-Grilled 2026-12-24; not built yet. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
+Grilled 2026-12-24. Built: question or Nhập tay (#39). Spec #38, tickets #39 to #42. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
 
 - **Scope of the first slice:** text questions on Telegram about Chi tiêu, Thu nhập, Ngân sách and Giao dịch, for any period with data. Goals, gold, deposit rates, tax and voice come with their own features; until then the coach says it cannot do that yet. Look only: for a change it points to the command or web page. Not on the web.
-- **Question or Nhập tay:** clear entries are saved at once, as now. A message with a number that also looks like a question ("?", "bao nhiêu", "có nên", "không", "chưa", "tháng 11", "top 5") goes to Haiku, which decides. Unsure: two buttons, Ghi khoản này and Trả lời câu hỏi, and nothing is saved until the tap. Text without a number that is not a pending answer goes to the coach. Before this, "tháng 11 tiêu bao nhiêu" was saved as 11.000đ of spending.
-- **Flow:** accept the update at once, answer in the background and ignore a repeated `update_id` (a slow reply could otherwise make Telegram resend it: two answers, paid twice). Show "đang nhập…", then one complete message. Aim: under 10 seconds; hard stop at 30.
+- **Question or Nhập tay:** clear entries are saved at once, as now. A message with a number that also looks like a question ("?", "bao nhiêu", "có nên", "không", "chưa", "tháng 11", "top 5") goes to Haiku, which decides. Unsure: two buttons, Ghi khoản này and Trả lời câu hỏi, and nothing is saved until the tap. Text without a number that is not a pending answer goes to the coach. Signs are read without accents too; "chua" alone counts only in a text without any accents ("sữa chua"). Held texts work once and expire after 24 hours.
+- **Each Telegram update once** (`app/inbox.py`): an update counts as handled only after its handling succeeded, so a failure or a crash gets another turn; a repeat of one still in hand gets 503, so Telegram keeps it. A Nhập tay stores its `update_id`: the retry sends only what is missing and never saves again. Entries are dated by Telegram's send time. What was read before an /xoadulieu is not saved after it.
+- **Flow:** accept the update at once and answer in the background. Show "đang nhập…", then one complete message. Aim: under 10 seconds; hard stop at 30.
 
 | Lookup (read-only) | Returns |
 | --- | --- |
@@ -176,7 +177,7 @@ Acceptance sample (9 of 10 must parse to the right amount and category; swap in 
 
 Built in feat-005 (#10), with these details settled during implementation and review:
 
-- **Order of handling a text:** an unexpired /xoadulieu confirmation → command → entry → help. If the pattern cannot read a piece, the `EntryParser` port (Haiku via OpenRouter, same privacy routing and model fallback as the categoriser) gets the text with 6+ digit runs masked. Its schema is `{entries: [{direction, amount_vnd, memo, date|null}]}`: `direction` carries the `+`. Strict mode needs every field, so `date` is required and nullable. The parser's answers go through the same zero/future checks. Parser unavailable → "Mình chưa đọc được…", nothing saved. Parser finds no entry → the help reply. Known limit: a 6+ digit amount with no separator (`grab 1500000`) is already read by the pattern; the masking only affects texts the pattern missed.
+- **Order of handling a text:** an unexpired /xoadulieu confirmation → command → entry or question (5.4). If the pattern cannot read a piece, the `EntryParser` port (Haiku via OpenRouter, same privacy routing and model fallback as the categoriser) gets the text with 6+ digit runs masked. Its schema is `{entries: [{direction, amount_vnd, memo, date|null}]}`: `direction` carries the `+`. Strict mode needs every field, so `date` is required and nullable. The parser's answers go through the same zero/future checks. Parser unavailable → "Mình chưa đọc được…", nothing saved. Parser finds no entry → the help reply. Known limit: a 6+ digit amount with no separator (`grab 1500000`) is already read by the pattern; the masking only affects texts the pattern missed.
 - **Signs (feat-006, 2026-12-22, after the first live entries):** "+" at the start of an entry or right before the amount (spaces allowed) means money in; "-" or "−" there means money out (the default anyway). The sign nearest the amount wins. The help line now reads “… '+' trước số tiền là tiền vào ('Minh trả +100k').”
 - **Pattern extras:** `cafe45k` (a letter may touch the amount only when a unit follows); `1tr 2` / `1 tr 2` = 1.200.000đ when it ends the entry; an impossible date (31/02) asks to retype ("Ngày không hợp lệ"), and so does an amount above 1.000 tỷ ("Số tiền lớn quá").
 - **Reply layout:** one entry → "Đã ghi: −45.000đ · Cà phê", plus " · dd/mm" when it is not today, memo on the next line. Several → "Đã ghi N khoản:" and numbered lines with "Đổi danh mục n" / "Xoá n". `transactions.in_list` (migration 2) keeps a list numbered after Xoá leaves one entry. Xoá in a list re-draws the rest and adds "Đã xoá: …"; Xoá of a single entry replaces the reply. A new single money-in entry shows the kind picker plus Xoá. Money in inside a list gets "Đổi danh mục n", which opens the picker.
@@ -310,6 +311,8 @@ Additions to the PRD tables, needed by this design:
 | `jobs` (id, type, payload, status, attempts, run_after, last_error) | durable background work and retries |
 | `llm_usage` (user_id, model, input_tokens, output_tokens, cost_vnd, created_at) | the 80% cost alert |
 | `transactions.external_ids` (webhook id, API id, reference code) | cross-source dedup (5.3) |
+| `telegram_updates` (update_id, user_id, handled_at), `transactions.update_id` | each update once (5.4); kept 7 days, also through /xoadulieu |
+| `held_messages` (id, user_id, text, typed_at, used) | texts the bot is unsure about (5.4); text gone once used or after 24 hours |
 | (none for manual entries) | saved at once with Đổi danh mục + Xoá, no confirm status (F3 grill 2026-12-22) |
 
 Migrations: numbered SQL files applied at start-up, recorded in a `schema_version` table.

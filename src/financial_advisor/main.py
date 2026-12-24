@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 
 import uvicorn
 
-from financial_advisor.adapters.openrouter import OpenRouterClassifier, OpenRouterEntryParser
+from financial_advisor.adapters.openrouter import (
+    OpenRouterClassifier,
+    OpenRouterEntryParser,
+    OpenRouterMessageReader,
+)
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import BOT_COMMANDS, TelegramMessenger
 from financial_advisor.app.service import App
@@ -43,6 +47,9 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
     entry_parser = OpenRouterEntryParser(
         settings.openrouter_api_key, record_usage, models=settings.openrouter_models
     )
+    reader = OpenRouterMessageReader(
+        settings.openrouter_api_key, record_usage, models=settings.openrouter_models
+    )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     source = SepaySource(settings.sepay_webhook_secret, api)
     app = App(
@@ -53,6 +60,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
         classifier,
         _now,
         entry_parser,
+        reader,
     )
     usage_sink.append(app)
     test_app = None
@@ -68,13 +76,15 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
             classifier,
             _now,
             entry_parser,
+            reader,
         )
     return app, test_app, messenger
 
 
 def _background(app: App, test_app: App | None) -> None:
     """Job worker every few seconds; the Tóm tắt tick every minute (main instance only; the
-    test-mode one never sends summaries); reconciliation (backfill on first run) every hour."""
+    test-mode one never sends summaries); reconciliation (backfill on first run)
+    and clean-up every hour."""
     next_reconcile = next_summary = 0.0
     while True:
         for target in (app, test_app):
@@ -92,6 +102,10 @@ def _background(app: App, test_app: App | None) -> None:
                 log.exception("summary failed")
         if time.monotonic() >= next_reconcile:
             next_reconcile = time.monotonic() + RECONCILE_INTERVAL_SECONDS
+            try:
+                app.clean_up()
+            except Exception:  # noqa: BLE001 - retried next hour
+                log.exception("clean-up failed")
             try:
                 app.reconcile()
             except Exception:  # noqa: BLE001 - retried next hour

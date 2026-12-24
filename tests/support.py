@@ -13,13 +13,16 @@ from starlette.testclient import TestClient
 from financial_advisor.adapters.sepay import SepaySource
 from financial_advisor.app.service import App, AppConfig, LinkedAccountConfig
 from financial_advisor.app.web import build_asgi
-from financial_advisor.db import Database
+from financial_advisor.db import MIGRATIONS, Database
+from financial_advisor.domain.categorise import STARTER_CATEGORIES
 from financial_advisor.domain.ledger import BankTransaction
 from financial_advisor.ports import (
     ClassificationRequest,
     ClassifierUnavailable,
     EntryParserUnavailable,
     Keyboard,
+    MessageKind,
+    MessageReaderUnavailable,
     ParsedEntry,
 )
 
@@ -143,6 +146,22 @@ class FakeEntryParser:
         return self.answer
 
 
+class FakeMessageReader:
+    """The LLM check for a typed text that looks like a question: a scripted answer."""
+
+    def __init__(self) -> None:
+        self.answer = MessageKind.UNSURE
+        self.requests: list[str] = []
+        self.fail_next = 0
+
+    def read(self, text: str) -> MessageKind:
+        self.requests.append(text)
+        if self.fail_next:
+            self.fail_next -= 1
+            raise MessageReaderUnavailable("llm unreachable")
+        return self.answer
+
+
 @dataclass
 class Clock:
     now: datetime = field(default_factory=lambda: datetime(2026, 12, 19, 3, 0, tzinfo=UTC))
@@ -164,6 +183,7 @@ class Harness:
     clock: Clock
     test_app: App
     parser: FakeEntryParser
+    reader: FakeMessageReader
     _update_id: int = 0
     _webhook_id: int = 5000
 
@@ -311,11 +331,56 @@ def labels(sent: Sent) -> list[str]:
     return [b.text for row in sent.keyboard or [] for b in row]
 
 
+def old_database(path: Path) -> None:
+    """The live database as the release before S4 leaves it (schema 5)."""
+    db = Database(path)
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+        for version, sql in enumerate(MIGRATIONS[:5], start=1):
+            conn.executescript(sql)
+            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
+        conn.execute("INSERT INTO users (id, telegram_id) VALUES (1, ?)", (OWNER_ID,))
+        conn.execute(
+            "INSERT INTO linked_accounts (id, user_id, bank, account_number, label)"
+            " VALUES (1, 1, 'TPBank', ?, 'TPBank cá nhân')",
+            (ACCOUNT,),
+        )
+        for position, name in enumerate(STARTER_CATEGORIES):
+            conn.execute(
+                "INSERT INTO categories (user_id, name_vi, position) VALUES (1, ?, ?)",
+                (name, position),
+            )
+        conn.executemany(
+            """INSERT INTO transactions (id, user_id, linked_account_id, source, direction,
+                   amount_vnd, content, occurred_at, category, kind, refund_category, notified,
+                   telegram_message_id, created_at)
+               VALUES (?, 1, 1, 'sepay', ?, ?, ?, '2026-12-18T03:00:00+00:00', ?, ?, ?, 1, ?,
+                   '2026-12-18T03:00:00+00:00')""",
+            [
+                (1, "out", 45_000, "HIGHLANDS", "Cà phê", "spending", None, 501),
+                (2, "in", 20_000, "BAN TRA", None, "refund", "Cà phê", 502),
+            ],
+        )
+        conn.execute(
+            """INSERT INTO categorisation_rules (user_id, match_type, match_value, outcome,
+                   category, updated_at)
+               VALUES (1, 'memo_keyword', 'quan ba ghien', 'category', 'Giải trí', '2026-12-18')"""
+        )
+        conn.execute("INSERT INTO budgets VALUES (1, 'Cà phê', '2026-11', 500000)")
+        conn.execute(
+            """INSERT INTO suggestions (user_id, source, text, month, category, threshold,
+                   created_at)
+               VALUES (1, 'budget_alert', 'Cà phê: đã chi 400.000đ', '2026-12', 'Cà phê', 80,
+                   '2026-12-18T03:00:00+00:00')"""
+        )
+
+
 def make_harness(tmp_path: Path) -> Harness:
     messenger = FakeMessenger()
     api = FakeSepayApi()
     classifier = FakeClassifier()
     parser = FakeEntryParser()
+    reader = FakeMessageReader()
     clock = Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
@@ -324,7 +389,16 @@ def make_harness(tmp_path: Path) -> Harness:
         web_base_url=WEB_BASE_URL,
     )
     source = SepaySource(SEPAY_SECRET, api)
-    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock, parser)
+    app = App(
+        Database(tmp_path / "app.db"),
+        config,
+        messenger,
+        source,
+        classifier,
+        clock,
+        parser,
+        reader,
+    )
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,
         telegram_webhook_secret=TELEGRAM_SECRET,
@@ -340,8 +414,9 @@ def make_harness(tmp_path: Path) -> Harness:
         classifier,
         clock,
         parser,
+        reader,
     )
     app.setup()
     test_app.setup()
     client = TestClient(build_asgi(app, test_app=test_app), base_url="https://testserver")
-    return Harness(app, client, messenger, api, classifier, clock, test_app, parser)
+    return Harness(app, client, messenger, api, classifier, clock, test_app, parser, reader)

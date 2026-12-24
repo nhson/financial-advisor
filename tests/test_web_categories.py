@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from support import ACCOUNT, OWNER_ID, Harness, Sent, labels, make_harness
+from support import OWNER_ID, Harness, Sent, labels, make_harness, old_database
 
 from financial_advisor import db as storage
 from financial_advisor.domain.categorise import STARTER_CATEGORIES
@@ -54,50 +54,6 @@ def picker(h: Harness) -> list[str]:
 
 
 # --- the release itself: migration, start-up and buttons on old messages ------------------------
-
-
-def old_database(path: Path) -> None:
-    """The live database as the release before S4 leaves it (schema 5)."""
-    db = storage.Database(path)
-    with db.connect() as conn:
-        conn.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
-        for version, sql in enumerate(storage.MIGRATIONS[:5], start=1):
-            conn.executescript(sql)
-            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
-        conn.execute("INSERT INTO users (id, telegram_id) VALUES (1, ?)", (OWNER_ID,))
-        conn.execute(
-            "INSERT INTO linked_accounts (id, user_id, bank, account_number, label)"
-            " VALUES (1, 1, 'TPBank', ?, 'TPBank cá nhân')",
-            (ACCOUNT,),
-        )
-        for position, name in enumerate(STARTERS):
-            conn.execute(
-                "INSERT INTO categories (user_id, name_vi, position) VALUES (1, ?, ?)",
-                (name, position),
-            )
-        conn.executemany(
-            """INSERT INTO transactions (id, user_id, linked_account_id, source, direction,
-                   amount_vnd, content, occurred_at, category, kind, refund_category, notified,
-                   telegram_message_id, created_at)
-               VALUES (?, 1, 1, 'sepay', ?, ?, ?, '2026-12-18T03:00:00+00:00', ?, ?, ?, 1, ?,
-                   '2026-12-18T03:00:00+00:00')""",
-            [
-                (1, "out", 45_000, "HIGHLANDS", "Cà phê", "spending", None, 501),
-                (2, "in", 20_000, "BAN TRA", None, "refund", "Cà phê", 502),
-            ],
-        )
-        conn.execute(
-            """INSERT INTO categorisation_rules (user_id, match_type, match_value, outcome,
-                   category, updated_at)
-               VALUES (1, 'memo_keyword', 'quan ba ghien', 'category', 'Giải trí', '2026-12-18')"""
-        )
-        conn.execute("INSERT INTO budgets VALUES (1, 'Cà phê', '2026-11', 500000)")
-        conn.execute(
-            """INSERT INTO suggestions (user_id, source, text, month, category, threshold,
-                   created_at)
-               VALUES (1, 'budget_alert', 'Cà phê: đã chi 400.000đ', '2026-12', 'Cà phê', 80,
-                   '2026-12-18T03:00:00+00:00')"""
-        )
 
 
 @pytest.fixture

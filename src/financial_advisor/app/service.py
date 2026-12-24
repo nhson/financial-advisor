@@ -9,13 +9,14 @@ import sqlite3
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
+from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
 from financial_advisor.db import Database
@@ -39,6 +40,7 @@ from financial_advisor.domain.entry import (
 )
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Direction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
+from financial_advisor.domain.question import looks_like_question
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
 from financial_advisor.ports import (
     BankSource,
@@ -49,6 +51,9 @@ from financial_advisor.ports import (
     EntryParser,
     EntryParserUnavailable,
     Keyboard,
+    MessageKind,
+    MessageReader,
+    MessageReaderUnavailable,
     Messenger,
 )
 
@@ -78,6 +83,13 @@ RETYPE_TEXTS = {
     "date": "Ngày không hợp lệ. Gõ lại giúp mình, ví dụ '12/12 cafe 45k'.",
 }
 UNREADABLE_TEXT = "Mình chưa đọc được. Gõ lại giúp mình, ví dụ 'cafe 45k'."
+# The buttons under a text the bot is unsure about: callback action → its meaning and label.
+CHOICES = {
+    "hent": (MessageKind.ENTRY, "Ghi khoản này"),
+    "hask": (MessageKind.QUESTION, "Trả lời câu hỏi"),
+}
+UNSURE_TEXT = 'Mình chưa rõ "{text}" là một khoản cần ghi hay một câu hỏi. Chưa ghi gì cả.'
+HELD_EXPIRED_TEXT = "Tin đó đã quá 24 giờ nên mình không còn giữ. Gõ lại giúp mình nhé."
 UNCLASSIFIED_NOTE = "(chưa phân loại được, bấm Đổi danh mục)"
 
 START_TEXT = (
@@ -247,6 +259,7 @@ class App:
         classifier: Classifier,
         clock: Callable[[], datetime],
         entry_parser: EntryParser,
+        message_reader: MessageReader,
     ) -> None:
         self.db = db
         self.config = config
@@ -255,6 +268,8 @@ class App:
         self.classifier = classifier
         self.clock = clock
         self.entry_parser = entry_parser
+        self.message_reader = message_reader
+        self.inbox = Inbox(db, clock, self._owner_id)
         self.categories = Categories(db, self._owner_id)
         self.budgets = Budgets(
             db,
@@ -364,23 +379,33 @@ class App:
         sender = (callback or message or {}).get("from", {}).get("id")
         if sender != self.config.owner_telegram_id:
             return 200  # strangers get no reply at all
+        with self.inbox.update(int(update["update_id"])) as turn:
+            if turn is Turn.OURS:
+                self._handle_update(int(update["update_id"]), callback, message)
+        return 503 if turn is Turn.BUSY else 200  # busy: Telegram keeps it until we are done
+
+    def _handle_update(
+        self, update_id: int, callback: dict[str, Any] | None, message: dict[str, Any] | None
+    ) -> None:
         if callback:
             self._log_interaction("button")
             self.messenger.answer_callback(str(callback["id"]))
             if self._take_pending() == "delete_all":
                 self._reply(DELETE_CANCELLED_TEXT)  # any other reply cancels the delete
             message_id = int(callback.get("message", {}).get("message_id", 0))
-            self._on_button(str(callback.get("data", "")), message_id)
+            self._on_button(str(callback.get("data", "")), message_id, update_id)
         elif message and isinstance(message.get("text"), str):
             text = str(message["text"]).strip()
             if text.startswith("/"):
                 self._log_interaction("command")
-            self._on_text(text)
-        return 200
+            now = self.clock()
+            sent = datetime.fromtimestamp(int(message["date"]), UTC)
+            self._on_text(Typed(text, min(sent, now), update_id, now))
 
-    def _on_text(self, text: str) -> None:
+    def _on_text(self, typed: Typed) -> None:
+        text = typed.text
         if not text.startswith("/"):
-            self._on_plain_text(text)
+            self._on_plain_text(typed)
             return
         if self._take_pending() == "delete_all":  # a command cancels any wait
             self._reply(DELETE_CANCELLED_TEXT)
@@ -408,33 +433,95 @@ class App:
             self._reply(HELP_TEXT)
 
     # --- F3: Nhập tay ------------------------------------------------------------------------
-    def _on_plain_text(self, text: str) -> None:
-        """A delete confirmation, a budget amount, a Nhập tay entry, or anything else (help)."""
+    def _on_plain_text(self, typed: Typed) -> None:
+        """A delete confirmation, a budget amount, a Nhập tay or a Câu hỏi."""
+        if self._finish_saved(typed):
+            return
         with self.categories.steady:  # a budget wait holds a name
             waiting = self._take_pending()  # any text ends a wait; an expired one is ignored
+            if waiting and self._answer_wait(waiting, typed.text):
+                return
+        kind = self._kind_of(typed.text)
+        if kind is MessageKind.ENTRY:
+            self._on_entry(typed)
+            return
+        self._log_interaction("message")
+        if kind is MessageKind.QUESTION:
+            self._on_question(typed.text)
+        elif (held := self.inbox.hold(typed)) is not None:
+            self.messenger.send_message(
+                self.config.owner_telegram_id,
+                self._with_prefix(UNSURE_TEXT.format(text=shorten(typed.text))),
+                [[Button(label, f"{action}:{held}") for action, (_, label) in CHOICES.items()]],
+            )
+
+    def _answer_wait(self, waiting: str, text: str) -> bool:
+        """True when the text answered what the bot was waiting for. The answer has then taken
+        effect, so a reply that cannot be sent is not a reason to handle the text again: without
+        the wait, "500k" would be a Nhập tay."""
+        try:
             if waiting == "delete_all":
                 self._log_interaction("message")  # before a wipe, which clears the log too
                 self._answer_delete(text)
-                return
-            if waiting and self.budgets.answer_wait(waiting, text):
-                self._log_interaction("message")
-                return
-        result = self._read_entries(text)
+                return True
+            if not self.budgets.answer_wait(waiting, text):
+                return False
+            self._log_interaction("message")
+        except Exception:
+            log.exception("reply to an awaited answer not sent")
+        return True
+
+    def _kind_of(self, text: str) -> MessageKind:
+        """Without a number it is a Câu hỏi, and without a question sign a Nhập tay; the LLM
+        looks only at a text with both."""
+        if not any(ch.isdigit() for ch in text):
+            return MessageKind.QUESTION
+        if not looks_like_question(text):
+            return MessageKind.ENTRY
+        try:
+            return self.message_reader.read(mask_digits(text))
+        except MessageReaderUnavailable as exc:
+            log.warning("message reader unavailable: %s", exc)
+            return MessageKind.UNSURE
+
+    def _on_question(self, text: str) -> None:
+        self._reply(HELP_TEXT)  # until the coach answers (F1.2)
+
+    def _on_entry(self, typed: Typed, *, chosen: bool = False) -> None:
+        """Save what was typed; ``chosen``: Son himself said it is an entry."""
+        result = self._read_entries(typed.text, typed.sent_at)
         if isinstance(result, list):
             self._log_interaction("manual_entry")
-            self._save_entries(result)
+            self._save_entries(result, typed)
             return
         self._log_interaction("message")
         if isinstance(result, Retype):
             self._reply(RETYPE_TEXTS[result.reason])
-        elif isinstance(result, PatternMiss):
+        elif isinstance(result, PatternMiss) or chosen:
             self._reply(UNREADABLE_TEXT)
         else:
-            self._reply(HELP_TEXT)
+            self._on_question(typed.text)
 
-    def _read_entries(self, text: str) -> list[Entry] | Retype | PatternMiss | NotAnEntry:
+    def _on_held(self, typed: Typed, kind: MessageKind, label: str, message_id: int) -> None:
+        """Son tapped what a text the bot was unsure about is."""
+        if not typed.text:
+            self._reply(HELD_EXPIRED_TEXT)
+            return
+        if kind is MessageKind.QUESTION:
+            self._on_question(typed.text)
+        elif not self._finish_saved(typed):
+            self._on_entry(typed, chosen=True)
+        text = self._with_prefix(f'"{shorten(typed.text)}"\nBạn chọn: {label}.')
+        self._edit_quietly(message_id, text, None)
+
+    def clean_up(self) -> None:
+        """About once an hour: drop held texts past their window and old update ids."""
+        self.inbox.clean_up()
+
+    def _read_entries(
+        self, text: str, now: datetime
+    ) -> list[Entry] | Retype | PatternMiss | NotAnEntry:
         """The pattern first; the LLM parser only for what it cannot read (PatternMiss)."""
-        now = self.clock()
         result = parse_entries(text, now)
         if not isinstance(result, PatternMiss):
             return result
@@ -445,7 +532,7 @@ class App:
             log.warning("entry parser unavailable: %s", exc)
             return result
         if not parsed:
-            return NotAnEntry()  # the LLM sees no entry either: help, as for any other text
+            return NotAnEntry()  # the LLM sees no entry either
         entries = [
             Entry(
                 p.direction,
@@ -457,34 +544,64 @@ class App:
         ]
         return check_entries(entries, now)
 
-    def _save_entries(self, entries: list[Entry]) -> None:
+    def _save_entries(self, entries: list[Entry], typed: Typed) -> None:
         """Save every entry at once, then one reply listing them with Đổi danh mục and Xoá."""
         with self.db.connect() as conn:
             user_id = self._owner_id(conn)
             rules = self._rules(conn, user_id)
             choices = self.categories.choices()
-        unclassified: set[int] = set()
-        ids: list[int] = []
-        for entry in entries:
-            result, failed = self._categorise_or_khac(entry, rules, choices)
-            tx_id = self._insert_manual(
-                user_id, entry, result, choices, refund_category=None, in_list=len(entries) > 1
-            )
-            ids.append(tx_id)
-            if failed:
-                unclassified.add(tx_id)
+        results = [self._categorise_or_khac(entry, rules, choices) for entry in entries]
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # no rename between settling a name and storing it
+            if wiped_since(conn, user_id, typed.since):
+                return
+            ids = [
+                self._insert_manual(
+                    conn,
+                    user_id,
+                    entry,
+                    result,
+                    choices,
+                    refund_category=None,
+                    in_list=len(entries) > 1,
+                    update_id=typed.update_id,
+                )
+                for entry, (result, _) in zip(entries, results, strict=True)
+            ]
+        self._report_entries(
+            ids, {i for i, (_, failed) in zip(ids, results, strict=True) if failed}
+        )
+
+    def _finish_saved(self, typed: Typed) -> bool:
+        """This update's entries were saved, but its handling failed or was cut off after that:
+        do only what is missing. False when it saved none."""
+        with self.db.connect() as conn:
+            ids = [
+                int(r["id"])
+                for r in conn.execute(
+                    "SELECT id FROM transactions WHERE user_id = ? AND update_id = ? ORDER BY id",
+                    (self._owner_id(conn), typed.update_id),
+                )
+            ]
+        if ids:
+            self._report_entries(ids, set())
+        return bool(ids)
+
+    def _report_entries(self, ids: list[int], unclassified: set[int]) -> None:
+        """The reply, unless it went out already, then the budget checks."""
         with self.categories.steady:
             rows = self._rows_by_id(ids)
-            message_id = self.messenger.send_message(
-                self.config.owner_telegram_id,
-                self._render_entries(rows, unclassified),
-                self._entries_keyboard(rows, first=True),
-            )
-            with self.db.connect() as conn:
-                conn.executemany(
-                    "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
-                    [(message_id, i) for i in ids],
+            if rows and rows[0]["telegram_message_id"] is None:
+                message_id = self.messenger.send_message(
+                    self.config.owner_telegram_id,
+                    self._render_entries(rows, unclassified),
+                    self._entries_keyboard(rows, first=True),
                 )
+                with self.db.connect() as conn:
+                    conn.executemany(
+                        "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
+                        [(message_id, i) for i in ids],
+                    )
             # One check per category, after the reply, with an entry from this month if it has one
             # (a back-dated entry in the same message must not hide this month's alert).
             this_month = month_of(self.clock())
@@ -509,6 +626,7 @@ class App:
 
     def _insert_manual(
         self,
+        conn: sqlite3.Connection,
         user_id: int,
         entry: Entry,
         result: Categorised,
@@ -516,29 +634,30 @@ class App:
         *,
         refund_category: str | None,
         in_list: bool,
+        update_id: int | None = None,
     ) -> int:
-        with self.db.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")  # no rename between settling the name and storing it
-            cur = conn.execute(
-                """INSERT INTO transactions (user_id, source, direction, amount_vnd, content,
-                       occurred_at, category, kind, refund_category, learned, notified, in_list,
-                       created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
-                (
-                    user_id,
-                    MANUAL,
-                    entry.direction,
-                    entry.amount_vnd,
-                    entry.memo,
-                    _iso(entry.occurred_at),
-                    self.categories.settle(conn, choices, result.category),
-                    result.kind.value,
-                    self.categories.settle(conn, choices, refund_category),
-                    int(result.learned),
-                    int(in_list),
-                    _iso(self.clock()),
-                ),
-            )
+        """Inside the caller's write transaction (BEGIN IMMEDIATE)."""
+        cur = conn.execute(
+            """INSERT INTO transactions (user_id, source, direction, amount_vnd, content,
+                   occurred_at, category, kind, refund_category, learned, notified, in_list,
+                   update_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)""",
+            (
+                user_id,
+                MANUAL,
+                entry.direction,
+                entry.amount_vnd,
+                entry.memo,
+                _iso(entry.occurred_at),
+                self.categories.settle(conn, choices, result.category),
+                result.kind.value,
+                self.categories.settle(conn, choices, refund_category),
+                int(result.learned),
+                int(in_list),
+                update_id,
+                _iso(self.clock()),
+            ),
+        )
         return int(cur.lastrowid or 0)
 
     def _categorise_entry(self, entry: Entry, rules: list[Rule], choices: Choices) -> Categorised:
@@ -751,6 +870,8 @@ class App:
                 "budget_alerts",
                 "web_sessions",
                 "web_login_tokens",
+                "held_messages",
+                # telegram_updates stays: a repeated XOÁ must not be read as something new.
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             conn.executemany(
@@ -762,11 +883,17 @@ class App:
                 "UPDATE users SET data_cleared_at = ? WHERE id = ?", (_iso(self.clock()), user_id)
             )
 
-    def _on_button(self, data: str, message_id: int) -> None:
+    def _on_button(self, data: str, message_id: int, update_id: int) -> None:
         action, _, rest = data.partition(":")
         if self.budgets.on_button(action, rest, message_id) or self.summaries.on_button(
             action, rest, message_id
         ):
+            return
+        if action in CHOICES:
+            if rest.isdecimal():
+                with self.inbox.held(int(rest), update_id) as typed:
+                    if typed is not None:
+                        self._on_held(typed, *CHOICES[action], message_id)
             return
         parts = rest.split(":")
         row = self._owned_transaction(int(parts[0])) if parts[0].isdigit() else None
@@ -879,14 +1006,17 @@ class App:
             kind = CHANGES[new.choice][0]
             result = Categorised(kind, new.category if kind is Kind.SPENDING else None, False)
         refund_category = new.category if new.choice is TxChange.REFUND else None
-        tx_id = self._insert_manual(
-            user_id,
-            Entry(new.direction, new.amount_vnd, new.memo, new.occurred_at),
-            result,
-            choices,
-            refund_category=refund_category,
-            in_list=False,
-        )
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # no rename between settling a name and storing it
+            tx_id = self._insert_manual(
+                conn,
+                user_id,
+                Entry(new.direction, new.amount_vnd, new.memo, new.occurred_at),
+                result,
+                choices,
+                refund_category=refund_category,
+                in_list=False,
+            )
         with self.categories.steady:
             self._log_interaction("manual_entry")
             row = self._owned_transaction(tx_id)
