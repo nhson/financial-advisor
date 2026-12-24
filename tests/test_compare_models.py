@@ -42,7 +42,7 @@ def test_every_question_goes_to_both_and_the_page_does_not_tell(tmp_path: Path) 
 
 def test_it_stops_before_the_limit() -> None:
     runs = compare.ask_all(scripted(cost=1_000))
-    assert 10 <= len(runs) <= 15
+    assert 16 <= len(runs) <= 20
     assert sum(r.cost_vnd for r in runs) <= compare.LIMIT_VND
 
 

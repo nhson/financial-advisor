@@ -35,7 +35,7 @@ from financial_advisor.ports import CoachModel, CoachRequest, CoachStep, Message
 OUT = Path("data/compare")
 HAIKU, SONNET = "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.6"
 MODELS = (HAIKU, SONNET)
-LIMIT_VND = 15_000  # no new question is started when it could go past this
+LIMIT_VND = 20_000  # no new question is started when it could go past this
 MOST_PER_QUESTION_VND = 1_000
 AT_ONCE = 4
 # Settled before anyone saw an answer: Sonnet costs 20 times as much, so it has to win clearly.
