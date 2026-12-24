@@ -80,7 +80,10 @@ BUDGET_HINT = (
     "• /web: mở ứng dụng web để xem tổng quan, giao dịch và gợi ý; /dangxuat: đăng xuất mọi "
     "thiết bị.\n"
 )
-QUESTION_HINT = '• Hỏi về chi tiêu bằng lời, ví dụ "tháng này tiêu bao nhiêu?".\n'
+QUESTION_HINT = (
+    '• Hỏi về tiền của bạn bằng lời, ví dụ "tháng này tiêu bao nhiêu?", "còn bao nhiêu ngân sách '
+    'ăn uống?".\n'
+)
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
     "huge": "Số tiền lớn quá (tối đa 1.000 tỷ). Gõ lại giúp mình, ví dụ 'cafe 45k'.",
@@ -107,8 +110,9 @@ START_TEXT = (
     "• /export: gửi toàn bộ giao dịch dạng file CSV (mở được bằng Excel).\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
     "Lưu ý: việc phân loại và trả lời câu hỏi có dùng AI (Claude), nên đôi khi có thể sai. Khi bạn "
-    "hỏi, câu hỏi và các số liệu cần để trả lời được gửi cho AI. Mình chỉ đọc được giao dịch, "
-    "không thể chuyển hay rút tiền.\n\n"
+    "hỏi, câu hỏi, đoạn trò chuyện gần đây và các số liệu hoặc giao dịch cần để trả lời được gửi "
+    "cho AI; mình giữ đoạn trò chuyện 30 ngày. Mình chỉ đọc được giao dịch, không thể chuyển hay "
+    "rút tiền.\n\n"
     "Dữ liệu tiền bạc của bạn (cả trên ứng dụng web) nằm sau tài khoản Telegram này, nên hãy bật "
     "xác minh hai bước: "
     "Cài đặt → Quyền riêng tư và bảo mật → Xác minh hai bước."
@@ -291,7 +295,14 @@ class App:
         )
         self.limits = Limits(db, clock, config.llm_monthly_limit_vnd)
         self.coach = Coach(
-            db, outbox, clock, self._owner_id, self.categories, coach_model, self.limits
+            db,
+            outbox,
+            clock,
+            self._owner_id,
+            self.categories,
+            self.budgets,
+            coach_model,
+            self.limits,
         )
         self.web = WebSessions(db, clock, self._owner_id)
         self.summaries = Summaries(
@@ -543,8 +554,9 @@ class App:
         self._edit_quietly(message_id, text, None)
 
     def clean_up(self) -> None:
-        """About once an hour: drop held texts past their window and old update ids."""
+        """About once an hour: drop held texts past their window, old update ids and old chat."""
         self.inbox.clean_up()
+        self.coach.clean_up()
 
     def _read_entries(
         self, text: str, now: datetime

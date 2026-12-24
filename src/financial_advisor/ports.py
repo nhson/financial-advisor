@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from financial_advisor.domain.ledger import BankTransaction, Direction
 
@@ -138,6 +138,14 @@ class LookupResult:
 
 
 @dataclass(frozen=True)
+class ChatLine:
+    """One earlier Câu hỏi or the coach's answer to it."""
+
+    role: Literal["question", "answer"]
+    text: str  # masked
+
+
+@dataclass(frozen=True)
 class CoachRequest:
     """Everything the coach's LLM sees for its next step on one Câu hỏi."""
 
@@ -146,6 +154,7 @@ class CoachRequest:
     lookups: tuple[Lookup, ...]  # empty: it has to answer now
     results: tuple[LookupResult, ...] = ()
     correction: str | None = None  # why its last answer was not sent
+    history: tuple[ChatLine, ...] = ()  # oldest first
 
 
 @dataclass(frozen=True)

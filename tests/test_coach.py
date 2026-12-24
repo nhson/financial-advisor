@@ -1,4 +1,5 @@
 """Seam 1: the coach answers questions about Chi tiêu, within its limits (F1.2, #40, ADR 0004).
+The other lookups and follow-up questions are in test_coach_lookups.py.
 
 The clock starts at 10:00 on Saturday 19/12/2026.
 """
@@ -7,7 +8,6 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
 from support import COACH_ANSWER, OWNER_ID, TELEGRAM_SECRET, Harness, Sent, labels
@@ -29,7 +29,7 @@ def spend(h: Harness, text: str) -> None:
     assert say(h, text).text.startswith("Đã ghi")
 
 
-def look(first: str = "2026-12-01", last: str = "2026-12-31", category: Any = None) -> CoachStep:
+def look(first: str = "2026-12-01", last: str = "2026-12-31", category: str = "") -> CoachStep:
     args = {"first": first, "last": last, "category": category}
     return CoachStep(lookups=(LookupRequest("chi_tieu", args),))
 

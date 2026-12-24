@@ -138,7 +138,7 @@ flowchart LR
 
 ### 5.4 Coach question (F1)
 
-Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu with every limit (#40). Spec #38, tickets #39 to #42. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
+Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu with every limit (#40), every lookup and follow-ups (#41). Spec #38, tickets #39 to #42. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
 
 - **Scope of the first slice:** text questions on Telegram about Chi tiêu, Thu nhập, Ngân sách and Giao dịch, for any period with data. Goals, gold, deposit rates, tax and voice come with their own features; until then the coach says it cannot do that yet. Look only: for a change it points to the command or web page. Not on the web.
 - **Question or Nhập tay:** clear entries are saved at once, as now. A message with a number that also looks like a question ("?", "bao nhiêu", "có nên", "không", "chưa", "tháng 11", "top 5") goes to Haiku, which decides. Unsure: two buttons, Ghi khoản này and Trả lời câu hỏi, and nothing is saved until the tap. Text without a number that is not a pending answer goes to the coach. Signs are read without accents too; "chua" alone counts only in a text without any accents ("sữa chua"). Held texts work once and expire after 24 hours.
@@ -149,21 +149,22 @@ Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu
 | --- | --- |
 | Chi tiêu | totals per category for a period, net of Chuyển nội bộ and Hoàn tiền |
 | Compare | Chi tiêu of two periods, with differences and percentages |
-| Thu nhập | income and Lương for a period |
+| Thu nhập | income and Lương for a period, Chi tiêu of the same time and what is left (netted as on the web) |
 | Ngân sách | this month's limits, spent, left, and left per day |
 | Giao dịch | filtered by category, memo words, amount or date; at most 20, digits masked |
 
 - **Not included:** the bank balance, which the bank does not always send.
-- **Amounts:** the app does all arithmetic. Before sending, every amount in the answer must match a lookup result (rounding allowed) or the question. Otherwise one retry, then the plain figures without AI wording. Only a correct rounding to the nearest passes (1.350.000đ is "1,4 triệu"); an amount in words ("hai triệu") cannot be checked and never passes (`domain/amounts.py`).
+- **Amounts:** the app does all arithmetic. Before sending, every amount in the answer must match a lookup result (rounding allowed) or the question. Otherwise one retry, then the plain figures without AI wording. Only a correct rounding to the nearest passes (1.350.000đ is "1,4 triệu"); an amount in words ("hai triệu") cannot be checked and never passes (`domain/amounts.py`). Only amounts the app computed count: a number inside a memo or a Danh mục name may be quoted word for word, never used as a figure.
+- **Planned amounts:** Ngân sách and Thu nhập take the amount Son is considering and the app works out what is left. It must be an amount from his question or an earlier question in the chat; the coach never works one out.
 - **Advice:** "có nên mua…?" gets the effect on this month from Son's own numbers and a view on affordability; the decision stays with Son. Investing: concepts only, with the note "chỉ để học hỏi, không phải tư vấn đầu tư"; never names a stock, fund or coin to buy.
 - **Style:** "mình" and "bạn"; 2 to 5 sentences or a small list; rounded amounts (2,3 triệu) unless exact ones are asked for; a financial term is explained the first time; no scolding; says when there is little data.
 - **Unrelated questions:** a one-line refusal with two example money questions. General money questions ("quỹ khẩn cấp là gì?") are answered.
-- **Memory:** the last 20 messages of the past 24 hours, only questions and answers. `messages` rows are deleted after 30 days, and at once by `/xoadulieu`. No long-term notes about Son.
+- **Memory:** the last 20 messages of the past 24 hours, only questions and answers. `messages` rows are deleted after 30 days, and at once by `/xoadulieu`. No long-term notes about Son. Kept masked, only for questions that got an answer; transaction memos are left out of it, and amounts in it must be looked up again.
 - **Privacy:** totals first, single transactions only when asked about; long digit runs masked; `data_collection = "deny"` as for every LLM call. Memos can contain other people's names.
 - **Model:** chosen during the build by a blind comparison: about 20 sample questions on made-up data through Haiku 5.5 and Sonnet 5.6. Haiku if Son sees no clear difference, else Sonnet. Estimate per question: about 25đ and 500đ.
 - **Failure or timeout:** one more try within the 30 seconds, then "Mình chưa trả lời được lúc này. Thử lại sau ít phút, hoặc xem /chi và /ngansach." Never a late answer: the 30 seconds run from receiving the message, questions wait in memory only, and one that arrives over 2 minutes after it was sent gets the same text. One model call may take 12 seconds at most, so a hung one leaves time for another; at most 4 calls and 12 lookups per question.
 - **Cost limits:** 100.000đ a month for all LLM use, from `llm_usage`; one message at 80%; at 100% the coach pauses until next month while recording and categorising go on. At most 30 questions a day. The day's count and the notice's month are in `meta`, which `/xoadulieu` leaves alone.
-- **How the model answers:** the strict JSON schema of the other LLM calls, holding either lookups or an answer, not native tool calls: same routing and fallback, and no reasoning to hand back between calls.
+- **How the model answers:** the strict JSON schema of the other LLM calls, holding either lookups or an answer, not native tool calls: arguments not given are "" or 0, never null, because Claude 5.5 allows 16 such fields. Same routing and fallback, and no reasoning to hand back between calls.
 - **Not a Gợi ý:** an answer is a reply, not something the bot offers by itself, so it is not saved as one.
 
 ### 5.5 Manual and receipt entry (F3)
