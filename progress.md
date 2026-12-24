@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-24
-**Active Feature:** feat-012 F11 S4 (categories, spec #33) built, PR open, waiting for the owner's merge. Production runs `35f9dd1` (checked over SSH 2026-12-24)
+**Active Feature:** none in progress. feat-012 F11 S4 (categories) is live at `9467d6b` (checked over SSH 2026-12-24)
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [x] feat-012 F11 S4 built (2026-12-24): Danh mục page (add, rename, icon, hide, show); buttons carry ids; migration 6; 518 tests green; review findings fixed (interrupted migration, renames during a send, reused ids, awkward names)
+- [x] feat-012 F11 S4 merged (#34), live `9467d6b`; built 2026-12-24: Danh mục page (add, rename, icon, hide, show); buttons carry ids; migration 6; 518 tests green; review findings fixed (interrupted migration, renames during a send, reused ids, awkward names)
 - [x] feat-011 built (2026-12-24): an amount above 1.000 tỷ asks to retype instead of failing the update
 - [x] feat-010 F11 S3 merged (#30), live `fee794b`; built 2026-12-24: Cài đặt pages for Ngân sách, Tóm tắt, CSV and the delete request (confirmed by XOÁ in Telegram), Sửa on Tổng quan; one shared function per action; 463 tests green; code review findings fixed
 - [x] feat-009 F11 S2 merged (#27), live `e6ae499`; built 2026-12-23: page per transaction with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form, one shared App function per action (rule, budget re-check, silent Telegram redraw), Cần xem lại includes open Lương questions; no JavaScript; 422 tests green
@@ -36,7 +36,7 @@
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
-5. feat-012 (F11 S4): owner merges, copies the live database (steps in the PR), then redeploys; check image tag and health, then try the page on the phone
+5. Try S4 on the phone (add, rename, hide a category); then delete the copy `/data/before-s4.db` on the server (real transactions; ask the owner first)
 
 ## Blockers / Risks
 
