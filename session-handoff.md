@@ -3,8 +3,8 @@
 ## Current Objective
 
 - Goal: F11 S3, settings on the web (Ngân sách, Tóm tắt, CSV, delete)
-- Current status: grilled 2026-12-24, no spec or code yet; production runs `e6ae499` (F11 S2)
-- Branch: `docs/f11-s3-grill` (docs only)
+- Current status: spec #29 published 2026-12-24 (feat-010), no code yet; production runs `e6ae499` (F11 S2)
+- Branch: `feat/010-web-settings` (feature entry only so far)
 
 ## Completed This Session
 
@@ -21,7 +21,7 @@
 
 ## Next Steps
 
-1. Owner merges the docs PR and runs `/to-spec` for F11 S3; then add the feature entry (feat-010)
-2. `/implement` S3 on a branch
+1. Owner reviews spec #29
+2. `/implement` #29 on `feat/010-web-settings`
 3. Owner tries S2 on the phone: fix a transaction in Khác, answer a Lương question, add and delete a Nhập tay
 4. After S3 ships: grill S4 (categories)

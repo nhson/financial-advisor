@@ -227,7 +227,7 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
   - *Gợi ý:* Bước tiếp in its own highlighted box.
   - *Cài đặt:* "Sắp có" list, the note, then the session card with Đăng xuất last.
   - *Wide screen:* sidebar and two-column Tổng quan from 900 px; phones keep the bottom tab bar. Font Be Vietnam Pro.
-- **Spec:** S1 is issue #22; S2 is issue #25.
+- **Spec:** S1 is issue #22; S2 is issue #25; S3 is issue #29.
 - **S1 details (round 3):** spec S1 only; S2 and S3 are grilled right before each.
   - *Tổng quan:* month pills (last 6 months, current selected); the month total; one bar per category, largest first, spent / budget (%) like /chi, neutral under 80%, amber 80–99%, red at 100%+, "chưa đặt" without a budget; 6 bars of monthly totals below; tapping a category opens Giao dịch filtered to it and the month.
   - *Gợi ý:* the same month pills; newest first with date, time and a label (Cảnh báo ngân sách / Tóm tắt hàng ngày / Tóm tắt hàng tuần); the text as sent. Empty: "Chưa có gợi ý nào trong tháng này. Gợi ý đến từ cảnh báo ngân sách và tóm tắt (/ngansach, /tomtat)."
