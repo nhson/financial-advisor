@@ -138,17 +138,31 @@ flowchart LR
 
 ### 5.4 Coach question (F1)
 
-Text → intent check (a command it maps to, else coach) → load last 20 `messages` → call Claude Sonnet with tools:
+Grilled 2026-12-24; not built yet. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
 
-| Tool | Returns |
+- **Scope of the first slice:** text questions on Telegram about Chi tiêu, Thu nhập, Ngân sách and Giao dịch, for any period with data. Goals, gold, deposit rates, tax and voice come with their own features; until then the coach says it cannot do that yet. Look only: for a change it points to the command or web page. Not on the web.
+- **Question or Nhập tay:** clear entries are saved at once, as now. A message with a number that also looks like a question ("?", "bao nhiêu", "có nên", "không", "chưa", "tháng 11", "top 5") goes to Haiku, which decides. Unsure: two buttons, Ghi khoản này and Trả lời câu hỏi, and nothing is saved until the tap. Text without a number that is not a pending answer goes to the coach. Before this, "tháng 11 tiêu bao nhiêu" was saved as 11.000đ of spending.
+- **Flow:** accept the update at once, answer in the background and ignore a repeated `update_id` (a slow reply could otherwise make Telegram resend it: two answers, paid twice). Show "đang nhập…", then one complete message. Aim: under 10 seconds; hard stop at 30.
+
+| Lookup (read-only) | Returns |
 | --- | --- |
-| `spending_by_category(month)` | totals per category, already net of Chuyển nội bộ and Hoàn tiền |
-| `spending_trend(months)` | monthly totals |
-| `recent_transactions(n, category?)` | masked list |
-| `budgets(month)`, `goals()` | limits, progress |
-| `prices(type)` | latest gold or deposit rates with `fetched_at` |
+| Chi tiêu | totals per category for a period, net of Chuyển nội bộ and Hoàn tiền |
+| Compare | Chi tiêu of two periods, with differences and percentages |
+| Thu nhập | income and Lương for a period |
+| Ngân sách | this month's limits, spent, left, and left per day |
+| Giao dịch | filtered by category, memo words, amount or date; at most 20, digits masked |
 
-The system prompt fixes the tone from the PRD: plain words, explain each financial term once, round amounts, add the education-only note on investing. Every number in the reply must come from a tool result; replies are checked in tests against fixture data.
+- **Not included:** the bank balance, which the bank does not always send.
+- **Amounts:** the app does all arithmetic. Before sending, every amount in the answer must match a lookup result (rounding allowed) or the question. Otherwise one retry, then the plain figures without AI wording.
+- **Advice:** "có nên mua…?" gets the effect on this month from Son's own numbers and a view on affordability; the decision stays with Son. Investing: concepts only, with the note "chỉ để học hỏi, không phải tư vấn đầu tư"; never names a stock, fund or coin to buy.
+- **Style:** "mình" and "bạn"; 2 to 5 sentences or a small list; rounded amounts (2,3 triệu) unless exact ones are asked for; a financial term is explained the first time; no scolding; says when there is little data.
+- **Unrelated questions:** a one-line refusal with two example money questions. General money questions ("quỹ khẩn cấp là gì?") are answered.
+- **Memory:** the last 20 messages of the past 24 hours, only questions and answers. `messages` rows are deleted after 30 days, and at once by `/xoadulieu`. No long-term notes about Son.
+- **Privacy:** totals first, single transactions only when asked about; long digit runs masked; `data_collection = "deny"` as for every LLM call. Memos can contain other people's names.
+- **Model:** chosen during the build by a blind comparison: about 20 sample questions on made-up data through Haiku 5.5 and Sonnet 5.6. Haiku if Son sees no clear difference, else Sonnet. Estimate per question: about 25đ and 500đ.
+- **Failure or timeout:** one more try within the 30 seconds, then "Mình chưa trả lời được lúc này. Thử lại sau ít phút, hoặc xem /chi và /ngansach." Never a late answer.
+- **Cost limits:** 100.000đ a month for all LLM use, from `llm_usage`; one message at 80%; at 100% the coach pauses until next month while recording and categorising go on. At most 30 questions a day.
+- **Not a Gợi ý:** an answer is a reply, not something the bot offers by itself, so it is not saved as one.
 
 ### 5.5 Manual and receipt entry (F3)
 
@@ -349,7 +363,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 2. **One process with a SQLite job table**, not Redis or a managed queue.
 3. **Ports-and-adapters layout** as in section 4.
 4. **Python libraries:** an ASGI framework (Starlette or FastAPI), python-telegram-bot in webhook mode mounted on our own route, `httpx` for SePay, OpenRouter and scrapers. Exact APIs not yet checked against current docs.
-5. **Models:** all through OpenRouter ([ADR 0002](adr/0002-goi-llm-qua-openrouter.md)): `anthropic/claude-haiku-5.5` for categorising (a free model can be listed first by env var), parsing, receipts and scam check; `anthropic/claude-sonnet-5.5` for coach chat.
+5. **Models:** all through OpenRouter ([ADR 0002](adr/0002-goi-llm-qua-openrouter.md)): `anthropic/claude-haiku-5.5` for categorising (a free model can be listed first by env var), parsing, receipts and scam check; the coach's model is chosen by comparing Haiku 5.5 and Sonnet 5.6 during the F1 build (5.4).
 
 ## 12. Open items to verify in M1
 

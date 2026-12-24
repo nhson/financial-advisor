@@ -37,7 +37,8 @@
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category); then delete the copy `/data/before-s4.db` on the server (real transactions; ask the owner first)
-6. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
+6. F1 coach: grilled (system design 5.4, ADR 0004); owner runs `/to-spec`
+7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
 
@@ -77,6 +78,7 @@
 - 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 - 2026-12-24 (F11 S3 grill): S3 = Ngân sách, Tóm tắt, CSV, delete; categories become S4; web budget changes confirm on the web only; delete is requested on the web and confirmed by typing XOÁ in Telegram ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
+- 2026-12-24 (F1 grill, ADR 0004): read-only coach on Telegram; the app does all arithmetic and checks amounts before sending; questions with numbers are no longer saved as entries; Haiku or Sonnet by blind comparison; 100.000đ a month LLM limit, 30 questions a day; answers are not Gợi ý
 - 2026-12-24 (F11 S4 grill): add, rename and hide categories on the web only; hide instead of delete; a rename covers past months; keywords follow the category; Khác is fixed; /xoadulieu returns to the 12 starters ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
