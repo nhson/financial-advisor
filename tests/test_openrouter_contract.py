@@ -5,6 +5,7 @@ recorded live responses after the first real call, as with the SePay fixtures.
 """
 
 import json
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -18,7 +19,10 @@ from financial_advisor.adapters.openrouter import (
     OpenRouterEntryParser,
     OpenRouterMessageReader,
 )
+from financial_advisor.app.lookups import BUDGET, COMPARE, INCOME, TRANSACTIONS
+from financial_advisor.app.lookups import SPENDING as SPENDING_LOOKUP
 from financial_advisor.ports import (
+    ChatLine,
     ClassificationRequest,
     ClassifierUnavailable,
     CoachModelUnavailable,
@@ -495,3 +499,39 @@ def test_coach_errors_are_unavailable(status: int) -> None:
 
 def test_coach_rejected_account_is_none() -> None:
     assert Harness(err(401)).coach().next_step(QUESTION, 20) is None
+
+
+def test_coach_sees_the_chat_before_with_numbers_masked() -> None:
+    h = Harness(ok(WANTS_LOOKUP))
+    chat = (ChatLine("question", "tháng này? 0123456789"), ChatLine("answer", "Bạn tiêu 45k."))
+    h.coach().next_step(replace(QUESTION, history=chat), 20)
+    user = h.sent()["messages"][1]["content"]
+    assert user.index("Thứ Bảy, 2026-12-19") < user.index("****6789") < user.index("Bạn tiêu 45k.")
+    assert user.index("Bạn tiêu 45k.") < user.index("Câu hỏi:") and "0123456789" not in user
+
+
+def test_the_real_lookups_fit_what_claude_accepts() -> None:
+    """Structured outputs on Claude 5.5 (docs read 2026-12-24): at most 16 fields with a union
+    type, every object closed with every field required, no keywords beyond these."""
+    h = Harness(ok(WANTS_LOOKUP))
+    real = (SPENDING_LOOKUP, COMPARE, INCOME, BUDGET, TRANSACTIONS)
+    h.coach().next_step(replace(QUESTION, lookups=real), 20)
+    unions = 0
+
+    def walk(schema: dict[str, Any]) -> None:
+        nonlocal unions
+        known = {"type", "properties", "required", "additionalProperties", "items", "anyOf"}
+        assert set(schema) <= known | {"enum", "description"}
+        unions += "anyOf" in schema or isinstance(schema.get("type"), list)
+        if schema.get("type") == "object":
+            assert schema["additionalProperties"] is False
+            assert schema["required"] == list(schema["properties"])
+        for inner in [
+            *schema.get("properties", {}).values(),
+            *schema.get("anyOf", []),
+            *([schema["items"]] if "items" in schema else []),
+        ]:
+            walk(inner)
+
+    walk(h.sent()["response_format"]["json_schema"]["schema"])
+    assert unions <= 4

@@ -2,6 +2,7 @@
 bot (Chi tiêu as in /chi and the alerts, Gợi ý as saved by ``save_and_send``). Read only."""
 
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -250,23 +251,40 @@ def overview(
     )
 
 
+@dataclass(frozen=True)
+class IncomeItem:
+    occurred_at: datetime
+    kind: Kind
+    amount: int
+
+
+def income_items(conn: sqlite3.Connection, user_id: int) -> list[IncomeItem]:
+    """The one Thu nhập query (web and coach): Lương and other Thu nhập, never Hoàn tiền or
+    Chuyển nội bộ."""
+    kinds = tuple(k.value for k in MONEY_IN_KINDS)
+    rows = conn.execute(
+        f"""SELECT kind, amount_vnd, occurred_at FROM transactions
+            WHERE user_id = ? AND direction = 'in' AND kind IN ({",".join("?" * len(kinds))})""",
+        (user_id, *kinds),
+    )
+    return [
+        IncomeItem(datetime.fromisoformat(r["occurred_at"]), Kind(r["kind"]), int(r["amount_vnd"]))
+        for r in rows
+    ]
+
+
 def _flow(
     conn: sqlite3.Connection, user_id: int, items: list[SpendingItem], months: list[str]
 ) -> tuple[list[FlowMonth], list[tuple[str, int]], dict[str, int]]:
     wanted = set(months)
     money_in = dict.fromkeys(months, 0)
     by_kind: dict[str, int] = {}
-    kinds = tuple(k.value for k in MONEY_IN_KINDS)
-    for r in conn.execute(
-        f"""SELECT kind, amount_vnd, occurred_at FROM transactions
-            WHERE user_id = ? AND direction = 'in' AND kind IN ({",".join("?" * len(kinds))})""",
-        (user_id, *kinds),
-    ):
-        m = vn_month(r["occurred_at"])
+    for income in income_items(conn, user_id):
+        m = month_of(income.occurred_at)
         if m in wanted:
-            money_in[m] += int(r["amount_vnd"])
-            name = KIND_LABELS[Kind(r["kind"])]
-            by_kind[name] = by_kind.get(name, 0) + int(r["amount_vnd"])
+            money_in[m] += income.amount
+            name = KIND_LABELS[income.kind]
+            by_kind[name] = by_kind.get(name, 0) + income.amount
     money_out = dict.fromkeys(months, 0)
     by_category: dict[str, int] = {}
     for item in items:
@@ -295,27 +313,13 @@ def transactions(
     shown: int,
 ) -> TxPage:
     kinds = {k.value for k in KIND_FILTERS.get(kind, KIND_FILTERS["all"])[1]}
-    wanted = fold(query)
-    rows = []
-    for r in conn.execute(
-        """SELECT id, source, direction, amount_vnd, content, occurred_at, category, kind,
-                  refund_category, asking_salary
-           FROM transactions WHERE user_id = ? ORDER BY occurred_at DESC, id DESC""",
-        (user_id,),
-    ):
-        if vn_month(r["occurred_at"]) != month:
-            continue
-        if kinds and r["kind"] not in kinds:
-            continue
-        if kind == "review" and not needs_review(r):
-            continue
-        shown_category = _category(r)
-        if category and not _in_category(r, category):
-            continue
-        memo = mask_digits(str(r["content"]))
-        if wanted and wanted not in fold(memo):
-            continue
-        rows.append((r, shown_category, memo))
+    rows = [
+        (r, shown_category, memo)
+        for r, shown_category, memo in matching(conn, user_id, category=category, words=query)
+        if vn_month(r["occurred_at"]) == month
+        and (not kinds or r["kind"] in kinds)
+        and (kind != "review" or needs_review(r))
+    ]
     counts_transfers = kind == "internal_transfer"
 
     def counted(r: sqlite3.Row) -> bool:
@@ -349,6 +353,23 @@ def transactions(
         else:
             days.append(TxDay(day_label, spent, [row]))
     return TxPage(days, len(rows), out_total, in_total, len(rows) > shown)
+
+
+def matching(
+    conn: sqlite3.Connection, user_id: int, *, category: str | None, words: str
+) -> Iterator[tuple[sqlite3.Row, str, str]]:
+    """Transactions, newest first, in ``category`` and with ``words`` in the memo (both
+    optional), each with its shown Danh mục or kind and its masked memo."""
+    wanted = fold(words)
+    for r in conn.execute(
+        """SELECT id, source, direction, amount_vnd, content, occurred_at, category, kind,
+                  refund_category, asking_salary
+           FROM transactions WHERE user_id = ? ORDER BY occurred_at DESC, id DESC""",
+        (user_id,),
+    ):
+        memo = mask_digits(str(r["content"]))
+        if (not category or _in_category(r, category)) and (not wanted or wanted in fold(memo)):
+            yield r, _category(r), memo
 
 
 def needs_review(r: sqlite3.Row) -> bool:

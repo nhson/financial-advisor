@@ -14,20 +14,21 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlite3 import Connection
 
-from financial_advisor.app.budgets import Outbox
+from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories
 from financial_advisor.app.inbox import Typed, wiped_since
 from financial_advisor.app.limits import QUESTIONS_A_DAY, Limits
 from financial_advisor.app.lookups import BadLookup, Lookups
 from financial_advisor.db import Database
-from financial_advisor.domain.amounts import group_digits, wrong_amounts
+from financial_advisor.domain.amounts import group_digits, stated_amounts, wrong_amounts
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_vnd
 from financial_advisor.domain.text import mask_digits
 from financial_advisor.ports import (
+    ChatLine,
     CoachModel,
     CoachModelUnavailable,
     CoachRequest,
@@ -43,6 +44,9 @@ CALL_SHARE = 0.4  # of the time, for one model call: a hung one leaves time for 
 MAX_CALLS = 4  # per question, retries and the rewrite included
 MAX_LOOKUPS = 12  # per question
 MAX_LENGTH = 3_500  # characters; Telegram takes 4096
+HISTORY_LINES = 20  # what the model sees of the chat before, at most
+HISTORY_WINDOW = timedelta(hours=24)
+CHAT_KEPT = timedelta(days=30)
 
 UNAVAILABLE_TEXT = (
     "Mình chưa trả lời được lúc này. Thử lại sau ít phút, hoặc xem /chi và /ngansach."
@@ -81,6 +85,7 @@ class Coach:
         clock: Callable[[], datetime],
         owner_id: Callable[[Connection], int],
         categories: Categories,
+        budgets: Budgets,
         model: CoachModel,
         limits: Limits,
     ) -> None:
@@ -91,7 +96,7 @@ class Coach:
         self.categories = categories
         self.model = model
         self.limits = limits
-        self.lookups = Lookups(db, clock, owner_id, categories)
+        self.lookups = Lookups(db, clock, owner_id, categories, budgets.this_month)
         self.answer_seconds = ANSWER_SECONDS
         self._waiting: deque[_Question] = deque()
         self._working = False
@@ -138,28 +143,33 @@ class Coach:
     # --- one question -------------------------------------------------------------------------
     def _answer(self, question: _Question) -> None:
         try:
-            text = self._compose(question)
+            answer = text = self._compose(question)
         except _OutOfTime:
             log.warning("coach: out of time")
-            text = UNAVAILABLE_TEXT
+            answer, text = None, UNAVAILABLE_TEXT
         except Exception:
             log.exception("coach failed")
-            text = UNAVAILABLE_TEXT
+            answer, text = None, UNAVAILABLE_TEXT
         # /xoadulieu runs under the same lock, so no answer can follow a wipe.
         with self.categories.steady:
             if text is None or self._wiped(question):
                 return
             if time.monotonic() > question.deadline:
-                text = UNAVAILABLE_TEXT
+                answer, text = None, UNAVAILABLE_TEXT
             try:
                 self.outbox.send(text)
             except Exception as exc:  # noqa: BLE001 - once more; Son is waiting for a reply
                 log.warning("answer not sent (%s), trying again", type(exc).__name__)
                 self.outbox.send(text)
+            if answer is not None and answer != UNAVAILABLE_TEXT:
+                self._remember(question, answer)
 
     def _compose(self, question: _Question) -> str | None:
         """The text to send; None when the data was wiped meanwhile."""
         asked = question.typed.text
+        history = self._history()
+        # What a planned amount can be: the coach passes one on, it never works one out.
+        stated = stated_amounts([asked, *(c.text for c in history if c.role == "question")])
         results: list[LookupResult] = []
         figures: list[str] = []
         correction: str | None = None
@@ -168,11 +178,12 @@ class Coach:
             if self._wiped(question):
                 return None
             request = CoachRequest(
-                question=mask_digits(group_digits(asked)),
+                question=_masked(asked),
                 today=self.clock().astimezone(VIETNAM).date(),
                 lookups=self.lookups.offered if call < MAX_CALLS else (),
                 results=tuple(results),
                 correction=correction,
+                history=history,
             )
             step = self._next_step(request, question)
             if step is None:
@@ -186,7 +197,7 @@ class Coach:
                     if len(results) >= MAX_LOOKUPS:
                         break
                     try:
-                        figures.append(found := self.lookups.run(wanted))
+                        figures.append(found := self.lookups.run(wanted, stated))
                     except BadLookup as exc:
                         found = f"Lỗi: {exc}"
                     results.append(LookupResult(wanted, found))
@@ -242,6 +253,40 @@ class Coach:
             return None
         return None if step.answer and len(step.answer) > MAX_LENGTH else step
 
+    # --- the chat ------------------------------------------------------------------------------
+    def _history(self) -> tuple[ChatLine, ...]:
+        """The last questions and answers, for follow-ups like "còn tháng trước thì sao?"."""
+        since = (self.clock() - HISTORY_WINDOW).isoformat()
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                """SELECT role, text FROM messages WHERE user_id = ? AND created_at >= ?
+                   ORDER BY id DESC LIMIT ?""",
+                (self.owner_id(conn), since, HISTORY_LINES),
+            ).fetchall()
+        return tuple(ChatLine(r["role"], str(r["text"])) for r in reversed(rows))
+
+    def _remember(self, question: _Question, answer: str) -> None:
+        now = self.clock().isoformat()
+        lines = (ChatLine("question", _masked(question.typed.text)), ChatLine("answer", answer))
+        with self.db.connect() as conn:
+            user_id = self.owner_id(conn)
+            conn.executemany(
+                "INSERT INTO messages (user_id, role, text, created_at) VALUES (?, ?, ?, ?)",
+                [(user_id, line.role, line.text, now) for line in lines],
+            )
+
+    def clean_up(self) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "DELETE FROM messages WHERE created_at < ?",
+                ((self.clock() - CHAT_KEPT).isoformat(),),
+            )
+
     def _wiped(self, question: _Question) -> bool:
         with self.db.connect() as conn:
             return wiped_since(conn, self.owner_id(conn), question.typed.since)
+
+
+def _masked(text: str) -> str:
+    """As the model may see it: no account numbers, but amounts stay readable."""
+    return mask_digits(group_digits(text))

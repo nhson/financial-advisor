@@ -31,6 +31,12 @@ _IN_WORDS = re.compile(
     r"\b(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|lăm|mốt|trăm|chục|vài|mấy|nửa)"
     rf"\s+(?:{_TY}|{_TRIEU}|{_NGHIN}|{_DONG})(?!\w)"
 )
+_DIGITS = ("một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
+# A number word right before a unit; not the end of a longer one ("hai mươi lăm triệu").
+_ONE_WORD = re.compile(
+    rf"(?<!mười )(?<!mươi )(?<!trăm )(?<!linh )\b(?:{'|'.join(_DIGITS)})"
+    rf"(?=\s+(?:(?:trăm|chục)\s+)?(?:{_TY}|{_TRIEU}|{_NGHIN})(?!\w))"
+)
 # Numbers that are no money: a masked account, a date, a month, a percentage.
 _NOT_MONEY = re.compile(
     r"\*{4}\d{4}(?!\d)"
@@ -56,13 +62,27 @@ class _Amount:
 def wrong_amounts(answer: str, sources: Iterable[str]) -> list[str]:
     """The amounts in ``answer``, as written, that no amount in ``sources`` accounts for."""
     known = {
-        reading.value for source in sources for a in _amounts(source) for reading in a.readings
+        reading.value
+        for source in sources
+        for a in _amounts(_words_to_digits(source))
+        for reading in a.readings
     }
     return [
         a.text
         for a in _amounts(answer)
         if not any(_accounts_for(value, reading) for reading in a.readings for value in known)
     ]
+
+
+def stated_amounts(texts: Iterable[str]) -> set[int]:
+    """Every whole amount Son wrote, small ones in words included ("năm triệu")."""
+    values = {r.value for t in texts for a in _amounts(_words_to_digits(t)) for r in a.readings}
+    return {int(v) for v in values if v == int(v)}
+
+
+def _words_to_digits(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).lower()
+    return _ONE_WORD.sub(lambda m: str(_DIGITS.index(m.group()) + 1), text)
 
 
 def group_digits(text: str) -> str:
