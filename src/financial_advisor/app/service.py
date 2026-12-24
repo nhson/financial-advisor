@@ -410,14 +410,15 @@ class App:
     # --- F3: Nhập tay ------------------------------------------------------------------------
     def _on_plain_text(self, text: str) -> None:
         """A delete confirmation, a budget amount, a Nhập tay entry, or anything else (help)."""
-        waiting = self._take_pending()  # any text ends a wait; an expired one is ignored
-        if waiting == "delete_all":
-            self._log_interaction("message")  # before a wipe, which clears the log too
-            self._answer_delete(text)
-            return
-        if waiting and self.budgets.answer_wait(waiting, text):
-            self._log_interaction("message")
-            return
+        with self.categories.steady:  # a budget wait holds a name
+            waiting = self._take_pending()  # any text ends a wait; an expired one is ignored
+            if waiting == "delete_all":
+                self._log_interaction("message")  # before a wipe, which clears the log too
+                self._answer_delete(text)
+                return
+            if waiting and self.budgets.answer_wait(waiting, text):
+                self._log_interaction("message")
+                return
         result = self._read_entries(text)
         if isinstance(result, list):
             self._log_interaction("manual_entry")
@@ -472,27 +473,28 @@ class App:
             ids.append(tx_id)
             if failed:
                 unclassified.add(tx_id)
-        rows = self._rows_by_id(ids)
-        message_id = self.messenger.send_message(
-            self.config.owner_telegram_id,
-            self._render_entries(rows, unclassified),
-            self._entries_keyboard(rows, first=True),
-        )
-        with self.db.connect() as conn:
-            conn.executemany(
-                "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
-                [(message_id, i) for i in ids],
+        with self.categories.steady:
+            rows = self._rows_by_id(ids)
+            message_id = self.messenger.send_message(
+                self.config.owner_telegram_id,
+                self._render_entries(rows, unclassified),
+                self._entries_keyboard(rows, first=True),
             )
-        # One check per category, after the reply, with an entry from this month if it has one
-        # (a back-dated entry in the same message must not hide this month's alert).
-        this_month = month_of(self.clock())
-        checks: dict[str, datetime] = {}
-        for row in rows:
-            if category := _spending_category(row):
-                if category not in checks or month_of(_at(row)) == this_month:
-                    checks[category] = _at(row)
-        for category, occurred_at in checks.items():
-            self.budgets.spending_went_up(category, occurred_at)
+            with self.db.connect() as conn:
+                conn.executemany(
+                    "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
+                    [(message_id, i) for i in ids],
+                )
+            # One check per category, after the reply, with an entry from this month if it has one
+            # (a back-dated entry in the same message must not hide this month's alert).
+            this_month = month_of(self.clock())
+            checks: dict[str, datetime] = {}
+            for row in rows:
+                if category := _spending_category(row):
+                    if category not in checks or month_of(_at(row)) == this_month:
+                        checks[category] = _at(row)
+            for category, occurred_at in checks.items():
+                self.budgets.spending_went_up(category, occurred_at)
 
     def _categorise_or_khac(
         self, entry: Entry, rules: list[Rule], choices: Choices
@@ -781,12 +783,13 @@ class App:
         elif action == "ref" and row["direction"] == "in":
             self._edit(row, self.categories.keyboard(f"refcat:{tx_id}:"))
         elif action in ("setcat", "refcat") and len(parts) == 2:
-            category = self.categories.by_ref(parts[1])
-            if category is not None:
-                change = TxChange.CATEGORY if action == "setcat" else TxChange.REFUND
-                self.change_transaction(tx_id, change, category)
-            else:  # hidden since: offer what can be chosen now
-                self._edit(row, self.categories.keyboard(f"{action}:{tx_id}:"))
+            with self.categories.steady:
+                category = self.categories.by_ref(parts[1])
+                if category is not None:
+                    change = TxChange.CATEGORY if action == "setcat" else TxChange.REFUND
+                    self.change_transaction(tx_id, change, category)
+                else:  # hidden since: offer what can be chosen now
+                    self._edit(row, self.categories.keyboard(f"{action}:{tx_id}:"))
         elif action == "int":
             self.change_transaction(tx_id, TxChange.INTERNAL_TRANSFER)
         elif action == "sal" and len(parts) == 2:
@@ -802,10 +805,14 @@ class App:
 
     def hide_category(self, category: Category) -> str | None:
         """Ẩn: its Ngân sách goes from this month on, then it leaves every picker."""
-        budget = next((b for b in self.budgets.this_month() if b.category == category.name), None)
-        if budget is not None and budget.limit is not None:
-            self.budgets.set_limit(category.name, 0)
-        return self.categories.hide(category)
+        with self.categories.steady:
+            now = self.categories.get(category.id)
+            if now is None or now.hidden:
+                return None
+            budget = next((b for b in self.budgets.this_month() if b.category == now.name), None)
+            if budget is not None and budget.limit is not None:
+                self.budgets.set_limit(now.name, 0)
+            return self.categories.hide(now)
 
     def change_transaction(
         self, tx_id: int, change: TxChange, category: str | None = None
@@ -813,47 +820,49 @@ class App:
         """Apply Son's answer: kind and categories, the Quy tắc phân loại it teaches (never for
         a Hoàn tiền), a silent redraw of the Telegram message, and the budget re-check for every
         category whose Chi tiêu may have gone up. None when it does not apply to this one."""
-        row = self._owned_transaction(tx_id)
-        if row is None:
-            return None
-        kind, outcome, direction = CHANGES[change]
-        if direction is not None and row["direction"] != direction:
-            return None
-        needs_category = change in (TxChange.CATEGORY, TxChange.REFUND)
-        if needs_category and category not in self.categories.names():
-            return None
-        if row["kind"] == Kind.REFUND.value and row["refund_category"]:
-            left_refund: str | None = str(row["refund_category"])
-        else:
-            left_refund = None
-        self._set_kind(
-            tx_id,
-            kind=kind,
-            category=category if change is TxChange.CATEGORY else None,
-            refund_category=category if change is TxChange.REFUND else None,
-        )
-        learned = outcome is not None and self._learn(
-            row, outcome, category if change is TxChange.CATEGORY else None
-        )
-        raised = [category] if change is TxChange.CATEGORY and category else []
-        updated = self._owned_transaction(tx_id)
-        assert updated is not None
-        self._redraw(updated)
-        if left_refund and (
-            updated["kind"] != Kind.REFUND.value or updated["refund_category"] != left_refund
-        ):
-            raised.append(left_refund)  # the refund no longer lowers that category
-        for name in raised:
-            self.budgets.spending_went_up(name, _at(updated))
-        return Changed(self._label(updated), learned)
+        with self.categories.steady:
+            row = self._owned_transaction(tx_id)
+            if row is None:
+                return None
+            kind, outcome, direction = CHANGES[change]
+            if direction is not None and row["direction"] != direction:
+                return None
+            needs_category = change in (TxChange.CATEGORY, TxChange.REFUND)
+            if needs_category and category not in self.categories.names():
+                return None
+            if row["kind"] == Kind.REFUND.value and row["refund_category"]:
+                left_refund: str | None = str(row["refund_category"])
+            else:
+                left_refund = None
+            self._set_kind(
+                tx_id,
+                kind=kind,
+                category=category if change is TxChange.CATEGORY else None,
+                refund_category=category if change is TxChange.REFUND else None,
+            )
+            learned = outcome is not None and self._learn(
+                row, outcome, category if change is TxChange.CATEGORY else None
+            )
+            raised = [category] if change is TxChange.CATEGORY and category else []
+            updated = self._owned_transaction(tx_id)
+            assert updated is not None
+            self._redraw(updated)
+            if left_refund and (
+                updated["kind"] != Kind.REFUND.value or updated["refund_category"] != left_refund
+            ):
+                raised.append(left_refund)  # the refund no longer lowers that category
+            for name in raised:
+                self.budgets.spending_went_up(name, _at(updated))
+            return Changed(self._label(updated), learned)
 
     def delete_manual_entry(self, tx_id: int) -> str | None:
         """Xoá a Nhập tay ("Đã xoá: …"), or None: bank transactions would come back with
         reconciliation, so they cannot be deleted."""
-        row = self._owned_transaction(tx_id)
-        if row is None or row["source"] != MANUAL:
-            return None
-        return self._delete_entry(row)
+        with self.categories.steady:
+            row = self._owned_transaction(tx_id)
+            if row is None or row["source"] != MANUAL:
+                return None
+            return self._delete_entry(row)
 
     def add_manual_entry(self, new: NewEntry) -> Added:
         """A Nhập tay from the web: categorised as a typed one when Tự động; an explicit choice
@@ -878,14 +887,15 @@ class App:
             refund_category=refund_category,
             in_list=False,
         )
-        self._log_interaction("manual_entry")
-        row = self._owned_transaction(tx_id)
-        assert row is not None
-        outcome = CHANGES[new.choice][1] if new.choice is not None else None
-        learned = outcome is not None and self._learn(row, outcome, new.category)
-        if category := _spending_category(row):
-            self.budgets.spending_went_up(category, _at(row))
-        return Added(tx_id, self._label(row), learned, unclassified)
+        with self.categories.steady:
+            self._log_interaction("manual_entry")
+            row = self._owned_transaction(tx_id)
+            assert row is not None
+            outcome = CHANGES[new.choice][1] if new.choice is not None else None
+            learned = outcome is not None and self._learn(row, outcome, row["category"])
+            if category := _spending_category(row):
+                self.budgets.spending_went_up(category, _at(row))
+            return Added(tx_id, self._label(row), learned, unclassified)
 
     def log_web_edit(self) -> None:
         self._log_interaction("web_edit")
@@ -1302,23 +1312,25 @@ class App:
     # --- messages to Son ---------------------------------------------------------------------
     def _notify(self, tx_id: int) -> None:
         """Send the transaction message once (safe to call again after a failed send)."""
-        with self.db.connect() as conn:
-            row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
-        if row is None:
-            return
-        if not row["notified"]:
-            silent = bool(row["learned"]) or self._quiet_now()
-            message_id = self.messenger.send_message(
-                self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
-            )
+        with self.categories.steady:
             with self.db.connect() as conn:
-                conn.execute(
-                    "UPDATE transactions SET notified = 1, telegram_message_id = ? WHERE id = ?",
-                    (message_id, tx_id),
+                row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+            if row is None:
+                return
+            if not row["notified"]:
+                silent = bool(row["learned"]) or self._quiet_now()
+                message_id = self.messenger.send_message(
+                    self.config.owner_telegram_id, self._render(row), self._keyboard(row), silent
                 )
-        # Also on a retry after the message went out: an alert that failed to send comes now.
-        if category := _spending_category(row):
-            self.budgets.spending_went_up(category, _at(row))
+                with self.db.connect() as conn:
+                    conn.execute(
+                        """UPDATE transactions SET notified = 1, telegram_message_id = ?
+                           WHERE id = ?""",
+                        (message_id, tx_id),
+                    )
+            # Also on a retry after the message went out: an alert that failed to send comes now.
+            if category := _spending_category(row):
+                self.budgets.spending_went_up(category, _at(row))
 
     @staticmethod
     def _label(row: sqlite3.Row) -> str:

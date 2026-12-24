@@ -188,12 +188,24 @@ MIGRATIONS: list[str] = [
     """,
     # 6 (feat-012, F11 S4 categories): which starter a category came from (built-in keywords and
     # icon follow it, not the name; NULL: added by Son), hidden ones, a chosen icon. Until now
-    # every category is a starter under its own name.
+    # every category is a starter under its own name. The table is rebuilt for AUTOINCREMENT:
+    # Telegram buttons carry ids, so the id of a deleted category must never come back.
     """
-    ALTER TABLE categories ADD COLUMN starter TEXT;
-    ALTER TABLE categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE categories ADD COLUMN icon TEXT;
-    UPDATE categories SET starter = name_vi;
+    CREATE TABLE new_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name_vi TEXT NOT NULL,
+        keywords TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL,
+        starter TEXT,
+        hidden INTEGER NOT NULL DEFAULT 0,
+        icon TEXT,
+        UNIQUE (user_id, name_vi)
+    );
+    INSERT INTO new_categories (id, user_id, name_vi, keywords, position, starter)
+        SELECT id, user_id, name_vi, keywords, position, name_vi FROM categories;
+    DROP TABLE categories;
+    ALTER TABLE new_categories RENAME TO categories;
     """,
 ]
 
@@ -222,5 +234,8 @@ class Database:
             current = row[0] or 0
             for version, sql in enumerate(MIGRATIONS, start=1):
                 if version > current:
-                    conn.executescript(sql)
-                    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
+                    # All or nothing: interrupted half-way, the next start does it again.
+                    conn.executescript(
+                        f"BEGIN IMMEDIATE;{sql};"
+                        f"INSERT INTO schema_version (version) VALUES ({version});COMMIT;"
+                    )

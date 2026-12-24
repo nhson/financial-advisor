@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from financial_advisor.app.categories import BUDGET_WAIT, Categories
+from financial_advisor.app.categories import BUDGET_WAIT, Categories, match_name
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import (
@@ -26,7 +26,6 @@ from financial_advisor.domain.budgets import (
 )
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_vnd
-from financial_advisor.domain.text import fold
 from financial_advisor.ports import Button, Keyboard, Messenger
 
 WAIT_WINDOW = timedelta(minutes=5)
@@ -84,19 +83,19 @@ class Budgets:
         if not args.strip():
             self._send(self._view_text(), self._category_keyboard())
             return
-        tokens = args.split()
-        amount, words = None, tokens
-        for n in (2, 1):  # "3tr 5" and "3 triệu" are one amount
-            if len(tokens) > n and (found := read_amount(" ".join(tokens[-n:]))) is not None:
-                amount, words = found, tokens[:-n]
-                break
-        category = self._match_category(" ".join(words))
-        if category is None:
+        with self.categories.steady:
+            names = self.categories.names()
+            if category := match_name(args, names):  # first: a name may end in a number
+                self._ask(category)
+                return
+            tokens = args.split()
+            for n in (2, 1):  # "3tr 5" and "3 triệu" are one amount
+                amount = read_amount(" ".join(tokens[-n:])) if len(tokens) > n else None
+                category = match_name(" ".join(tokens[:-n]), names)
+                if amount is not None and category is not None:
+                    self._set(category, amount)
+                    return
             self._send(UNKNOWN_CATEGORY_TEXT, self._category_keyboard())
-        elif amount is None:
-            self._ask(category)
-        else:
-            self._set(category, amount)
 
     def command_chi(self) -> None:
         month = self._month()
@@ -105,11 +104,12 @@ class Budgets:
     def on_button(self, action: str, rest: str, message_id: int) -> bool:
         """Handle a budget button; False if it is not one."""
         if action == "bud":
-            category = self.categories.by_ref(rest)
-            if category is None:  # hidden since: offer what can be chosen now
-                self._send(UNKNOWN_CATEGORY_TEXT, self._category_keyboard())
-            else:
-                self._ask(category)
+            with self.categories.steady:
+                category = self.categories.by_ref(rest)
+                if category is None:  # hidden since: offer what can be chosen now
+                    self._send(UNKNOWN_CATEGORY_TEXT, self._category_keyboard())
+                else:
+                    self._ask(category)
             return True
         if action == "chi":
             if len(rest) == 7 and rest[4] == "-":
@@ -129,7 +129,8 @@ class Budgets:
         return True
 
     def spending_went_up(self, category: str, occurred_at: datetime) -> None:
-        """A change added spending to ``category``: alert if it crossed 80% or 100% this month."""
+        """A change added spending to ``category``: alert if it crossed 80% or 100% this month.
+        ``category`` must be its name now: the caller holds ``categories.steady``."""
         month = self._month()
         if month_of(occurred_at) != month:
             return  # past months never alert
@@ -187,44 +188,33 @@ class Budgets:
         confirms it, or None for an unknown Danh mục (nothing changes). It applies from this
         month on; past months keep their limit. Thresholds already passed under the new limit
         count as alerted, those still ahead re-arm."""
-        if category not in self.categories.names():
-            return None
-        month = self._month()
-        with self.db.connect() as conn:
-            user_id = self.owner_id(conn)
-            conn.execute(
-                """INSERT INTO budgets (user_id, category, month, limit_vnd) VALUES (?, ?, ?, ?)
-                   ON CONFLICT (user_id, category, month) DO UPDATE SET
-                       limit_vnd = excluded.limit_vnd""",
-                (user_id, category, month, amount),
-            )
-            conn.execute(
-                "DELETE FROM budget_alerts WHERE user_id = ? AND category = ? AND month = ?",
-                (user_id, category, month),
-            )
-            if amount == 0:
-                text = f"Đã bỏ ngân sách {category}."
-            else:
-                spent = spending_by_category(conn, user_id, month).get(category, 0)
-                state = status(spent, amount)
-                _mark(conn, user_id, category, month, up_to=state.reached)
-                text = (
-                    f"Ngân sách {category}: {format_vnd(amount)}/tháng. "
-                    f"Tháng này đã chi {format_vnd(max(0, spent))} ({state.percent}%)."
+        with self.categories.steady:
+            if category not in self.categories.names():
+                return None
+            month = self._month()
+            with self.db.connect() as conn:
+                user_id = self.owner_id(conn)
+                conn.execute(
+                    """INSERT INTO budgets (user_id, category, month, limit_vnd) VALUES (?, ?, ?, ?)
+                       ON CONFLICT (user_id, category, month) DO UPDATE SET
+                           limit_vnd = excluded.limit_vnd""",
+                    (user_id, category, month, amount),
                 )
-        return text
-
-    def _match_category(self, words: str) -> str | None:
-        """Whole name or the part before "/", ignoring accents and case; None unless exactly one."""
-        wanted = " ".join(fold(words).split())
-        if not wanted:
-            return None
-        found = [
-            name
-            for name in self.categories.names()
-            if wanted in (_folded(name), _folded(name.split("/")[0]))
-        ]
-        return found[0] if len(found) == 1 else None
+                conn.execute(
+                    "DELETE FROM budget_alerts WHERE user_id = ? AND category = ? AND month = ?",
+                    (user_id, category, month),
+                )
+                if amount == 0:
+                    text = f"Đã bỏ ngân sách {category}."
+                else:
+                    spent = spending_by_category(conn, user_id, month).get(category, 0)
+                    state = status(spent, amount)
+                    _mark(conn, user_id, category, month, up_to=state.reached)
+                    text = (
+                        f"Ngân sách {category}: {format_vnd(amount)}/tháng. "
+                        f"Tháng này đã chi {format_vnd(max(0, spent))} ({state.percent}%)."
+                    )
+            return text
 
     # --- texts ------------------------------------------------------------------------------
     def this_month(self) -> list[CategoryBudget]:
@@ -306,10 +296,6 @@ class Budgets:
 
     def _category_keyboard(self) -> Keyboard:
         return self.categories.keyboard("bud:")
-
-
-def _folded(text: str) -> str:
-    return " ".join(fold(text).split())
 
 
 def spending_by_category(conn: sqlite3.Connection, user_id: int, month: str) -> dict[str, int]:

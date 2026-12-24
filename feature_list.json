@@ -120,8 +120,8 @@
       "dependencies": [
         "feat-010"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-24: ./init.sh green, 518 tests (49 in tests/test_web_categories.py: upgrade of a schema-5 database, interrupted upgrade, renames during sends and LLM calls, old and new buttons, wipe); pages checked in a browser at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
     }
   ]
 }

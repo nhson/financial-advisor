@@ -5,6 +5,7 @@ The clock starts at 10:00 on Saturday 19/12/2026.
 
 import html as entities
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +92,12 @@ def old_database(path: Path) -> None:
                VALUES (1, 'memo_keyword', 'quan ba ghien', 'category', 'Giải trí', '2026-12-18')"""
         )
         conn.execute("INSERT INTO budgets VALUES (1, 'Cà phê', '2026-11', 500000)")
+        conn.execute(
+            """INSERT INTO suggestions (user_id, source, text, month, category, threshold,
+                   created_at)
+               VALUES (1, 'budget_alert', 'Cà phê: đã chi 400.000đ', '2026-12', 'Cà phê', 80,
+                   '2026-12-18T03:00:00+00:00')"""
+        )
 
 
 @pytest.fixture
@@ -105,6 +112,8 @@ def test_the_upgrade_changes_nothing_son_can_see(upgraded: Harness) -> None:
     assert picker(h) == STARTERS
     assert "• Cà phê: 25.000đ / 500.000đ (5%)" in say(h, "/ngansach")[0].text
     assert [r["Danh mục"] for r in h.export_rows()] == ["Cà phê", ""]
+    h.web_login()
+    assert "Cà phê: đã chi 400.000đ" in text_of(h.page("/", tab="tips").text)
     learned = h.bank(content="QUAN BA GHIEN")
     assert "Giải trí" in learned.text and learned.silent
 
@@ -598,3 +607,148 @@ def test_session_csrf_back_and_log(h: Harness) -> None:
     for path in (f"{PAGE}/new", f"{PAGE}/{category}"):
         assert h.web_post(path, {"action": "hide"}, csrf=csrf).status_code == 401
     assert picker(h) == [*STARTERS[:-1], "Du lịch", "Khác"]
+
+
+# --- found in review: interrupted upgrades, changes at the same moment, awkward names ------------
+
+
+def test_an_interrupted_upgrade_starts_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_database(tmp_path / "app.db")
+    with monkeypatch.context() as patch:
+        broken = [*storage.MIGRATIONS[:5], storage.MIGRATIONS[5] + "\nSELECT * FROM nowhere;"]
+        patch.setattr(storage, "MIGRATIONS", broken)
+        with pytest.raises(Exception, match="nowhere"):
+            make_harness(tmp_path)
+
+    h = make_harness(tmp_path)
+
+    assert picker(h) == STARTERS
+    assert len(h.export_rows()) == 2
+
+
+def test_the_upgraded_database_renames_and_restarts(upgraded: Harness) -> None:
+    h = upgraded
+    h.web_login()
+    edit(h, "Cà phê", "Đồ uống")
+    add(h, "Du lịch")
+    h.app.setup()
+
+    assert picker(h) == ["Ăn uống", "Đồ uống", *STARTERS[2:-1], "Du lịch", "Khác"]
+    press(h, "setcat:1:1", 501)  # its old place still means the renamed one
+    assert "Đồ uống" in h.messenger.last_edit().text
+    press(h, "setcat:1:11", 501)
+    assert "Khác" in h.messenger.last_edit().text
+    press(h, "refcat:2:1", 502)
+    assert "Hoàn tiền · Đồ uống" in h.messenger.last_edit().text
+    press(h, "bud:1")
+    assert h.messenger.last().text.startswith("Ngân sách Đồ uống mỗi tháng?")
+    hide(h, "Đồ uống")
+    press(h, "refcat:2:1", 502)
+    assert "Đồ uống" not in labels(h.messenger.last_edit())
+
+
+def rename_while_sending(h: Harness, part: str, old: str, new: str) -> threading.Thread:
+    """Son renames on the web at the very moment a message with ``part`` goes to Telegram."""
+    data = {"csrf": h.csrf(), "action": "save", "name": new, "icon": "", "back": PAGE}
+    url = f"{PAGE}/{ids(h)[old]}"
+    rename = threading.Thread(target=lambda: h.client.post(url, data=data, follow_redirects=False))
+    send = h.messenger.send_message
+
+    def sending(chat_id: int, text: str, *args: Any) -> int:
+        if part in text:
+            h.messenger.send_message = send  # type: ignore[method-assign]
+            rename.start()
+            rename.join(timeout=0.3)
+        return send(chat_id, text, *args)
+
+    h.messenger.send_message = sending  # type: ignore[method-assign,assignment]
+    return rename
+
+
+def test_a_rename_while_an_alert_is_sent_does_not_repeat_it(h: Harness) -> None:
+    say(h, "/ngansach ca phe 100k")
+    h.web_login()
+    rename = rename_while_sending(h, "Cà phê: đã chi", "Cà phê", "Đồ uống")
+    say(h, "cafe 85k")
+    rename.join()
+
+    assert "Đồ uống" in picker(h)
+    assert len(say(h, "cafe 1k")) == 1
+
+
+@pytest.mark.parametrize("source", ["typed", "bank"])
+def test_a_rename_while_the_reply_is_sent_does_not_lose_the_alert(h: Harness, source: str) -> None:
+    say(h, "/ngansach ca phe 100k")
+    h.web_login()
+    before = len(h.messenger.sent)
+    if source == "typed":
+        rename = rename_while_sending(h, "Đã ghi", "Cà phê", "Đồ uống")
+        say(h, "cafe 85k")
+    else:
+        rename = rename_while_sending(h, "−85.000đ", "Cà phê", "Đồ uống")
+        assert h.post_sepay(h.sepay_payload(transferAmount=85_000)).status_code == 200
+        h.app.run_jobs()
+    rename.join()
+
+    assert "Đồ uống" in picker(h)
+    alerts = [s.text for s in h.messenger.sent[before:] if "đã chi 85.000đ" in s.text]
+    assert len(alerts) == 1
+
+
+def test_a_button_from_before_a_wipe_is_not_another_category(h: Harness) -> None:
+    h.web_login()
+    add(h, "Du lịch")
+    (message,) = say(h, "/ngansach")
+    say(h, "/xoadulieu")
+    say(h, "XOÁ")
+    h.web_login()
+    add(h, "Thú cưng")
+
+    h.tap(message, "Du lịch")
+
+    assert "Mình chưa rõ danh mục nào" in h.messenger.last().text
+
+
+def test_the_shortcut_with_awkward_names(h: Harness) -> None:
+    h.web_login()
+    add(h, "Đi chợ")
+    add(h, "Quỹ 2025")
+
+    assert "Ngân sách Đi chợ: 1.000.000đ" in say(h, "/ngansach di cho 1tr")[0].text
+    assert "Ngân sách Quỹ 2025: 1.000.000đ" in say(h, "/ngansach quy 2025 1tr")[0].text
+    assert "Ngân sách Quỹ 2025 mỗi tháng?" in say(h, "/ngansach quy 2025")[0].text
+    assert "Đã có danh mục Cà phê." in refused(add(h, "Cà-phê"))
+    assert "Đã có danh mục Khác." in refused(add(h, "Khác\u200b"))
+    landed(h, add(h, "🐶"))
+    assert "🐶" in picker(h)
+
+
+def test_no_name_blocks_the_wipe(h: Harness) -> None:
+    h.web_login()
+    edit(h, "Giáo dục", f"tmp {ids(h)['Cà phê']}")
+    say(h, "/xoadulieu")
+
+    assert "Đã xoá toàn bộ dữ liệu" in say(h, "XOÁ")[0].text
+    assert picker(h) == STARTERS
+
+
+def test_each_refusal_sits_where_it_belongs(h: Harness) -> None:
+    h.web_login()
+
+    name, icon = add(h, "luong").text, add(h, "Du lịch", icon="bomb").text
+
+    assert 'id="name-err"' in name and 'id="icon-err"' not in name
+    assert 'id="icon-err"' in icon and 'id="name-err"' not in icon
+
+
+def test_a_stale_transaction_form_says_why_nothing_changed(h: Harness) -> None:
+    say(h, "cafe 45k")
+    h.web_login()
+    hide(h, "Di chuyển")
+    tx = re.findall(r'href="/tx/(\d+)', h.page("/", tab="tx").text)[0]
+
+    stale = h.web_post(f"/tx/{tx}", {"action": "category", "category": "Di chuyển"})
+
+    assert "Chọn một danh mục trong danh sách." in landed(h, stale)

@@ -44,6 +44,7 @@ LEARNED = " · lần sau mình nhớ"
 UNCLASSIFIED = " (chưa phân loại được, chọn danh mục bên dưới)"
 NOT_FOUND = "Không tìm thấy giao dịch"
 NO_CATEGORY = "Không tìm thấy danh mục"
+UNKNOWN_CATEGORY = "Chọn một danh mục trong danh sách."
 SETTINGS = "/?tab=settings"
 BUDGETS = "/settings/budgets"
 CATEGORIES = "/settings/categories"
@@ -371,7 +372,10 @@ def web_routes(app: App) -> list[Route]:
             app.change_transaction(tx_id, change, form.get("category") or None) if change else None
         )
         if changed is None:
-            return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}")
+            stale = change in (TxChange.CATEGORY, TxChange.REFUND)  # a Danh mục hidden since
+            return _redirect(
+                f"/tx/{tx_id}?back={quote(back, safe='')}", UNKNOWN_CATEGORY if stale else None
+            )
         app.log_web_edit()
         verb = "Đã đổi sang" if change is TxChange.CATEGORY else "Đã ghi là"
         return _redirect(back, f"{verb} {changed.label}" + (LEARNED if changed.learned else ""))
@@ -501,19 +505,19 @@ def web_routes(app: App) -> list[Route]:
         category: Category | None,
         back: str,
         session: Session,
-        typed: tuple[str, str] | None = None,
+        typed: Typed | None = None,
         refused: Refused | None = None,
     ) -> Response:
         """The form to add one (``category`` None) or change one."""
-        saved = (category.name, category.icon or "") if category else ("", "")
-        name, icon = typed if typed is not None else saved
+        if typed is None:
+            typed = Typed(category.name, category.icon or "") if category else Typed("", "")
         return _html(
             "category.html",
             status=400 if refused else 200,
             category=category,
             default_look=look(replace(category, icon=None)) if category else TAG,
-            name=name,
-            icon=icon,
+            name=typed.name,
+            icon=typed.icon,
             limit=NAME_LIMIT,
             back=back,
             csrf=session.csrf,
@@ -525,10 +529,8 @@ def web_routes(app: App) -> list[Route]:
 
     def add_category(request: Request, form: dict[str, str], session: Session) -> Response:
         back = _back(form.get("back"), CATEGORIES)
-        typed = form.get("name", "").strip(), form.get("icon", "")
-        if typed[1] and typed[1] not in CHOSEN_ICONS:
-            return category_form(None, back, session, typed, Refused(UNKNOWN_ICON))
-        done = app.categories.add(typed[0], typed[1] or None)
+        typed = Typed(form.get("name", "").strip(), form.get("icon", ""))
+        done = typed.refused or app.categories.add(typed.name, typed.icon or None)
         if isinstance(done, Refused):
             return category_form(None, back, session, typed, done)
         app.log_web_edit()
@@ -551,18 +553,15 @@ def web_routes(app: App) -> list[Route]:
         category = changeable(request)
         if category is None:
             return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
-        typed: tuple[str, str] | None = None
+        typed: Typed | None = None
         done: str | Refused | None = None
         if form.get("action") == "hide":
             done = app.hide_category(category)
         elif form.get("action") == "show":
             done = app.categories.show(category)
         elif form.get("action") == "save":
-            typed = form.get("name", "").strip(), form.get("icon", "")
-            if typed[1] and typed[1] not in CHOSEN_ICONS:
-                done = Refused(UNKNOWN_ICON)
-            else:
-                done = app.categories.save(category, typed[0], typed[1] or None)
+            typed = Typed(form.get("name", "").strip(), form.get("icon", ""))
+            done = typed.refused or app.categories.save(category, typed.name, typed.icon or None)
         if isinstance(done, Refused):
             return category_form(category, back, session, typed, done)
         if done:
@@ -650,6 +649,19 @@ def web_routes(app: App) -> list[Route]:
         Route("/tx/{tx_id:int}", tx_action, methods=["POST"]),
         Route("/tx/{tx_id:int}/xoa", delete_page, methods=["GET"]),
     ]
+
+
+@dataclass(frozen=True)
+class Typed:
+    """The Danh mục form as Son filled it in."""
+
+    name: str
+    icon: str  # "" = Mặc định
+
+    @property
+    def refused(self) -> Refused | None:
+        known = not self.icon or self.icon in CHOSEN_ICONS
+        return None if known else Refused(UNKNOWN_ICON, "icon")
 
 
 @dataclass

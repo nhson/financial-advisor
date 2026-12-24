@@ -7,20 +7,24 @@ reports show whatever name is stored.
 """
 
 import sqlite3
+import threading
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 from financial_advisor.db import Database
 from financial_advisor.domain.categorise import FALLBACK_CATEGORY, STARTER_CATEGORIES, Choices
 from financial_advisor.domain.ledger import KIND_LABELS, Kind
-from financial_advisor.domain.text import plain
+from financial_advisor.domain.text import name_key
 from financial_advisor.ports import Button, Keyboard
 
 BUDGET_WAIT = "budget:"  # + name: pending_actions.action while a budget amount is awaited
 NAME_LIMIT = 30
 VISIBLE_LIMIT = 30  # Telegram pickers stay usable
-RESERVED = frozenset(plain(label) for kind, label in KIND_LABELS.items() if kind != Kind.SPENDING)
+RESERVED = frozenset(
+    name_key(label) for kind, label in KIND_LABELS.items() if kind != Kind.SPENDING
+)
 
 BAD_LENGTH = f"Tên cần từ 1 đến {NAME_LIMIT} ký tự."
 IS_RESERVED = "Tên này đã dùng cho loại giao dịch. Chọn tên khác nhé."
@@ -56,6 +60,7 @@ class Refused:
     """Nothing changed, and why; ``hidden`` is the hidden category already using the name."""
 
     text: str
+    field: Literal["name", "icon"] | None = None  # the field to fix; None: neither
     hidden: Category | None = None
 
 
@@ -63,6 +68,11 @@ class Categories:
     def __init__(self, db: Database, owner_id: Callable[[sqlite3.Connection], int]) -> None:
         self.db = db
         self.owner_id = owner_id
+        # The list changes only under this lock. Hold it from reading a name to the last use of
+        # it (a message being sent included), so a rename waits instead of leaving the old name
+        # behind. Never hold it during an LLM call (``settle`` covers those), and never take it
+        # inside a database transaction. One process serves everything (main.py).
+        self.steady = threading.RLock()
 
     # --- reading ----------------------------------------------------------------------------
     def all(self) -> list[Category]:
@@ -114,7 +124,7 @@ class Categories:
 
     # --- changing (each returns the line that confirms it) ------------------------------------
     def add(self, name: str, icon: str | None) -> str | Refused:
-        with self.db.connect() as conn:
+        with self.steady, self.db.connect() as conn:
             existing = self._all(conn)
             name = _tidy(name)
             if problem := _problem(name, existing):
@@ -123,16 +133,20 @@ class Categories:
                 return Refused(TOO_MANY)
             conn.execute(
                 """INSERT INTO categories (user_id, name_vi, position, icon)
-                   SELECT ?, ?, MAX(position) + 1, ? FROM categories""",
-                (self.owner_id(conn), name, icon),
+                   SELECT ?, ?, MAX(position) + 1, ? FROM categories WHERE user_id = ?""",
+                (user_id := self.owner_id(conn), name, icon, user_id),
             )
         return f"Đã thêm danh mục {name}."
 
     def save(self, category: Category, name: str, icon: str | None) -> str | Refused | None:
         """Rename and set the icon; None when both are as they were."""
-        with self.db.connect() as conn:
+        with self.steady, self.db.connect() as conn:
+            existing = {c.id: c for c in self._all(conn)}
+            if category.id not in existing:
+                return None  # wiped meanwhile
+            category = existing.pop(category.id)  # as it is now: another tab may have renamed it
             name = _tidy(name)
-            if problem := _problem(name, [c for c in self._all(conn) if c.id != category.id]):
+            if problem := _problem(name, list(existing.values())):
                 return problem
             if name == category.name and icon == category.icon:
                 return None
@@ -156,19 +170,23 @@ class Categories:
 
     def hide(self, category: Category) -> str | None:
         """None when it is hidden already. The caller drops its Ngân sách first."""
-        if category.hidden:
-            return None
-        self._set_hidden(category, True)
-        return f"Đã ẩn danh mục {category.name}."
+        with self.steady:
+            now = self.get(category.id)
+            if now is None or now.hidden:
+                return None
+            self._set_hidden(category, True)
+        return f"Đã ẩn danh mục {now.name}."
 
     def show(self, category: Category) -> str | Refused | None:
         """None when it is visible already."""
-        if not category.hidden:
-            return None
-        if _full(self.all()):
-            return Refused(TOO_MANY)
-        self._set_hidden(category, False)
-        return f"Danh mục {category.name} đã hiện lại."
+        with self.steady:
+            now = self.get(category.id)
+            if now is None or not now.hidden:
+                return None
+            if _full(self.all()):
+                return Refused(TOO_MANY)
+            self._set_hidden(category, False)
+        return f"Danh mục {now.name} đã hiện lại."
 
     def _set_hidden(self, category: Category, hidden: bool) -> None:
         with self.db.connect() as conn:
@@ -189,8 +207,10 @@ class Categories:
         """/xoadulieu: names Son made up are his data too. Starters keep their id."""
         user = (self.owner_id(conn),)
         conn.execute("DELETE FROM categories WHERE user_id = ? AND starter IS NULL", user)
-        # Two steps: a starter may carry another one's name, and names are unique.
-        conn.execute("UPDATE categories SET name_vi = 'tmp ' || id WHERE user_id = ?", user)
+        # Two steps: a starter may carry another one's name, and names are unique. The names in
+        # between are longer than any Son can give.
+        between = "~" * NAME_LIMIT
+        conn.execute(f"UPDATE categories SET name_vi = '{between}' || id WHERE user_id = ?", user)
         conn.execute(
             "UPDATE categories SET name_vi = starter, hidden = 0, icon = NULL WHERE user_id = ?",
             user,
@@ -213,20 +233,32 @@ def _ref(category: Category) -> str:
 
 
 def _tidy(name: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", name).split())
+    """Single spaces and no control characters."""
+    words = " ".join(unicodedata.normalize("NFC", name).split())
+    return "".join(ch for ch in words if unicodedata.category(ch) != "Cc")
+
+
+def match_name(words: str, names: list[str]) -> str | None:
+    """The name Son typed in a command: the whole name, else the part before "/"."""
+    if not (wanted := name_key(words)):
+        return None
+    whole = [n for n in names if name_key(n) == wanted]
+    found = whole or [n for n in names if name_key(n.split("/")[0]) == wanted]
+    return found[0] if len(found) == 1 else None
 
 
 def _problem(name: str, others: list[Category]) -> Refused | None:
-    if len(name) > NAME_LIMIT or not any(ch.isalnum() for ch in name):
-        return Refused(BAD_LENGTH)
-    if plain(name) in RESERVED:
-        return Refused(IS_RESERVED)
-    twin = next((c for c in others if plain(c.name) == plain(name)), None)
+    key = name_key(name)
+    if len(name) > NAME_LIMIT or not key:
+        return Refused(BAD_LENGTH, "name")
+    if key in RESERVED:
+        return Refused(IS_RESERVED, "name")
+    twin = next((c for c in others if name_key(c.name) == key), None)
     if twin is None:
         return None
     if twin.hidden:
-        return Refused(f"Danh mục {twin.name} đang ẩn.", twin)
-    return Refused(f"Đã có danh mục {twin.name}.")
+        return Refused(f"Danh mục {twin.name} đang ẩn.", "name", twin)
+    return Refused(f"Đã có danh mục {twin.name}.", "name")
 
 
 def _full(categories: list[Category]) -> bool:

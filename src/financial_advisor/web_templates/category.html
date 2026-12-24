@@ -2,31 +2,31 @@
 {% block heading %}{{ category.name if category else "Thêm danh mục" }}{% endblock %}
 {% block content %}
 {% from "macros.html" import svg %}
-{% if refused %}
-<div class="note" role="alert"><span id="name-err">{{ refused.text }}</span>
-{% if refused.hidden %}
-<form method="post" action="/settings/categories/{{ refused.hidden.id }}">
+{% set wrong = refused.field if refused else None %}
+{% if refused and not wrong %}<p class="note" role="alert">{{ refused.text }}</p>{% endif %}
+{% if refused and refused.hidden %}
+<form id="show-twin" method="post" action="/settings/categories/{{ refused.hidden.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
-<button class="btn btn-soft" name="action" value="show" style="min-height:44px;font-size:14px">Hiện lại {{ refused.hidden.name }}</button>
 </form>
-{% endif %}
-</div>
 {% endif %}
 <form method="post" action="/settings/categories/{{ category.id if category else 'new' }}" class="card" style="gap:16px" novalidate>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
-<div class="field"{% if refused %} data-error{% endif %}>
+<div class="field"{% if wrong == 'name' %} data-error{% endif %}>
 <label for="name">Tên</label>
-<input id="name" name="name" value="{{ name }}" placeholder="Du lịch" maxlength="{{ limit }}" autocomplete="off" required{% if refused %} aria-invalid="true" aria-describedby="name-err"{% endif %}>
+<input id="name" name="name" value="{{ name }}" placeholder="Du lịch" maxlength="{{ limit }}" autocomplete="off" required{% if wrong == 'name' %} aria-invalid="true" aria-describedby="name-err"{% endif %}>
+{% if wrong == 'name' %}<p class="err" id="name-err" role="alert">{{ refused.text }}</p>{% endif %}
+{% if refused and refused.hidden %}<button class="btn btn-soft" form="show-twin" name="action" value="show" style="min-height:44px;font-size:14px">Hiện lại {{ refused.hidden.name }}</button>{% endif %}
 <p class="hint">Tên rõ ràng giúp bot phân loại đúng hơn. Tên được gửi cho AI, đừng ghi thông tin riêng tư.</p>
 </div>
 <div class="field">
 <span id="icon-label" style="font-weight:600;font-size:14px">Biểu tượng</span>
-<fieldset class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))" aria-labelledby="icon-label">
+<fieldset class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))" aria-labelledby="icon-label"{% if wrong == 'icon' %} aria-describedby="icon-err"{% endif %}>
 <label style="flex-direction:column;gap:4px;padding:8px 2px;font-size:12px;text-align:center"><input type="radio" name="icon" value=""{% if not icon %} checked{% endif %}><span style="color:{{ default_look[1] }};line-height:0">{{ svg(default_look[0], 22) }}</span><span>Mặc định</span></label>
 {% for key, (label, path, hue) in CHOSEN_ICONS.items() %}
 <label style="flex-direction:column;gap:4px;padding:8px 2px;font-size:12px;text-align:center"><input type="radio" name="icon" value="{{ key }}"{% if key == icon %} checked{% endif %}><span style="color:{{ hue }};line-height:0">{{ svg(path, 22) }}</span><span>{{ label }}</span></label>
 {% endfor %}
 </fieldset>
+{% if wrong == 'icon' %}<p class="err" id="icon-err" role="alert">{{ refused.text }}</p>{% endif %}
 </div>
 <button class="btn btn-main" type="submit" name="action" value="save">Lưu</button>
 </form>
