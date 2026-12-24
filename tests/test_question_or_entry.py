@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from support import (
+    COACH_ANSWER,
     OWNER_ID,
     TELEGRAM_SECRET,
     Clock,
@@ -22,7 +23,6 @@ from support import (
 from financial_advisor import db as storage
 from financial_advisor.ports import MessageKind, ParsedEntry
 
-HELP = "Hiện mình mới làm được mấy việc này"
 ENTRY, QUESTION = "Ghi khoản này", "Trả lời câu hỏi"
 
 
@@ -40,6 +40,7 @@ def deliver(h: Harness, update: dict[str, Any]) -> int:
     """One delivery of exactly this update, id included."""
     headers = {"X-Telegram-Bot-Api-Secret-Token": TELEGRAM_SECRET}
     response = h.client.post("/webhooks/telegram", json=update, headers=headers)
+    h.app.coach.wait()
     return int(response.status_code)
 
 
@@ -85,7 +86,7 @@ def test_a_question_with_a_number_is_not_saved(h: Harness, text: str) -> None:
     say(h, "/ngansach an uong 1tr")
     chi, budgets = say(h, "/chi").text, say(h, "/ngansach").text
 
-    assert say(h, text).text.startswith(HELP)
+    assert say(h, text).text == COACH_ANSWER
 
     assert h.reader.requests == [text]
     assert h.export_rows() == []
@@ -101,7 +102,7 @@ def test_an_entry_without_a_question_sign_needs_no_check(h: Harness, text: str) 
 
 
 def test_a_question_without_a_number_needs_no_check(h: Harness) -> None:
-    assert say(h, "tháng này tiêu bao nhiêu?").text.startswith(HELP)
+    assert say(h, "tháng này tiêu bao nhiêu?").text == COACH_ANSWER
     assert h.reader.requests == []
 
 
@@ -128,7 +129,7 @@ def test_long_numbers_are_masked_for_the_check(h: Harness) -> None:
 
 def test_what_the_entry_parser_finds_no_entry_in_is_a_question(h: Harness) -> None:
     h.parser.answer = None
-    assert say(h, "covid19").text.startswith(HELP)
+    assert say(h, "covid19").text == COACH_ANSWER
     assert h.export_rows() == []
 
 
@@ -171,7 +172,7 @@ def test_tra_loi_cau_hoi_is_a_question(h: Harness) -> None:
 
     h.tap(asked, QUESTION)
 
-    assert h.messenger.last().text.startswith(HELP)
+    assert h.messenger.last().text == COACH_ANSWER
     assert not h.messenger.last_edit().keyboard
     assert h.export_rows() == []
 

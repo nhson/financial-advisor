@@ -24,6 +24,7 @@ class Settings:
     sepay_api_token: str
     openrouter_api_key: str
     openrouter_models: tuple[str, ...]
+    openrouter_coach_models: tuple[str, ...]
     database_path: Path
     sepay_test_webhook_secret: str | None
     test_database_path: Path
@@ -57,7 +58,7 @@ def load_linked_accounts(path: Path) -> list[LinkedAccountConfig]:
 
 
 def _model_list(value: str) -> tuple[str, ...]:
-    """``OPENROUTER_MODELS``: comma-separated, tried in order."""
+    """``OPENROUTER_MODELS`` and ``OPENROUTER_COACH_MODELS``: comma-separated, tried in order."""
     return tuple(m.strip() for m in value.split(",") if m.strip())
 
 
@@ -69,6 +70,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
             Path(env.get("LINKED_ACCOUNTS_FILE", "config/linked_accounts.toml"))
         ),
         salary_threshold_vnd=int(env.get("SALARY_THRESHOLD_VND", "5000000")),
+        llm_monthly_limit_vnd=int(env.get("LLM_MONTHLY_LIMIT_VND", "100000")),
         web_base_url=env.get("PUBLIC_BASE_URL", "").rstrip("/"),
     )
     return Settings(
@@ -80,6 +82,8 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         sepay_api_token=_required(env, "SEPAY_API_TOKEN"),
         openrouter_api_key=_required(env, "OPENROUTER_API_KEY"),
         openrouter_models=_model_list(env.get("OPENROUTER_MODELS", "")) or DEFAULT_MODELS,
+        openrouter_coach_models=_model_list(env.get("OPENROUTER_COACH_MODELS", ""))
+        or DEFAULT_MODELS,
         database_path=Path(env.get("DATABASE_PATH", "data/financial-advisor.db")),
         sepay_test_webhook_secret=env.get("SEPAY_TEST_WEBHOOK_SECRET") or None,
         test_database_path=Path(env.get("TEST_DATABASE_PATH", "data/test-mode.db")),

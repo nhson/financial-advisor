@@ -26,8 +26,8 @@ def test_start_welcomes_discloses_ai_and_recommends_two_step_verification(h: Har
     assert "xác minh hai bước" in text
 
 
-def test_free_text_gets_a_what_i_can_do_reply(h: Harness) -> None:
-    h.say("tháng này tiêu bao nhiêu?")
+def test_an_unknown_command_gets_a_what_i_can_do_reply(h: Harness) -> None:
+    h.say("/help")
     text = h.messenger.last().text
     assert "/export" in text and "/xoadulieu" in text
 

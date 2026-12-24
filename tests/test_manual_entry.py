@@ -3,7 +3,7 @@
 from datetime import date
 
 import pytest
-from support import Harness, Sent, labels
+from support import COACH_ANSWER, Harness, Sent, labels
 
 from financial_advisor.ports import ParsedEntry
 
@@ -76,9 +76,9 @@ def test_reply_makes_a_sound_even_in_quiet_hours(h: Harness) -> None:
     assert entry(h, "cafe 45k").silent is False
 
 
-def test_text_without_an_amount_still_gets_the_help_reply(h: Harness) -> None:
+def test_text_without_an_amount_goes_to_the_coach(h: Harness) -> None:
     reply = entry(h, "xin chào")
-    assert "Gõ 'cafe 45k' để ghi chi tiêu" in reply.text
+    assert reply.text == COACH_ANSWER
     assert h.export_rows() == []
 
 
@@ -240,11 +240,11 @@ def test_llm_parser_down_asks_to_retype(h: Harness) -> None:
     assert h.export_rows() == []
 
 
-def test_llm_parser_finding_no_entry_gets_the_help_reply(h: Harness) -> None:
+def test_llm_parser_finding_no_entry_goes_to_the_coach(h: Harness) -> None:
     h.parser.answer = None
     reply = entry(h, "hẹn Minh 3 giờ, nhớ nha")
 
-    assert "Gõ 'cafe 45k' để ghi chi tiêu" in reply.text
+    assert reply.text == COACH_ANSWER
     assert h.export_rows() == []
 
 

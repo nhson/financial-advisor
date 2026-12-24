@@ -33,7 +33,7 @@ class Entry:
 
 @dataclass(frozen=True)
 class NotAnEntry:
-    """No number at all: the text is something else (help reply now, coach later)."""
+    """No number at all: the text is something else (a Câu hỏi)."""
 
 
 @dataclass(frozen=True)

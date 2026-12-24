@@ -14,13 +14,20 @@ import pytest
 from financial_advisor.adapters.openrouter import (
     DEFAULT_MODELS,
     OpenRouterClassifier,
+    OpenRouterCoachModel,
     OpenRouterEntryParser,
     OpenRouterMessageReader,
 )
 from financial_advisor.ports import (
     ClassificationRequest,
     ClassifierUnavailable,
+    CoachModelUnavailable,
+    CoachRequest,
+    CoachStep,
     EntryParserUnavailable,
+    Lookup,
+    LookupRequest,
+    LookupResult,
     MessageKind,
     MessageReaderUnavailable,
     ParsedEntry,
@@ -97,6 +104,14 @@ class Harness:
             "sk-or-test",
             lambda *args: self.usage.append(args),
             models=(PAID,),
+            http=httpx.Client(transport=httpx.MockTransport(self.handler)),
+        )
+
+    def coach(self, models: tuple[str, ...] = (PAID,)) -> OpenRouterCoachModel:
+        return OpenRouterCoachModel(
+            "sk-or-test",
+            lambda *args: self.usage.append(args),
+            models=models,
             http=httpx.Client(transport=httpx.MockTransport(self.handler)),
         )
 
@@ -394,3 +409,89 @@ def test_reader_unusable_answer_is_unsure(content: str) -> None:
 def test_reader_transient_errors_are_unavailable(status: int) -> None:
     with pytest.raises(MessageReaderUnavailable):
         Harness(err(status)).reader().read("x 1?")
+
+
+# --- the coach (F1.2) -------------------------------------------------------------------------
+
+SPENDING = Lookup(
+    "chi_tieu",
+    "Chi tiêu trong một khoảng thời gian.",
+    {
+        "type": "object",
+        "properties": {"first": {"type": "string"}},
+        "required": ["first"],
+        "additionalProperties": False,
+    },
+)
+QUESTION = CoachRequest("chuyển 0123456789 bao nhiêu?", date(2026, 12, 19), (SPENDING,))
+WANTED = LookupRequest("chi_tieu", {"first": "2026-12-01"})
+WANTS_LOOKUP = json.dumps({"lookups": [{"name": WANTED.name, "args": WANTED.args}], "answer": None})
+
+
+def test_coach_request_shape() -> None:
+    h = Harness(ok(WANTS_LOOKUP))
+    assert h.coach().next_step(QUESTION, 20) == CoachStep(lookups=(WANTED,))
+
+    body = h.sent()
+    assert body["model"] == PAID
+    assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
+    schema = body["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["required"] == ["lookups", "answer"]
+    (kind,) = schema["schema"]["properties"]["lookups"]["items"]["anyOf"]
+    assert kind["properties"]["name"]["enum"] == ["chi_tieu"]
+    assert kind["properties"]["args"] == SPENDING.parameters
+    system, user = (m["content"] for m in body["messages"])
+    assert SPENDING.description in system
+    assert "2026-12-19" in user and "****6789" in user and "0123456789" not in user
+    assert h.requests[0].extensions["timeout"]["read"] == 20
+    assert len(h.usage) == 1
+
+
+def test_coach_sees_results_and_the_correction_and_must_answer_without_lookups() -> None:
+    h = Harness(ok('{"answer": " Bạn tiêu 45k. "}'))
+    request = CoachRequest(
+        "bao nhiêu?",
+        date(2026, 12, 19),
+        (),
+        (LookupResult(WANTED, "Chi tiêu: 45.000đ"),),
+        "Số tiền sai: 50k",
+    )
+    assert h.coach().next_step(request, 20) == CoachStep(answer="Bạn tiêu 45k.")
+
+    schema = h.sent()["response_format"]["json_schema"]["schema"]
+    assert schema["required"] == ["answer"] and set(schema["properties"]) == {"answer"}
+    user = h.sent()["messages"][1]["content"]
+    assert "2026-12-01" in user and "Chi tiêu: 45.000đ" in user and "Số tiền sai: 50k" in user
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"lookups": [], "answer": null}',
+        '{"lookups": [], "answer": "  "}',
+        '{"lookups": [{"name": "chi_tieu"}], "answer": null}',
+        '{"lookups": [{"name": "chi_tieu", "args": 5}], "answer": null}',
+        '{"lookups": 5, "answer": "x"}',
+    ],
+)
+def test_coach_unusable_answer_is_none(content: str) -> None:
+    assert Harness(ok(content)).coach().next_step(QUESTION, 20) is None
+
+
+def test_coach_cut_off_answer_is_none() -> None:
+    cut = ok('{"lookups": [], "answer": "Bạn"}', finish_reason="length")
+    assert Harness(cut).coach().next_step(QUESTION, 20) is None
+
+
+@pytest.mark.parametrize("status", [402, 429, 503])
+def test_coach_errors_are_unavailable(status: int) -> None:
+    with pytest.raises(CoachModelUnavailable):
+        Harness(err(status)).coach().next_step(QUESTION, 20)
+
+
+def test_coach_rejected_account_is_none() -> None:
+    assert Harness(err(401)).coach().next_step(QUESTION, 20) is None

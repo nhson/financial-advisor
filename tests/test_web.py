@@ -156,7 +156,7 @@ def test_xoadulieu_ends_every_session(h: Harness) -> None:
 
 
 def test_web_and_dangxuat_are_in_help_and_start(h: Harness) -> None:
-    (help_reply,) = say(h, "xin chào")
+    (help_reply,) = say(h, "/help")
     (start,) = say(h, "/start")
     for text in (help_reply.text, start.text):
         assert "/web" in text and "/dangxuat" in text

@@ -40,6 +40,10 @@ class TelegramMessenger:
             raise TelegramError(f"{method} failed: {data.get('description', response.status_code)}")
         return data["result"]
 
+    def send_typing(self, chat_id: int) -> None:
+        # Short timeout: it must not hold up the answer it announces.
+        self._call("sendChatAction", json={"chat_id": chat_id, "action": "typing"}, timeout=3)
+
     def send_message(
         self, chat_id: int, text: str, keyboard: Keyboard | None = None, silent: bool = False
     ) -> int:

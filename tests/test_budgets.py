@@ -466,7 +466,7 @@ def test_chi_for_an_empty_month(h: Harness) -> None:
 
 
 def test_start_and_help_mention_chi_and_ngansach(h: Harness) -> None:
-    for text in (say(h, "/start")[0].text, say(h, "xin chào")[0].text):
+    for text in (say(h, "/start")[0].text, say(h, "/help")[0].text):
         assert "• /chi: chi tiêu tháng này theo danh mục." in text
         assert "• /ngansach: xem và đặt ngân sách từng danh mục." in text
 

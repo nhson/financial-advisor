@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from financial_advisor.domain.ledger import BankTransaction, Direction
 
@@ -34,6 +34,10 @@ class Messenger(Protocol):
     def send_document(self, chat_id: int, filename: str, content: bytes, caption: str) -> None: ...
 
     def answer_callback(self, callback_id: str, text: str | None = None) -> None: ...
+
+    def send_typing(self, chat_id: int) -> None:
+        """Show "đang nhập…" for a few seconds, or until the next message."""
+        ...
 
 
 class TransactionApi(Protocol):
@@ -109,4 +113,55 @@ class MessageReaderUnavailable(RuntimeError):
 class MessageReader(Protocol):
     def read(self, text: str) -> MessageKind:
         """What ``text`` (already masked) is. Raises MessageReaderUnavailable."""
+        ...
+
+
+@dataclass(frozen=True, eq=False)
+class Lookup:
+    """Something the coach can look up in Son's data; read only."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON schema of the arguments
+
+
+@dataclass(frozen=True)
+class LookupRequest:
+    name: str
+    args: dict[str, Any]  # as the model wrote them: not checked yet
+
+
+@dataclass(frozen=True)
+class LookupResult:
+    request: LookupRequest
+    text: str  # the figures, or "Lỗi: …" when the request made no sense
+
+
+@dataclass(frozen=True)
+class CoachRequest:
+    """Everything the coach's LLM sees for its next step on one Câu hỏi."""
+
+    question: str  # masked: no run of 6+ digits
+    today: date  # in Vietnam
+    lookups: tuple[Lookup, ...]  # empty: it has to answer now
+    results: tuple[LookupResult, ...] = ()
+    correction: str | None = None  # why its last answer was not sent
+
+
+@dataclass(frozen=True)
+class CoachStep:
+    """What the LLM wants next: an answer, or else lookups."""
+
+    answer: str | None = None
+    lookups: tuple[LookupRequest, ...] = ()
+
+
+class CoachModelUnavailable(RuntimeError):
+    """The LLM could not be reached."""
+
+
+class CoachModel(Protocol):
+    def next_step(self, request: CoachRequest, timeout: float) -> CoachStep | None:
+        """Within about ``timeout`` seconds; None when the reply was unusable. Raises
+        CoachModelUnavailable."""
         ...
