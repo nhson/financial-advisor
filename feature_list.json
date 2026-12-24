@@ -130,6 +130,46 @@
       "dependencies": [],
       "status": "not-started",
       "evidence": ""
+    },
+    {
+      "id": "feat-014",
+      "name": "F1.1: question or Nhập tay",
+      "description": "PRD F1 / ADR 0004, spec #38. Questions with a number are no longer saved as spending; unsure messages get two buttons; repeated Telegram updates ignored. Has a migration. Ticket: #39 (ready-for-agent).",
+      "dependencies": [
+        "feat-005"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-015",
+      "name": "F1.2: coach answers questions about Chi tiêu, with all limits",
+      "description": "PRD F1 / ADR 0004, spec #38. Background answers, amount check (ADR 0004), 30 s stop, monthly LLM limit and daily question limit. Has a migration. Ticket: #40 (ready-for-agent).",
+      "dependencies": [
+        "feat-014"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-016",
+      "name": "F1.3: every coach lookup, and follow-up questions",
+      "description": "PRD F1 / ADR 0004, spec #38. Compare, Thu nhập, Ngân sách, Giao dịch, planned amounts, chat history kept 30 days. Ticket: #41 (ready-for-agent).",
+      "dependencies": [
+        "feat-015"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-017",
+      "name": "F1.4: coach style, and choosing the model",
+      "description": "PRD F1 / ADR 0004, spec #38. Tone, advice limits, blind comparison of Haiku 5.5 and Sonnet 5.6 rated by the owner. Ticket: #42 (ready-for-agent).",
+      "dependencies": [
+        "feat-016"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }

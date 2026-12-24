@@ -37,7 +37,7 @@
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category); then delete the copy `/data/before-s4.db` on the server (real transactions; ask the owner first)
-6. F1 coach: grilled (system design 5.4, ADR 0004); owner runs `/to-spec`
+6. F1 coach: spec #38, tickets #39 to #42 (feat-014 to feat-017), in that order; next `/implement` #39
 7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks

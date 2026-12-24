@@ -11,7 +11,7 @@ What the product does, grouped by area, with where each item stands today. Evide
 |---|---|---|---|
 | F2 + F5 | Auto-tracking, export/delete, plumbing (first build) | ✅ verified live 2026-12-22 (M1): real transfers reach Telegram categorised; backfill done | feat-001, #2 |
 | — | LLM calls through OpenRouter (ADR 0002), Claude Haiku default | ✅ verified live 2026-12-21 | feat-003, feat-004 |
-| F1 | AI money coach | ⛔ grilled 2026-12-24 (`docs/system-design.md` 5.4, ADR 0004); spec next | |
+| F1 | AI money coach | ⛔ grilled 2026-12-24 (`docs/system-design.md` 5.4, ADR 0004); spec and four tickets ready | feat-014 to feat-017, #38 |
 | F3 | Manual and receipt entry | 🟡 slice 1 (typed entries, +/- signs) live; photos later | feat-005, feat-006, #10 |
 | F4 | Budgets and alerts | 🟡 slice 1 (budgets, alerts, /chi) live at `78c8366`; slice 2 (daily/weekly Tóm tắt, /tomtat) live at `4775d0c` | feat-007, #16; feat-008, #19 |
 | F6 | Savings goals and payday nudge | ⛔ | |
