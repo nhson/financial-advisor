@@ -58,12 +58,16 @@ _Avoid_: chi phí, tiêu dùng
 ### Phân loại
 
 **Danh mục** *(category)*:
-Nhóm chi tiêu một cấp (không có danh mục con), ví dụ Ăn uống, Di chuyển, Khác. Người dùng có thể thêm hoặc đổi tên.
+Nhóm chi tiêu một cấp (không có danh mục con), ví dụ Ăn uống, Di chuyển, Khác. Người dùng có thể thêm, đổi tên hoặc ẩn trên web. Đổi tên vẫn là cùng một danh mục, nên các tháng trước cũng theo tên mới. Khác là nơi chứa giao dịch bot chưa xếp được, không đổi tên và không ẩn được.
 _Avoid_: nhóm, loại, tag
 
 **Quy tắc phân loại** *(categorisation rule)*:
 Ghi nhớ của bot rằng giao dịch có một tài khoản nhận hoặc từ khoá nội dung nhất định thuộc một danh mục, chuyển nội bộ hay lương. Sinh ra mỗi khi người dùng sửa danh mục, đánh dấu chuyển nội bộ hay thu nhập, hoặc xác nhận lương, dù trên Telegram hay web (hoàn tiền không sinh quy tắc). Chỉ áp cho giao dịch mới, không xếp lại giao dịch cũ. Khi học được, xác nhận ghi "lần sau mình nhớ".
 _Avoid_: rule, mapping
+
+**Danh mục ẩn** *(hidden category)*:
+Danh mục người dùng đã cất đi: không chọn được nữa và bot không xếp giao dịch mới vào, nhưng giao dịch cũ vẫn thuộc về nó và vẫn tính vào chi tiêu. Có thể Hiện lại.
+_Avoid_: danh mục đã xoá (không có gì bị xoá), lưu trữ
 
 ### Ngân sách
 
