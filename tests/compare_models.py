@@ -171,6 +171,11 @@ def ask(run: Run, model_for: ModelFor) -> Run:
     return run
 
 
+def log(step: str) -> None:
+    """Progress. Son may read it before rating, so never which model it is about."""
+    print(time.strftime("%H:%M:%S"), step, flush=True)
+
+
 def ask_all(model_for: ModelFor) -> list[Run]:
     """Every question to both models, stopping short of the limit."""
     lock, done = threading.Lock(), list[Run]()
@@ -184,10 +189,14 @@ def ask_all(model_for: ModelFor) -> list[Run]:
             under_way[0] += 1
         try:
             ask(run, model_for)
+        except Exception as exc:  # the answers already paid for must still be saved
+            log(f"question {run.question + 1} failed: {type(exc).__name__}")
         finally:
             with lock:
                 under_way[0] -= 1
                 done.append(run)
+                spent = sum(r.cost_vnd for r in done)
+                log(f"{len(done)}/{len(QUESTIONS) * len(MODELS)} answers, {spent:.0f}đ so far")
 
     runs = [Run(q, model) for q in range(len(QUESTIONS)) for model in MODELS]
     with ThreadPoolExecutor(AT_ONCE) as pool:
