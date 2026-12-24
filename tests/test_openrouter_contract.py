@@ -15,11 +15,14 @@ from financial_advisor.adapters.openrouter import (
     DEFAULT_MODELS,
     OpenRouterClassifier,
     OpenRouterEntryParser,
+    OpenRouterMessageReader,
 )
 from financial_advisor.ports import (
     ClassificationRequest,
     ClassifierUnavailable,
     EntryParserUnavailable,
+    MessageKind,
+    MessageReaderUnavailable,
     ParsedEntry,
 )
 
@@ -86,6 +89,14 @@ class Harness:
             "sk-or-test",
             lambda *args: self.usage.append(args),
             models=models,
+            http=httpx.Client(transport=httpx.MockTransport(self.handler)),
+        )
+
+    def reader(self) -> OpenRouterMessageReader:
+        return OpenRouterMessageReader(
+            "sk-or-test",
+            lambda *args: self.usage.append(args),
+            models=(PAID,),
             http=httpx.Client(transport=httpx.MockTransport(self.handler)),
         )
 
@@ -350,3 +361,36 @@ def test_parser_falls_back_like_the_classifier() -> None:
     )
     assert h.parser(FALLBACK).parse(TYPED, TODAY) == [ParsedEntry("in", 5, "a", None)]
     assert h.models_tried() == [FREE, PAID]
+
+
+# --- the question check (F1.1) ----------------------------------------------------------------
+
+
+def test_reader_request_shape() -> None:
+    h = Harness(ok('{"kind": "question"}'))
+    assert h.reader().read("chuyển 0123456789 5tr chưa?") is MessageKind.QUESTION
+
+    body = h.sent()
+    assert body["model"] == PAID
+    assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
+    schema = body["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["properties"]["kind"]["enum"] == ["entry", "question", "unsure"]
+    assert body["messages"][1]["content"] == "Tin nhắn: chuyển ****6789 5tr chưa?"
+    assert h.usage[0][0] == PAID
+
+
+@pytest.mark.parametrize("kind", list(MessageKind))
+def test_reader_maps_each_kind(kind: MessageKind) -> None:
+    assert Harness(ok(f'{{"kind": "{kind.value}"}}')).reader().read("x 1?") is kind
+
+
+@pytest.mark.parametrize("content", ["", "not json", "[]", "{}", '{"kind": "poem"}'])
+def test_reader_unusable_answer_is_unsure(content: str) -> None:
+    assert Harness(ok(content)).reader().read("x 1?") is MessageKind.UNSURE
+
+
+@pytest.mark.parametrize("status", [402, 429, 503])
+def test_reader_transient_errors_are_unavailable(status: int) -> None:
+    with pytest.raises(MessageReaderUnavailable):
+        Harness(err(status)).reader().read("x 1?")

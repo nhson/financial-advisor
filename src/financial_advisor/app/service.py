@@ -16,6 +16,7 @@ from typing import Any
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
+from financial_advisor.app.inbox import Inbox
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
 from financial_advisor.db import Database
@@ -39,6 +40,7 @@ from financial_advisor.domain.entry import (
 )
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Direction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
+from financial_advisor.domain.question import looks_like_question
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
 from financial_advisor.ports import (
     BankSource,
@@ -49,6 +51,9 @@ from financial_advisor.ports import (
     EntryParser,
     EntryParserUnavailable,
     Keyboard,
+    MessageKind,
+    MessageReader,
+    MessageReaderUnavailable,
     Messenger,
 )
 
@@ -78,6 +83,9 @@ RETYPE_TEXTS = {
     "date": "Ngày không hợp lệ. Gõ lại giúp mình, ví dụ '12/12 cafe 45k'.",
 }
 UNREADABLE_TEXT = "Mình chưa đọc được. Gõ lại giúp mình, ví dụ 'cafe 45k'."
+AS_ENTRY, AS_QUESTION = "Ghi khoản này", "Trả lời câu hỏi"
+UNSURE_TEXT = 'Mình chưa rõ "{text}" là một khoản cần ghi hay một câu hỏi. Chưa ghi gì cả.'
+HELD_EXPIRED_TEXT = "Tin đó đã quá 24 giờ nên mình không còn giữ. Gõ lại giúp mình nhé."
 UNCLASSIFIED_NOTE = "(chưa phân loại được, bấm Đổi danh mục)"
 
 START_TEXT = (
@@ -247,6 +255,7 @@ class App:
         classifier: Classifier,
         clock: Callable[[], datetime],
         entry_parser: EntryParser,
+        message_reader: MessageReader,
     ) -> None:
         self.db = db
         self.config = config
@@ -255,6 +264,8 @@ class App:
         self.classifier = classifier
         self.clock = clock
         self.entry_parser = entry_parser
+        self.message_reader = message_reader
+        self.inbox = Inbox(db, clock, self._owner_id)
         self.categories = Categories(db, self._owner_id)
         self.budgets = Budgets(
             db,
@@ -364,6 +375,20 @@ class App:
         sender = (callback or message or {}).get("from", {}).get("id")
         if sender != self.config.owner_telegram_id:
             return 200  # strangers get no reply at all
+        update_id = update.get("update_id")
+        if not isinstance(update_id, int):
+            self._handle_update(callback, message)
+        elif self.inbox.claim(update_id):
+            try:
+                self._handle_update(callback, message)
+            except Exception:
+                self.inbox.release(update_id)
+                raise
+        return 200
+
+    def _handle_update(
+        self, callback: dict[str, Any] | None, message: dict[str, Any] | None
+    ) -> None:
         if callback:
             self._log_interaction("button")
             self.messenger.answer_callback(str(callback["id"]))
@@ -376,7 +401,6 @@ class App:
             if text.startswith("/"):
                 self._log_interaction("command")
             self._on_text(text)
-        return 200
 
     def _on_text(self, text: str) -> None:
         if not text.startswith("/"):
@@ -409,17 +433,57 @@ class App:
 
     # --- F3: Nhập tay ------------------------------------------------------------------------
     def _on_plain_text(self, text: str) -> None:
-        """A delete confirmation, a budget amount, a Nhập tay entry, or anything else (help)."""
+        """A delete confirmation, a budget amount, a Nhập tay or a Câu hỏi."""
         with self.categories.steady:  # a budget wait holds a name
+            pending = self._pending()
             waiting = self._take_pending()  # any text ends a wait; an expired one is ignored
-            if waiting == "delete_all":
-                self._log_interaction("message")  # before a wipe, which clears the log too
-                self._answer_delete(text)
-                return
-            if waiting and self.budgets.answer_wait(waiting, text):
-                self._log_interaction("message")
-                return
-        result = self._read_entries(text)
+            try:
+                if waiting == "delete_all":
+                    self._log_interaction("message")  # before a wipe, which clears the log too
+                    self._answer_delete(text)
+                    return
+                if waiting and self.budgets.answer_wait(waiting, text):
+                    self._log_interaction("message")
+                    return
+            except Exception:
+                # Telegram will deliver the text again: "500k" must not become a Nhập tay then.
+                self._restore_pending(pending)
+                raise
+        kind = self._kind_of(text)
+        if kind is MessageKind.ENTRY:
+            self._on_entry(text, self.clock())
+            return
+        self._log_interaction("message")
+        if kind is MessageKind.QUESTION:
+            self._on_question(text)
+        else:
+            held = self.inbox.hold(text)
+            buttons = [Button(AS_ENTRY, f"hent:{held}"), Button(AS_QUESTION, f"hask:{held}")]
+            self.messenger.send_message(
+                self.config.owner_telegram_id,
+                self._with_prefix(UNSURE_TEXT.format(text=shorten(text))),
+                [buttons],
+            )
+
+    def _kind_of(self, text: str) -> MessageKind:
+        """Without a number it is a Câu hỏi, and without a question sign a Nhập tay; the LLM
+        looks only at a text with both."""
+        if not any(ch.isdigit() for ch in text):
+            return MessageKind.QUESTION
+        if not looks_like_question(text):
+            return MessageKind.ENTRY
+        try:
+            return self.message_reader.read(mask_digits(text))
+        except MessageReaderUnavailable as exc:
+            log.warning("message reader unavailable: %s", exc)
+            return MessageKind.UNSURE
+
+    def _on_question(self, text: str) -> None:
+        self._reply(HELP_TEXT)  # until the coach answers (F1.2)
+
+    def _on_entry(self, text: str, typed_at: datetime, *, chosen: bool = False) -> None:
+        """Save what was typed at ``typed_at``; ``chosen``: Son himself said it is an entry."""
+        result = self._read_entries(text, typed_at)
         if isinstance(result, list):
             self._log_interaction("manual_entry")
             self._save_entries(result)
@@ -427,14 +491,39 @@ class App:
         self._log_interaction("message")
         if isinstance(result, Retype):
             self._reply(RETYPE_TEXTS[result.reason])
-        elif isinstance(result, PatternMiss):
+        elif isinstance(result, PatternMiss) or chosen:
             self._reply(UNREADABLE_TEXT)
         else:
-            self._reply(HELP_TEXT)
+            self._on_question(text)
 
-    def _read_entries(self, text: str) -> list[Entry] | Retype | PatternMiss | NotAnEntry:
+    def _on_held(self, action: str, held_id: int, message_id: int) -> None:
+        """Ghi khoản này or Trả lời câu hỏi under a text the bot was unsure about."""
+        held = self.inbox.take(held_id)
+        if held is None:
+            return
+        try:
+            if held.text is None:
+                self._reply(HELD_EXPIRED_TEXT)
+            elif action == "hent":
+                self._on_entry(held.text, held.typed_at, chosen=True)
+            else:
+                self._on_question(held.text)
+        except Exception:
+            self.inbox.put_back(held)
+            raise
+        if held.text is not None:
+            choice = AS_ENTRY if action == "hent" else AS_QUESTION
+            text = self._with_prefix(f'"{shorten(held.text)}"\nBạn chọn: {choice}.')
+            self._edit_quietly(message_id, text, None)
+
+    def clean_up(self) -> None:
+        """About once an hour: drop held texts past their window and old update ids."""
+        self.inbox.clean_up()
+
+    def _read_entries(
+        self, text: str, now: datetime
+    ) -> list[Entry] | Retype | PatternMiss | NotAnEntry:
         """The pattern first; the LLM parser only for what it cannot read (PatternMiss)."""
-        now = self.clock()
         result = parse_entries(text, now)
         if not isinstance(result, PatternMiss):
             return result
@@ -445,7 +534,7 @@ class App:
             log.warning("entry parser unavailable: %s", exc)
             return result
         if not parsed:
-            return NotAnEntry()  # the LLM sees no entry either: help, as for any other text
+            return NotAnEntry()  # the LLM sees no entry either
         entries = [
             Entry(
                 p.direction,
@@ -475,11 +564,16 @@ class App:
                 unclassified.add(tx_id)
         with self.categories.steady:
             rows = self._rows_by_id(ids)
-            message_id = self.messenger.send_message(
-                self.config.owner_telegram_id,
-                self._render_entries(rows, unclassified),
-                self._entries_keyboard(rows, first=True),
-            )
+            try:
+                message_id = self.messenger.send_message(
+                    self.config.owner_telegram_id,
+                    self._render_entries(rows, unclassified),
+                    self._entries_keyboard(rows, first=True),
+                )
+            except Exception:  # Telegram will deliver the text again: do not save it twice
+                with self.db.connect() as conn:
+                    conn.executemany("DELETE FROM transactions WHERE id = ?", [(i,) for i in ids])
+                raise
             with self.db.connect() as conn:
                 conn.executemany(
                     "UPDATE transactions SET telegram_message_id = ? WHERE id = ?",
@@ -494,7 +588,10 @@ class App:
                     if category not in checks or month_of(_at(row)) == this_month:
                         checks[category] = _at(row)
             for category, occurred_at in checks.items():
-                self.budgets.spending_went_up(category, occurred_at)
+                try:
+                    self.budgets.spending_went_up(category, occurred_at)
+                except Exception:  # noqa: BLE001 - the entry stands; the next one checks again
+                    log.exception("budget alert not sent")
 
     def _categorise_or_khac(
         self, entry: Entry, rules: list[Rule], choices: Choices
@@ -685,6 +782,23 @@ class App:
             ).fetchall()
         return _nearest(candidates, row["occurred_at"])
 
+    def _pending(self) -> sqlite3.Row | None:
+        with self.db.connect() as conn:
+            row: sqlite3.Row | None = conn.execute(
+                "SELECT user_id, action, expires_at FROM pending_actions WHERE user_id = ?",
+                (self._owner_id(conn),),
+            ).fetchone()
+        return row
+
+    def _restore_pending(self, pending: sqlite3.Row | None) -> None:
+        if pending is not None:
+            with self.db.connect() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO pending_actions (user_id, action, expires_at)"
+                    " VALUES (?, ?, ?)",
+                    tuple(pending),
+                )
+
     def _take_pending(self) -> str | None:
         """Clear whatever Son's next message was awaited for (the /xoadulieu confirmation or a
         budget amount); its action if still within its window."""
@@ -751,6 +865,7 @@ class App:
                 "budget_alerts",
                 "web_sessions",
                 "web_login_tokens",
+                "held_messages",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             conn.executemany(
@@ -767,6 +882,10 @@ class App:
         if self.budgets.on_button(action, rest, message_id) or self.summaries.on_button(
             action, rest, message_id
         ):
+            return
+        if action in ("hent", "hask"):
+            if rest.isdecimal():
+                self._on_held(action, int(rest), message_id)
             return
         parts = rest.split(":")
         row = self._owned_transaction(int(parts[0])) if parts[0].isdigit() else None

@@ -207,6 +207,23 @@ MIGRATIONS: list[str] = [
     DROP TABLE categories;
     ALTER TABLE new_categories RENAME TO categories;
     """,
+    # 7 (feat-014, F1.1): Telegram updates already handled, and typed texts held until Son says
+    # whether they are an entry or a question (text NULL: used or expired). AUTOINCREMENT: a
+    # button must never find a later text.
+    """
+    CREATE TABLE telegram_updates (
+        update_id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        received_at TEXT NOT NULL
+    );
+    CREATE TABLE held_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        text TEXT,
+        typed_at TEXT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 

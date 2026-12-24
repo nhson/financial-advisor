@@ -20,6 +20,8 @@ from financial_advisor.ports import (
     ClassifierUnavailable,
     EntryParserUnavailable,
     Keyboard,
+    MessageKind,
+    MessageReaderUnavailable,
     ParsedEntry,
 )
 
@@ -143,6 +145,22 @@ class FakeEntryParser:
         return self.answer
 
 
+class FakeMessageReader:
+    """The LLM check for a typed text that looks like a question: a scripted answer."""
+
+    def __init__(self) -> None:
+        self.answer = MessageKind.UNSURE
+        self.requests: list[str] = []
+        self.fail_next = 0
+
+    def read(self, text: str) -> MessageKind:
+        self.requests.append(text)
+        if self.fail_next:
+            self.fail_next -= 1
+            raise MessageReaderUnavailable("llm unreachable")
+        return self.answer
+
+
 @dataclass
 class Clock:
     now: datetime = field(default_factory=lambda: datetime(2026, 12, 19, 3, 0, tzinfo=UTC))
@@ -164,6 +182,7 @@ class Harness:
     clock: Clock
     test_app: App
     parser: FakeEntryParser
+    reader: FakeMessageReader
     _update_id: int = 0
     _webhook_id: int = 5000
 
@@ -316,6 +335,7 @@ def make_harness(tmp_path: Path) -> Harness:
     api = FakeSepayApi()
     classifier = FakeClassifier()
     parser = FakeEntryParser()
+    reader = FakeMessageReader()
     clock = Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
@@ -324,7 +344,16 @@ def make_harness(tmp_path: Path) -> Harness:
         web_base_url=WEB_BASE_URL,
     )
     source = SepaySource(SEPAY_SECRET, api)
-    app = App(Database(tmp_path / "app.db"), config, messenger, source, classifier, clock, parser)
+    app = App(
+        Database(tmp_path / "app.db"),
+        config,
+        messenger,
+        source,
+        classifier,
+        clock,
+        parser,
+        reader,
+    )
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,
         telegram_webhook_secret=TELEGRAM_SECRET,
@@ -340,8 +369,9 @@ def make_harness(tmp_path: Path) -> Harness:
         classifier,
         clock,
         parser,
+        reader,
     )
     app.setup()
     test_app.setup()
     client = TestClient(build_asgi(app, test_app=test_app), base_url="https://testserver")
-    return Harness(app, client, messenger, api, classifier, clock, test_app, parser)
+    return Harness(app, client, messenger, api, classifier, clock, test_app, parser, reader)

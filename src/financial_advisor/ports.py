@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import StrEnum
 from typing import NamedTuple, Protocol
 
 from financial_advisor.domain.ledger import BankTransaction, Direction
@@ -90,4 +91,22 @@ class EntryParserUnavailable(RuntimeError):
 class EntryParser(Protocol):
     def parse(self, text: str, today: date) -> list[ParsedEntry] | None:
         """Entries in ``text`` (already masked), or None when it holds none. Raises Unavailable."""
+        ...
+
+
+class MessageKind(StrEnum):
+    """What a typed text with a number is."""
+
+    ENTRY = "entry"  # a Nhập tay
+    QUESTION = "question"  # a Câu hỏi
+    UNSURE = "unsure"  # Son is asked
+
+
+class MessageReaderUnavailable(RuntimeError):
+    """The LLM could not be reached; the text counts as unsure."""
+
+
+class MessageReader(Protocol):
+    def read(self, text: str) -> MessageKind:
+        """What ``text`` (already masked) is. Raises MessageReaderUnavailable."""
         ...
