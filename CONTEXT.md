@@ -80,7 +80,7 @@ Gợi ý gửi khi chi tiêu của một danh mục trong tháng hiện tại v�
 _Avoid_: thông báo (quá chung: mọi tin nhắn giao dịch cũng là thông báo)
 
 **Tóm tắt** *(daily/weekly summary)*:
-Tin nhắn bot gửi đúng giờ người dùng chọn (mặc định 21:00 hàng ngày; hoặc Chủ nhật hàng tuần; hoặc tắt) qua /tomtat: chi tiêu hôm nay hoặc tuần này theo danh mục, chi tiêu tháng này, từng ngân sách và một Bước tiếp. Ngày không có khoản chi nào vẫn có tóm tắt, kèm lời nhắc ghi chi tiêu tiền mặt. Tóm tắt có Bước tiếp là một Gợi ý.
+Tin nhắn bot gửi đúng giờ người dùng chọn (mặc định 21:00 hàng ngày; hoặc Chủ nhật hàng tuần; hoặc tắt) qua /tomtat hay trên web: chi tiêu hôm nay hoặc tuần này theo danh mục, chi tiêu tháng này, từng ngân sách và một Bước tiếp. Ngày không có khoản chi nào vẫn có tóm tắt, kèm lời nhắc ghi chi tiêu tiền mặt. Tóm tắt có Bước tiếp là một Gợi ý.
 _Avoid_: báo cáo (để dành cho báo cáo tháng, F10), digest
 
 **Bước tiếp** *(next step)*:

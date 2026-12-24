@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-23
-**Active Feature:** feat-009 F11 S2 (manage transactions on the web): built and reviewed on `feat/009-web-manage-tx`, PR open (closes #25); no migration. feat-002 F11 S1 is live at `577905f` (schema 5), /web tried on the phone. feat-008 (Tóm tắt) is live at `4775d0c` (schema 4); first 21:00 summary still to check
+**Last Updated:** 2026-12-24
+**Active Feature:** none in progress. feat-009 (F11 S2) merged (#27) and live at `e6ae499` (checked over SSH 2026-12-24). F11 S3 (settings) grilled 2026-12-24; spec next (`/to-spec`)
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [x] feat-009 F11 S2 built (2026-12-23): page per transaction with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form, one shared App function per action (rule, budget re-check, silent Telegram redraw), Cần xem lại includes open Lương questions; no JavaScript; 422 tests green
+- [x] feat-009 F11 S2 merged (#27), live `e6ae499`; built 2026-12-23: page per transaction with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form, one shared App function per action (rule, budget re-check, silent Telegram redraw), Cần xem lại includes open Lương questions; no JavaScript; 422 tests green
 - [x] feat-002 F11 S1 merged (#24) and live `577905f` (2026-12-23), webhook menu re-registered, /web works on the phone. Built: /web one-time link + 30-day sessions, Đăng xuất and /dangxuat; Tổng quan (pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra 1/3/6/9/12/custom, by category), Giao dịch (by day, filters, search, 50 per page), Gợi ý, Cài đặt; Jinja2, plain links, no JavaScript; 383 tests green; code review findings fixed
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
 - [x] feat-004 merged (#7) and deployed (`00ab175`): Haiku default, no bot token in logs (0 lines), token rotated (fingerprint differs), Telegram webhook re-registered, /start answered (2026-12-21)
@@ -32,8 +32,8 @@
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-4. feat-008 is live: check the first 21:00 Tóm tắt (14:00 UTC)
-5. feat-009 F11 S2: merge the PR, redeploy (no migration), try fixing a transaction and adding a Nhập tay on the phone; then grill S3 (settings)
+4. F11 S3 (Ngân sách, Tóm tắt, CSV, delete on the web): owner runs `/to-spec`, then a feature entry and `/implement`. The first daily Tóm tắt is recorded as sent for 2026-12-23
+5. Try S2 on the phone (fix a transaction, add and delete a Nhập tay); after S3 ships, grill S4 (categories)
 
 ## Blockers / Risks
 
@@ -72,10 +72,11 @@
 - 2026-12-21: categoriser default back to Claude Haiku only; the free model returned 429 on its first live call (free first stays possible via `OPENROUTER_MODELS`)
 - 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
+- 2026-12-24 (F11 S3 grill): S3 = Ngân sách, Tóm tắt, CSV, delete; categories become S4; web budget changes confirm on the web only; delete is requested on the web and confirmed by typing XOÁ in Telegram ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 
-- `./init.sh` (2026-12-21, feat-003): green. ruff, ruff format, mypy strict 28 files, pytest 100 passed
+- `./init.sh` (2026-12-24, `main` at `e6ae499`): green. ruff, ruff format, mypy strict 48 files, pytest 422 passed
 
 ## Notes for Next Session
 
