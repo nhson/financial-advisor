@@ -72,6 +72,7 @@ BUDGET_HINT = (
 )
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
+    "huge": "Số tiền lớn quá (tối đa 1.000 tỷ). Gõ lại giúp mình, ví dụ 'cafe 45k'.",
     "future": "Ngày đó chưa tới. Gõ lại giúp mình, ví dụ 'hôm qua cafe 45k'.",
     "date": "Ngày không hợp lệ. Gõ lại giúp mình, ví dụ '12/12 cafe 45k'.",
 }

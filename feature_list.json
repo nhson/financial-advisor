@@ -101,7 +101,17 @@
         "feat-009"
       ],
       "status": "done",
-      "evidence": "Branch feat/010-web-settings (PR closes #29): ./init.sh green, 463 tests, mypy strict 49 files. Seam 1 tests/test_web_settings.py (41: budget list/form/notation/remove/unreadable and huge amounts, repeat and past months, thresholds, Sửa on this month only, return paths; Tóm tắt kinds/hours, Tắt keeps the hour, scheduler follows and never twice a day; CSV equals /export byte for byte; delete only asked on the web, XOÁ in Telegram wipes and ends sessions, cancel/expiry, failed send leaves nothing waiting, sound in quiet hours; session, CSRF, back, interaction log). Existing Telegram tests unchanged. Two-axis code review done; findings fixed. Browser-checked at 390 px light/dark. No migration. Not yet deployed."
+      "evidence": "Branch feat/010-web-settings (PR closes #29): ./init.sh green, 463 tests, mypy strict 49 files. Seam 1 tests/test_web_settings.py (41: budget list/form/notation/remove/unreadable and huge amounts, repeat and past months, thresholds, Sửa on this month only, return paths; Tóm tắt kinds/hours, Tắt keeps the hour, scheduler follows and never twice a day; CSV equals /export byte for byte; delete only asked on the web, XOÁ in Telegram wipes and ends sessions, cancel/expiry, failed send leaves nothing waiting, sound in quiet hours; session, CSRF, back, interaction log). Existing Telegram tests unchanged. Two-axis code review done; findings fixed. Browser-checked at 390 px light/dark. No migration. PR #30 merged; live fee794b (image tag checked over SSH 2026-12-24)."
+    },
+    {
+      "id": "feat-011",
+      "name": "Nhập tay: a huge amount asks to retype",
+      "description": "Small fix (no spec issue): an amount too large for SQLite ('cafe 9999999999999tr') made the Telegram update fail. Above 1.000 tỷ the bot now asks to retype, whether the pattern or the LLM read it; strings of hundreds of digits too (also in the web forms and /ngansach).",
+      "dependencies": [
+        "feat-005"
+      ],
+      "status": "done",
+      "evidence": "Branch fix/huge-amounts: ./init.sh green, 469 tests; seam 1 tests/test_manual_entry.py (+5), tests/test_web_settings.py (+1), all but the upper-limit case failing before the fix. No migration. Not yet deployed."
     }
   ]
 }
