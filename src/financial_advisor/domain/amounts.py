@@ -31,12 +31,22 @@ _IN_WORDS = re.compile(
     r"\b(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|lăm|mốt|trăm|chục|vài|mấy|nửa)"
     rf"\s+(?:{_TY}|{_TRIEU}|{_NGHIN}|{_DONG})(?!\w)"
 )
-_DIGITS = ("một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
-# A number word right before a unit; not the end of a longer one ("hai mươi lăm triệu").
-_ONE_WORD = re.compile(
-    rf"(?<!mười )(?<!mươi )(?<!trăm )(?<!linh )\b(?:{'|'.join(_DIGITS)})"
-    rf"(?=\s+(?:(?:trăm|chục)\s+)?(?:{_TY}|{_TRIEU}|{_NGHIN})(?!\w))"
+_DIGITS = {
+    **{w: n for n, w in enumerate("một hai ba bốn năm sáu bảy tám chín".split(), start=1)},
+    **{"mốt": 1, "tư": 4, "lăm": 5},
+}
+_NUMBER_WORD = rf"(?:{'|'.join([*_DIGITS, 'mười', 'mươi', 'trăm', 'chục', 'linh', 'lẻ', 'nửa'])})"
+_BIG_UNIT = rf"(?:{_TY}|{_TRIEU}|{_NGHIN})(?!\w)"
+_NUMBER_IN_WORDS = re.compile(
+    rf"(?<!\d )(?<!\w){_NUMBER_WORD}(?:\s+{_NUMBER_WORD})*(?=\s+{_BIG_UNIT})"
 )
+_COUNTED = re.compile(r"\s+(?:khoản|giao dịch|lần|ngày|tuần|tháng|năm|danh mục)\b")
+# "5 triệu 5", "một tỷ hai": the last number is tenths of the unit.
+_TENTHS = re.compile(
+    rf"(?<=\d)(\s*(?:{_TY}|{_TRIEU}))\s+(\d|{'|'.join(_DIGITS)})"
+    rf"(?![\w.,%/]*\d)(?!\w)(?!{_COUNTED.pattern}|\s+{_BIG_UNIT}|\s+{_NUMBER_WORD}(?!\w))"
+)
+_RANGE = re.compile(rf"(?<![\w.,/])(\d+(?:[.,]\d+)?)\s*-\s*(?=\d+(?:[.,]\d+)?\s*({_BIG_UNIT}))")
 # Numbers that are no money: a masked account, a date, a month, a percentage.
 _NOT_MONEY = re.compile(
     r"\*{4}\d{4}(?!\d)"
@@ -45,7 +55,6 @@ _NOT_MONEY = re.compile(
     r"|(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:%|phần trăm)"
 )
 _YEAR = re.compile(r"(?:19|20)\d{2}")
-_COUNTED = re.compile(r"\s+(?:khoản|giao dịch|lần|ngày|tuần|tháng|năm|danh mục)\b")
 
 
 class _Reading(NamedTuple):
@@ -59,36 +68,70 @@ class _Amount:
     readings: tuple[_Reading, ...]  # "2.347 triệu" has two; none: cannot be read, so never right
 
 
-def wrong_amounts(answer: str, sources: Iterable[str]) -> list[str]:
-    """The amounts in ``answer``, as written, that no amount in ``sources`` accounts for."""
+def wrong_amounts(answer: str, sources: Iterable[str], quotes: Iterable[str] = ()) -> list[str]:
+    """The amounts in ``answer``, as written, that no amount in ``sources`` accounts for.
+    ``quotes`` are names and memos it may repeat word for word, numbers included."""
     known = {
         reading.value
         for source in sources
-        for a in _amounts(_words_to_digits(source))
+        for a in _amounts(_as_digits(source))
         for reading in a.readings
     }
     return [
         a.text
-        for a in _amounts(answer)
+        for a in _amounts(without_quotes(answer, quotes))
         if not any(_accounts_for(value, reading) for reading in a.readings for value in known)
     ]
 
 
+def without_quotes(text: str, quotes: Iterable[str]) -> str:
+    """``text`` without the ``quotes`` in it. One that is nothing but an amount ("5TR") stays:
+    it cannot be told from a figure."""
+    for quote in sorted(set(quotes), key=len, reverse=True):
+        if re.search(r"[^\W\d_]{2}", _PART.sub(" ", unicodedata.normalize("NFC", quote).lower())):
+            text = re.sub(rf"(?<!\w){re.escape(quote)}(?!\w)", "(…)", text, flags=re.IGNORECASE)
+    return text
+
+
 def stated_amounts(texts: Iterable[str]) -> set[int]:
-    """Every whole amount Son wrote, small ones in words included ("năm triệu")."""
-    values = {r.value for t in texts for a in _amounts(_words_to_digits(t)) for r in a.readings}
+    """Every whole amount Son wrote, in digits or in words ("hai mươi triệu")."""
+    values = {r.value for t in texts for a in _amounts(_as_digits(t)) for r in a.readings}
     return {int(v) for v in values if v == int(v)}
 
 
-def _words_to_digits(text: str) -> str:
+def _as_digits(text: str) -> str:
+    """Amounts the way Son says them, rewritten the way ``_amounts`` reads them."""
     text = unicodedata.normalize("NFC", text).lower()
-    return _ONE_WORD.sub(lambda m: str(_DIGITS.index(m.group()) + 1), text)
+    text = _NUMBER_IN_WORDS.sub(lambda m: _number(m.group().split()) or m.group(), text)
+    text = _TENTHS.sub(lambda m: f"{m[1]}{_DIGITS.get(m[2], m[2])}", text)
+    return _RANGE.sub(r"\1 \2 - ", text)  # "3-5tr"
+
+
+def _number(words: list[str]) -> str | None:
+    """ "hai mươi lăm" → "25"; None when the words are no number ("trong năm hai triệu")."""
+    if words == ["nửa"]:
+        return "0,5"
+    total, digit = 0, None
+    for word in words:
+        if word in _DIGITS:
+            if digit is not None:
+                return None
+            digit = _DIGITS[word]
+        elif word == "mười":
+            total += 10
+        elif word in ("mươi", "chục", "trăm"):
+            total += (1 if digit is None else digit) * (100 if word == "trăm" else 10)
+            digit = None
+        elif word == "nửa":
+            return None
+    return str(total + (digit or 0))
 
 
 def group_digits(text: str) -> str:
-    """ "500000000đ" → "500.000.000đ": clearly money, so not to be masked as an account."""
+    """ "500000000đ" → "500.000.000đ": clearly money, so not to be masked as an account. Without
+    a unit only a round number too short for an account counts ("5000000")."""
     return re.sub(
-        r"(?<![\d.,])\d{5,13}(?=\s*(?:đồng|đ|vnđ|vnd)\b)",
+        r"(?<![\d.,])(?:\d{5,13}(?=\s*(?:đồng|đ|vnđ|vnd)\b)|[1-9]\d{1,4}000(?![\d.,]*\d))",
         lambda m: f"{int(m.group()):,}".replace(",", "."),
         text,
         flags=re.IGNORECASE,

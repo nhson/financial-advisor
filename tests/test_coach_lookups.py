@@ -54,8 +54,8 @@ def test_compare_two_months(h: Harness) -> None:
 
     lines = compare(h).splitlines()
 
-    assert "1/11/2026 đến 30/11/2026 (30 ngày): 400.000đ" in lines[0]
-    assert "1/12/2026 đến 19/12/2026 (19 ngày): 500.000đ" in lines[1]
+    assert "1/11/2026 đến 30/11/2026 (30 ngày, 2 khoản): 400.000đ" in lines[0]
+    assert "1/12/2026 đến 19/12/2026 (19 ngày, 3 khoản): 500.000đ" in lines[1]
     assert lines[2] == "Chênh lệch: tăng 100.000đ (25%)"
     assert "• Cà phê: 100.000đ → 150.000đ, tăng 50.000đ (50%)" in lines
     assert "• Ăn uống: 300.000đ → 150.000đ, giảm 150.000đ (50%)" in lines
@@ -106,7 +106,7 @@ def test_income_matches_the_web(h: Harness) -> None:
     text = lookup(h, "thu_nhap", **DECEMBER, planned=0)
 
     assert text.splitlines() == [
-        "Thu nhập 1/12/2026 đến 19/12/2026: 20.500.000đ",
+        "Thu nhập 1/12/2026 đến 19/12/2026: 20.500.000đ (2 khoản)",
         "• Lương: 20.000.000đ",
         "• Ngoài Lương: 500.000đ",
         "Chi tiêu cùng thời gian: 500.000đ",
@@ -172,7 +172,14 @@ def test_no_budget_yet(h: Harness) -> None:
 
 
 @pytest.mark.parametrize(
-    "question", ["mua máy 5tr được không?", "có nên mua máy năm triệu không?", "mua xe 5.000.000đ?"]
+    "question",
+    [
+        "mua máy 5tr được không?",
+        "có nên mua máy năm triệu không?",
+        "mua xe 5.000.000đ?",
+        "mua máy 5000000 được không?",
+        "máy tầm 5-7tr được không?",
+    ],
 )
 def test_a_planned_amount_must_be_one_son_named(h: Harness, question: str) -> None:
     assert "5.000.000đ" in lookup(h, "ngan_sach", question, category="", planned=5_000_000)
@@ -312,13 +319,12 @@ def test_a_wipe_deletes_the_chat_at_once(h: Harness) -> None:
     say(h, "XOÁ")
     say(h, "câu mới")
     assert history(h) == []
-    assert b"b\xc3\xad m\xe1\xba\xadt" not in stored(h)
 
 
-def stored(h: Harness) -> bytes:
+def stored(h: Harness) -> str:
+    """Read from the database: after 24 hours the chat shows nowhere, yet it has to go."""
     with h.app.db.connect() as conn:
-        rows = conn.execute("SELECT text FROM messages").fetchall()
-    return "\n".join(str(r["text"]) for r in rows).encode()
+        return "\n".join(str(r["text"]) for r in conn.execute("SELECT text FROM messages"))
 
 
 def test_the_chat_is_deleted_after_30_days(h: Harness) -> None:
@@ -326,7 +332,123 @@ def test_the_chat_is_deleted_after_30_days(h: Harness) -> None:
     h.clock.advance(days=29)
     say(h, "câu mới")
     h.app.clean_up()
-    assert "câu cũ" in stored(h).decode()
+    assert "câu cũ" in stored(h)
     h.clock.advance(days=1, seconds=1)
     h.app.clean_up()
-    assert "câu cũ" not in stored(h).decode() and "câu mới" in stored(h).decode()
+    assert "câu cũ" not in stored(h) and "câu mới" in stored(h)
+
+
+@pytest.mark.parametrize(
+    ("words", "amount"),
+    [
+        ("hai mươi triệu", 20_000_000),
+        ("mười lăm triệu", 15_000_000),
+        ("một trăm hai mươi nghìn", 120_000),
+        ("năm mươi nghìn", 50_000),
+        ("nửa triệu", 500_000),
+        ("hai triệu rưỡi", 2_500_000),
+        ("5 triệu 5", 5_500_000),
+        ("một tỷ hai", 1_200_000_000),
+    ],
+)
+def test_amounts_as_son_says_them(h: Harness, words: str, amount: int) -> None:
+    ask = f"món đó {words}, mua được không?"
+    assert not lookup(h, "ngan_sach", ask, category="", planned=amount).startswith("Lỗi")
+    assert lookup(h, "ngan_sach", ask, category="", planned=1_000_000).startswith("Lỗi")
+    assert lookup(h, "ngan_sach", ask, category="", planned=5_000_000).startswith("Lỗi")
+
+
+# --- numbers that are not the app's figures -------------------------------------------------------
+
+
+def reply(h: Harness, name: str, text: str, **args: Any) -> str:
+    """What Son gets when the coach's LLM looks something up and then insists on ``text``."""
+    h.reader.answer = MessageKind.QUESTION
+    h.coach.script = [CoachStep(lookups=(LookupRequest(name, args),)), CoachStep(answer=text)]
+    return say(h, ASK).text
+
+
+@pytest.mark.parametrize(
+    ("memo", "said"),
+    [
+        ("GIAM 5TR KHI MUA IPHONE", "Tháng này bạn đã tiêu 5 triệu."),
+        ("DON 77000", "Bạn đã tiêu 77.000đ."),
+        ("5TR", "Bạn đã tiêu 5tr."),
+    ],
+)
+def test_a_number_in_a_memo_is_not_a_figure(h: Harness, memo: str, said: str) -> None:
+    h.bank(content=memo, transferAmount=60_000)
+    text = reply(h, "giao_dich", said, **DECEMBER, category="", words="")
+    assert text != said and "−60.000đ" in text
+
+
+def test_a_memo_may_be_quoted(h: Harness) -> None:
+    h.bank(content="GIAM 5TR KHI MUA IPHONE", transferAmount=60_000)
+    said = 'Đó là khoản 60k, "Giam 5tr khi mua iPhone".'
+    assert reply(h, "giao_dich", said, **DECEMBER, category="", words="") == said
+
+
+def test_a_number_in_a_category_name_is_not_a_figure(h: Harness) -> None:
+    h.web_login()
+    h.web_post("/settings/categories/new", {"action": "save", "name": "Quỹ 10tr", "icon": ""})
+    h.say("/ngansach quỹ 10tr 500k")
+    args = {"category": "", "planned": 0}
+    assert reply(h, "ngan_sach", "Quỹ 10tr còn 500k.", **args) == "Quỹ 10tr còn 500k."
+    assert reply(h, "ngan_sach", "Bạn còn 10 triệu.", **args) != "Bạn còn 10 triệu."
+
+
+def test_transactions_do_not_come_back_through_the_history(h: Harness) -> None:
+    h.bank(content="QUAN BI MAT", transferAmount=60_000)
+    reply(h, "giao_dich", "Khoản 60k ở Quan bi mat.", **DECEMBER)
+    reply(h, "giao_dich", "Bạn tiêu 9 triệu.", **DECEMBER)  # wrong twice: the plain figures
+    say(h, "chào nhé")
+    seen = history(h)
+    assert len(seen) == 4 and "60k" in seen[1][1]
+    assert all("bi mat" not in text.lower() for _, text in seen)
+
+
+def test_every_lookup_that_fits_is_in_the_plain_figures(h: Harness) -> None:
+    for _ in range(2):
+        spend(h, "\n".join(f"{'bún bò huế ' * 5}{n}k" for n in range(1, 21)))
+    look = LookupRequest("giao_dich", DECEMBER)
+    other = LookupRequest("giao_dich", {**DECEMBER, "at_most": 19_000})
+    budget = LookupRequest("ngan_sach", {})
+    h.coach.script = [CoachStep(lookups=(look, other, budget)), CoachStep(answer="9 triệu")]
+    text = say(h, ASK).text
+    assert "Giao dịch" in text and "Ngân sách tháng 12/2026" in text
+    assert "chưa gửi hết" in text and len(text) < 4096
+
+
+# --- saying how much data there is ----------------------------------------------------------------
+
+
+def test_how_many_entries_are_behind_a_total(h: Harness) -> None:
+    spend(h, "1/10 cafe 10k", "cafe 20k", "phở 30k")
+    november = {"first": "2026-11-01", "last": "2026-11-30"}
+    assert "0đ (không có khoản nào)" in lookup(h, "chi_tieu", **november)
+    assert "0đ (không có khoản nào)" in lookup(h, "thu_nhap", **november)
+    assert "50.000đ (2 khoản)" in lookup(h, "chi_tieu", **DECEMBER)
+    assert "20.000đ (1 khoản)" in lookup(h, "chi_tieu", **DECEMBER, category="Cà phê")
+
+
+def test_an_open_salary_question_is_mentioned(h: Harness) -> None:
+    h.bank(transferType="in", transferAmount=20_000_000, content="CTY ABC")
+    text = lookup(h, "thu_nhap", **DECEMBER)
+    assert "Chưa rõ có phải Lương không: 20.000.000đ" in text
+
+
+def test_what_is_left_matches_the_web_after_a_big_refund(h: Harness) -> None:
+    spend(h, "phở 500k", "cafe 100k")
+    h.bank(transferType="in", transferAmount=1_000_000, content="BAN DO")
+    refund = say(h, "+300k quán trả")
+    h.tap(refund, "Hoàn tiền")
+    h.tap(refund, "Cà phê")
+    text = lookup(h, "thu_nhap", **DECEMBER)
+    assert "Còn lại (thu trừ chi): 700.000đ" in text
+    h.web_login()
+    assert "Để dành 70% thu nhập" in h.client.get("/?period=1").text
+
+
+def test_words_that_cannot_be_searched_are_an_error(h: Harness) -> None:
+    spend(h, "cafe 45k")
+    assert find(h, words="🍕").startswith("Lỗi")

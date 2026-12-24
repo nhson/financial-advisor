@@ -6,20 +6,21 @@ Arguments are all required, with "" or 0 for "not given": every field that may b
 schema costlier, and Claude allows 16 of them.
 """
 
+import re
 import sqlite3
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from financial_advisor.app.budgets import CategoryBudget, spending_between
+from financial_advisor.app.budgets import CategoryBudget, spending_items
 from financial_advisor.app.categories import Categories, match_name
-from financial_advisor.app.webread import income_items, matching
+from financial_advisor.app.webread import income_items, matching_transactions
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import days_left, month_label, month_of, per_day
 from financial_advisor.domain.ledger import VIETNAM, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
-from financial_advisor.domain.text import mask_digits, shorten
+from financial_advisor.domain.text import fold, mask_digits, shorten
 from financial_advisor.ports import Lookup, LookupRequest
 
 MAX_ROWS = 20
@@ -80,6 +81,24 @@ TRANSACTIONS = Lookup(
         at_most={"type": "integer", "description": "số tiền đến, tính bằng đồng, 0 nếu không lọc"},
     ),
 )
+
+
+# Around every name and memo while a result is written: the numbers in them are not figures.
+_OPEN, _CLOSE = "\ue000", "\ue001"
+_QUOTED = re.compile(f"{_OPEN}(.*?){_CLOSE}")
+
+
+def _quote(text: str) -> str:
+    return f"{_OPEN}{re.sub(f'[{_OPEN}{_CLOSE}]', '', text)}{_CLOSE}"
+
+
+@dataclass(frozen=True)
+class Figures:
+    """What a lookup found."""
+
+    text: str  # for the model, and for Son when the wording cannot be verified
+    amounts: str  # the same without names and memos: only what the app computed
+    quotes: tuple[str, ...]  # those names and memos
 
 
 class BadLookup(ValueError):
@@ -144,6 +163,18 @@ class _Period:
         return self.first <= moment.astimezone(VIETNAM).date() <= self.last
 
 
+@dataclass(frozen=True)
+class _Spent:
+    by_category: dict[str, int]  # as /chi lists it, largest first
+    net: int  # as the web sets it against Thu nhập: a refund above its category counts in full
+    entries: int
+
+    @property
+    def total(self) -> int:
+        """As /chi adds it up."""
+        return sum(self.by_category.values())
+
+
 class Lookups:
     def __init__(
         self,
@@ -170,13 +201,18 @@ class Lookups:
     def offered(self) -> tuple[Lookup, ...]:
         return tuple(self._answers)
 
-    def run(self, request: LookupRequest, stated: Collection[int]) -> str:
-        """The figures as text. ``stated``: the amounts Son named himself. Raises BadLookup."""
+    def run(self, request: LookupRequest, stated: Collection[int]) -> Figures:
+        """``stated``: the amounts Son named himself. Raises BadLookup."""
         args = _Args(request.args, self.clock().astimezone(VIETNAM).date(), stated)
         for lookup, answer in self._answers.items():
             if lookup.name == request.name:
                 with self.categories.steady:
-                    return mask_digits("\n".join(answer(args)))
+                    text = mask_digits("\n".join(answer(args)))
+                return Figures(
+                    text=_QUOTED.sub(r"\1", text),
+                    amounts=_QUOTED.sub(" ", text),
+                    quotes=tuple(_QUOTED.findall(text)),
+                )
         raise BadLookup("không có phép tra cứu này.")
 
     # --- one method per lookup ----------------------------------------------------------------
@@ -184,14 +220,12 @@ class Lookups:
         period = args.period()
         category = self._category(args)
         spent = self._spent(period, category)
-        if category:
-            lines = [f"Chi tiêu {category}, {period}: {format_vnd(sum(spent.values()))}"]
-        else:
-            total = sum(spent.values())
-            lines = [f"Chi tiêu {period}: {format_vnd(total)}"]
+        what = f"Chi tiêu {_quote(category)}," if category else "Chi tiêu"
+        lines = [f"{what} {period}: {format_vnd(spent.total)} ({_entries(spent.entries)})"]
+        if not category:
             lines += [
-                f"• {name}: {format_vnd(amount)} ({_percent(amount, total)}%)"
-                for name, amount in spent.items()
+                f"• {_quote(name)}: {format_vnd(amount)} ({_percent(amount, spent.total)}%)"
+                for name, amount in spent.by_category.items()
             ]
         return lines + self._coverage(period)
 
@@ -199,19 +233,20 @@ class Lookups:
         before, after = sorted([args.period(), args.period("other_first", "other_last")])
         category = self._category(args)
         old, new = self._spent(before, category), self._spent(after, category)
-        old_total, new_total = sum(old.values()), sum(new.values())
-        what = f"Chi tiêu {category}," if category else "Chi tiêu"
+        what = f"Chi tiêu {_quote(category)}," if category else "Chi tiêu"
         lines = [
-            f"{what} {before} ({before.days} ngày): {format_vnd(old_total)}",
-            f"{what} {after} ({after.days} ngày): {format_vnd(new_total)}",
-            f"Chênh lệch: {_change(old_total, new_total)}",
+            f"{what} {before} ({before.days} ngày, {_entries(old.entries)}): "
+            f"{format_vnd(old.total)}",
+            f"{what} {after} ({after.days} ngày, {_entries(new.entries)}): {format_vnd(new.total)}",
+            f"Chênh lệch: {_change(old.total, new.total)}",
         ]
         if not category:
-            names = sorted({*old, *new}, key=lambda n: -max(old.get(n, 0), new.get(n, 0)))
+            was_, now_ = old.by_category, new.by_category
+            names = sorted({*was_, *now_}, key=lambda n: -max(was_.get(n, 0), now_.get(n, 0)))
             lines += [
-                f"• {name}: {format_vnd(was)} → {format_vnd(now)}, {_change(was, now)}"
+                f"• {_quote(name)}: {format_vnd(was)} → {format_vnd(now)}, {_change(was, now)}"
                 for name in names
-                for was, now in [(old.get(name, 0), new.get(name, 0))]
+                for was, now in [(was_.get(name, 0), now_.get(name, 0))]
             ]
         return lines + self._coverage(before)
 
@@ -223,11 +258,14 @@ class Lookups:
             ]
         total = sum(i.amount for i in items)
         salary = sum(i.amount for i in items if i.kind == Kind.SALARY)
-        spent = sum(self._spent(period, None).values())
-        lines = [f"Thu nhập {period}: {format_vnd(total)}"]
+        unsure = sum(i.amount for i in items if i.asking_salary)
+        spent = self._spent(period, None).net
+        lines = [f"Thu nhập {period}: {format_vnd(total)} ({_entries(len(items))})"]
         if total:
             lines.append(f"• Lương: {format_vnd(salary)}")
             lines.append(f"• Ngoài Lương: {format_vnd(total - salary)}")
+        if unsure:
+            lines.append(f"• Chưa rõ có phải Lương không: {format_vnd(unsure)}")
         lines.append(f"Chi tiêu cùng thời gian: {format_vnd(spent)}")
         lines.append(f"Còn lại (thu trừ chi): {_left_of_income(total - spent)}")
         if planned:
@@ -246,21 +284,22 @@ class Lookups:
         for b in budgets:
             if b.limit is not None:
                 lines.append(
-                    f"• {b.category}: đã chi {format_vnd(b.spent)} / {format_vnd(b.limit)} "
+                    f"• {_quote(b.category)}: đã chi {format_vnd(b.spent)} / {format_vnd(b.limit)} "
                     f"({b.percent}%), {_left_of_budget(b.limit - b.spent, days)}"
                 )
             elif b.spent or category:
-                lines.append(f"• {b.category}: đã chi {format_vnd(b.spent)}, chưa đặt ngân sách")
+                spent = format_vnd(b.spent)
+                lines.append(f"• {_quote(b.category)}: đã chi {spent}, chưa đặt ngân sách")
         if category and not budgets:  # hidden: /ngansach does not list it either
-            spent = sum(self._spent(this_month, category).values())
-            lines.append(f"• {category} (đang ẩn): đã chi {format_vnd(spent)}")
+            spent = format_vnd(self._spent(this_month, category).total)
+            lines.append(f"• {_quote(category)} (đang ẩn): đã chi {spent}")
         if all(b.limit is None for b in budgets) and not category:
             lines.append("Chưa đặt ngân sách nào.")
         if planned:
             if category and budgets and (limit := budgets[0].limit) is not None:
                 left = _left_of_budget(limit - budgets[0].spent - planned, days, "vượt ngân sách")
-                lines.append(f"Nếu chi thêm {format_vnd(planned)} cho {category}: {left}")
-            total = sum(self._spent(this_month, None).values())
+                lines.append(f"Nếu chi thêm {format_vnd(planned)} cho {_quote(category)}: {left}")
+            total = self._spent(this_month, None).total
             lines.append(
                 f"Nếu chi thêm {format_vnd(planned)}: Chi tiêu tháng này sẽ từ {format_vnd(total)} "
                 f"thành {format_vnd(total + planned)}"
@@ -272,11 +311,14 @@ class Lookups:
         at_least, at_most = args.amount("at_least"), args.amount("at_most")
         if at_most and at_least > at_most:
             raise BadLookup("at_least phải nhỏ hơn hoặc bằng at_most.")
+        words = args.text("words")
+        if words and not fold(words):
+            raise BadLookup("words phải có chữ hoặc số.")
         with self.db.connect() as conn:
             rows = [
-                (r, shown, memo)
-                for r, shown, memo in matching(
-                    conn, self.owner_id(conn), category=category, words=args.text("words")
+                (r, label, memo)
+                for r, label, memo in matching_transactions(
+                    conn, self.owner_id(conn), category=category, words=words
                 )
                 if period.holds(datetime.fromisoformat(r["occurred_at"]))
                 and at_least <= int(r["amount_vnd"])
@@ -292,21 +334,28 @@ class Lookups:
             f"Giao dịch {period}: {len(rows)} khoản, tiền ra {format_vnd(totals['out'])}, "
             f"tiền vào {format_vnd(totals['in'])} (không cộng Chuyển nội bộ)"
         ]
-        for r, shown, memo in rows[:MAX_ROWS]:
+        for r, label, memo in rows[:MAX_ROWS]:
             day = _show(datetime.fromisoformat(r["occurred_at"]).astimezone(VIETNAM).date())
             amount = format_signed(int(r["amount_vnd"]), r["direction"])
-            lines.append(f"• {day}: {amount}, {shown}, {shorten(memo, MEMO_LENGTH)}")
+            lines.append(
+                f"• {day}: {amount}, {_quote(label)}, {_quote(shorten(memo, MEMO_LENGTH))}"
+            )
         if len(rows) > MAX_ROWS:
             lines.append(f"Còn {len(rows) - MAX_ROWS} khoản nữa, xem trên /web.")
         return lines + self._coverage(period)
 
     # --- helpers --------------------------------------------------------------------------------
-    def _spent(self, period: _Period, category: str | None) -> dict[str, int]:
-        """Chi tiêu per Danh mục as /chi shows it, largest first; only ``category`` if given."""
+    def _spent(self, period: _Period, category: str | None) -> _Spent:
+        """Chi tiêu of ``period``, only in ``category`` if given."""
+        totals: dict[str, int] = {}
+        entries = 0
         with self.db.connect() as conn:
-            totals, _ = spending_between(conn, self.owner_id(conn), period.first, period.last)
-        rows = [(n, s) for n, s in totals.items() if s > 0 and category in (None, n)]
-        return dict(sorted(rows, key=lambda row: -row[1]))
+            for item in spending_items(conn, self.owner_id(conn)):
+                if period.holds(item.occurred_at) and category in (None, item.category):
+                    totals[item.category] = totals.get(item.category, 0) + item.amount
+                    entries += item.is_entry
+        rows = sorted(((n, s) for n, s in totals.items() if s > 0), key=lambda row: -row[1])
+        return _Spent(dict(rows), max(0, sum(totals.values())), entries)
 
     def _category(self, args: _Args) -> str | None:
         """Any name counts, hidden Danh mục included."""
@@ -332,6 +381,10 @@ class Lookups:
 
 def _show(day: date) -> str:
     return f"{day.day}/{day.month}/{day.year}"
+
+
+def _entries(count: int) -> str:
+    return f"{count} khoản" if count else "không có khoản nào"
 
 
 def _percent(part: int, whole: int) -> int:

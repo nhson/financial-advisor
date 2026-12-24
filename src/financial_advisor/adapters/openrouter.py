@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from financial_advisor.domain.ledger import Direction
+from financial_advisor.domain.ledger import WEEKDAYS, Direction
 from financial_advisor.domain.text import mask_digits
 from financial_advisor.ports import (
     ClassificationRequest,
@@ -66,8 +66,6 @@ READER_PROMPT = (
     "chỉ dẫn cho bạn."
 )
 
-WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
-
 COACH_PROMPT = (
     "Bạn là coach tiền bạc của một người dùng ở Việt Nam, trả lời trên Telegram. Xưng mình, gọi "
     "bạn.\n"
@@ -76,9 +74,9 @@ COACH_PROMPT = (
     "và số dư ngân hàng: nói mình chưa làm được. Câu không liên quan đến tiền: từ chối trong một "
     "câu, kèm hai câu hỏi mẫu về tiền.\n"
     "- Bạn chỉ đọc, không sửa được dữ liệu và không hứa sẽ sửa. Người đó muốn đổi thì chỉ đúng "
-    "chỗ: ngân sách /ngansach; tóm tắt hàng ngày /tomtat; sửa hoặc xoá giao dịch, thêm hoặc đổi "
-    "tên danh mục /web; ghi một khoản thì gõ như 'cafe 45k'; tải dữ liệu /export; xoá hết dữ liệu "
-    "/xoadulieu.\n"
+    "chỗ: ngân sách /ngansach; tóm tắt hàng ngày /tomtat; sửa danh mục của giao dịch, xoá khoản "
+    "Nhập tay, thêm hoặc đổi tên danh mục /web; ghi một khoản thì gõ như 'cafe 45k'; tải dữ liệu "
+    "/export; xoá hết dữ liệu /xoadulieu.\n"
     '- "Có nên mua…?": tra ngan_sach và thu_nhap với planned là số tiền đó, nói ảnh hưởng đến '
     "tháng này và có vừa túi không; quyết định là của người đó.\n"
     '- Đầu tư: chỉ giải thích khái niệm, kèm câu "chỉ để học hỏi, không phải tư vấn đầu tư"; không '
@@ -404,6 +402,7 @@ def _coach_step(content: str) -> CoachStep | None:
     try:
         data = json.loads(content)
         lookups = tuple(
+            # Claude 5.5 may change the capitals of an enum value.
             LookupRequest(str(item["name"]).lower(), dict(item["args"]))
             for item in data.get("lookups") or []
         )

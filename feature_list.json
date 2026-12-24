@@ -149,7 +149,7 @@
         "feat-014"
       ],
       "status": "done",
-      "evidence": "2026-12-24: ./init.sh checks green, 678 tests (77 in tests/test_coach.py: lookups against /chi, amount check, 30 s, retries, queue, wipes, limits; coach contract tests); standards and spec review findings fixed. No real model has answered through it yet. Not merged or deployed yet."
+      "evidence": "2026-12-24: ./init.sh checks green, 678 tests (77 in tests/test_coach.py: lookups against /chi, amount check, 30 s, retries, queue, wipes, limits; coach contract tests); standards and spec review findings fixed. Merged #44, live ec161ea 2026-12-24; first 3 real questions answered by Haiku, about 9đ each, no rewrites."
     },
     {
       "id": "feat-016",
@@ -158,8 +158,8 @@
       "dependencies": [
         "feat-015"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-24: ./init.sh checks green, 730 tests (50 in tests/test_coach_lookups.py: figures against the web, /ngansach and the alert, planned amounts, memos, history); standards and spec review findings fixed. The larger request has not been sent to the real model yet. Not merged or deployed yet."
     },
     {
       "id": "feat-017",

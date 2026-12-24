@@ -21,9 +21,14 @@ from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories
 from financial_advisor.app.inbox import Typed, wiped_since
 from financial_advisor.app.limits import QUESTIONS_A_DAY, Limits
-from financial_advisor.app.lookups import BadLookup, Lookups
+from financial_advisor.app.lookups import TRANSACTIONS, BadLookup, Figures, Lookups
 from financial_advisor.db import Database
-from financial_advisor.domain.amounts import group_digits, stated_amounts, wrong_amounts
+from financial_advisor.domain.amounts import (
+    group_digits,
+    stated_amounts,
+    without_quotes,
+    wrong_amounts,
+)
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_vnd
 from financial_advisor.domain.text import mask_digits
@@ -60,6 +65,8 @@ ENOUGH_TODAY_TEXT = (
     "hoặc xem /chi và /ngansach."
 )
 FIGURES_INTRO = "Số liệu mình tra được:"
+FIGURES_CUT = "(Dài quá nên mình chưa gửi hết. Hỏi từng phần giúp mình nhé.)"
+FIGURES_REMEMBERED = "Mình đã gửi số liệu tra được."
 CORRECTION = (
     'Câu trả lời vừa rồi: "{answer}"\nCác số tiền không khớp với kết quả tra cứu: {wrong}. Viết '
     "lại, chỉ dùng số tiền có trong kết quả tra cứu hoặc trong câu hỏi, viết bằng chữ số."
@@ -71,6 +78,15 @@ class _Question:
     typed: Typed
     deadline: float  # time.monotonic()
     call_seconds: float  # for one model call
+
+
+@dataclass(frozen=True)
+class _Reply:
+    text: str
+    remembered: str | None = None  # what follow-up questions see of it; None: not an answer
+
+
+_UNAVAILABLE = _Reply(UNAVAILABLE_TEXT)
 
 
 class _OutOfTime(Exception):
@@ -143,35 +159,36 @@ class Coach:
     # --- one question -------------------------------------------------------------------------
     def _answer(self, question: _Question) -> None:
         try:
-            answer = text = self._compose(question)
+            reply = self._compose(question)
         except _OutOfTime:
             log.warning("coach: out of time")
-            answer, text = None, UNAVAILABLE_TEXT
+            reply = _UNAVAILABLE
         except Exception:
             log.exception("coach failed")
-            answer, text = None, UNAVAILABLE_TEXT
+            reply = _UNAVAILABLE
         # /xoadulieu runs under the same lock, so no answer can follow a wipe.
         with self.categories.steady:
-            if text is None or self._wiped(question):
+            if reply is None or self._wiped(question):
                 return
             if time.monotonic() > question.deadline:
-                answer, text = None, UNAVAILABLE_TEXT
+                reply = _UNAVAILABLE
             try:
-                self.outbox.send(text)
+                self.outbox.send(reply.text)
             except Exception as exc:  # noqa: BLE001 - once more; Son is waiting for a reply
                 log.warning("answer not sent (%s), trying again", type(exc).__name__)
-                self.outbox.send(text)
-            if answer is not None and answer != UNAVAILABLE_TEXT:
-                self._remember(question, answer)
+                self.outbox.send(reply.text)
+            if reply.remembered is not None:
+                self._remember(question, reply.remembered)
 
-    def _compose(self, question: _Question) -> str | None:
-        """The text to send; None when the data was wiped meanwhile."""
+    def _compose(self, question: _Question) -> _Reply | None:
+        """What to send; None when the data was wiped meanwhile."""
         asked = question.typed.text
         history = self._history()
         # What a planned amount can be: the coach passes one on, it never works one out.
         stated = stated_amounts([asked, *(c.text for c in history if c.role == "question")])
         results: list[LookupResult] = []
-        figures: list[str] = []
+        figures: list[Figures] = []
+        memos: list[str] = []
         correction: str | None = None
         failed = False
         for call in range(1, MAX_CALLS + 1):
@@ -188,7 +205,7 @@ class Coach:
             step = self._next_step(request, question)
             if step is None:
                 if failed:
-                    return UNAVAILABLE_TEXT
+                    return _UNAVAILABLE
                 failed = True
                 continue
             failed = False
@@ -197,26 +214,35 @@ class Coach:
                     if len(results) >= MAX_LOOKUPS:
                         break
                     try:
-                        figures.append(found := self.lookups.run(wanted, stated))
+                        figures.append(result := self.lookups.run(wanted, stated))
+                        found = result.text
+                        if wanted.name == TRANSACTIONS.name:
+                            memos += result.quotes
                     except BadLookup as exc:
                         found = f"Lỗi: {exc}"
                     results.append(LookupResult(wanted, found))
                 continue
-            wrong = wrong_amounts(step.answer, [asked, *figures])
+            wrong = wrong_amounts(
+                step.answer,
+                [asked, *(f.amounts for f in figures)],
+                [quote for f in figures for quote in f.quotes],
+            )
             if not wrong:
-                return step.answer
+                # Transactions reach the model only when it looks them up, so not as history.
+                return _Reply(step.answer, without_quotes(step.answer, memos))
             log.info("coach: %d amounts not in the figures", len(wrong))
             if correction is not None:
                 break
             correction = CORRECTION.format(answer=step.answer, wrong=", ".join(wrong))
         if not figures:
-            return UNAVAILABLE_TEXT
-        text = FIGURES_INTRO
-        for found in dict.fromkeys(figures):
+            return _UNAVAILABLE
+        text, cut = FIGURES_INTRO, False
+        for found in dict.fromkeys(f.text for f in figures):
             if len(text) + len(found) > MAX_LENGTH:
-                break
-            text += f"\n\n{found}"
-        return text
+                cut = True
+            else:
+                text += f"\n\n{found}"
+        return _Reply(f"{text}\n\n{FIGURES_CUT}" if cut else text, FIGURES_REMEMBERED)
 
     def _next_step(self, request: CoachRequest, question: _Question) -> CoachStep | None:
         """One model call, showing "đang nhập…" meanwhile; None when it failed or took too long.

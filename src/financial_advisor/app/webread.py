@@ -5,11 +5,12 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from typing import NamedTuple
 
 from financial_advisor.app.budgets import SpendingItem, budget_limits, spending_items
 from financial_advisor.domain.budgets import month_label, month_of, previous_month
 from financial_advisor.domain.categorise import FALLBACK_CATEGORY
-from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Kind
+from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, WEEKDAYS, Kind
 from financial_advisor.domain.summary import FOOTER, STEP_PREFIX
 from financial_advisor.domain.text import fold, mask_digits
 from financial_advisor.domain.webmath import (
@@ -41,7 +42,6 @@ KIND_FILTERS = {  # Giao dịch: the kind buttons, Thu nhập covering Lương t
     "refund": ("Hoàn tiền", (Kind.REFUND,)),
     "review": ("Cần xem lại", ()),  # what the Cần xem lại card counts, see needs_review
 }
-WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
 
 
 def vn_month(stored: str) -> str:
@@ -256,6 +256,7 @@ class IncomeItem:
     occurred_at: datetime
     kind: Kind
     amount: int
+    asking_salary: bool  # Son has not said yet whether it is Lương
 
 
 def income_items(conn: sqlite3.Connection, user_id: int) -> list[IncomeItem]:
@@ -263,12 +264,17 @@ def income_items(conn: sqlite3.Connection, user_id: int) -> list[IncomeItem]:
     Chuyển nội bộ."""
     kinds = tuple(k.value for k in MONEY_IN_KINDS)
     rows = conn.execute(
-        f"""SELECT kind, amount_vnd, occurred_at FROM transactions
+        f"""SELECT kind, amount_vnd, occurred_at, asking_salary FROM transactions
             WHERE user_id = ? AND direction = 'in' AND kind IN ({",".join("?" * len(kinds))})""",
         (user_id, *kinds),
     )
     return [
-        IncomeItem(datetime.fromisoformat(r["occurred_at"]), Kind(r["kind"]), int(r["amount_vnd"]))
+        IncomeItem(
+            datetime.fromisoformat(r["occurred_at"]),
+            Kind(r["kind"]),
+            int(r["amount_vnd"]),
+            bool(r["asking_salary"]),
+        )
         for r in rows
     ]
 
@@ -315,7 +321,9 @@ def transactions(
     kinds = {k.value for k in KIND_FILTERS.get(kind, KIND_FILTERS["all"])[1]}
     rows = [
         (r, shown_category, memo)
-        for r, shown_category, memo in matching(conn, user_id, category=category, words=query)
+        for r, shown_category, memo in matching_transactions(
+            conn, user_id, category=category, words=query
+        )
         if vn_month(r["occurred_at"]) == month
         and (not kinds or r["kind"] in kinds)
         and (kind != "review" or needs_review(r))
@@ -355,9 +363,15 @@ def transactions(
     return TxPage(days, len(rows), out_total, in_total, len(rows) > shown)
 
 
-def matching(
+class Found(NamedTuple):
+    row: sqlite3.Row
+    label: str  # its Danh mục, or the kind
+    memo: str  # masked
+
+
+def matching_transactions(
     conn: sqlite3.Connection, user_id: int, *, category: str | None, words: str
-) -> Iterator[tuple[sqlite3.Row, str, str]]:
+) -> Iterator[Found]:
     """Transactions, newest first, in ``category`` and with ``words`` in the memo (both
     optional), each with its shown Danh mục or kind and its masked memo."""
     wanted = fold(words)
@@ -369,7 +383,7 @@ def matching(
     ):
         memo = mask_digits(str(r["content"]))
         if (not category or _in_category(r, category)) and (not wanted or wanted in fold(memo)):
-            yield r, _category(r), memo
+            yield Found(r, _category(r), memo)
 
 
 def needs_review(r: sqlite3.Row) -> bool:

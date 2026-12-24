@@ -10,6 +10,7 @@ Direction = Literal["in", "out"]
 
 # Budget months, quiet hours and everything shown to the user use Vietnam time.
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
+WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
 
 
 class Kind(StrEnum):
