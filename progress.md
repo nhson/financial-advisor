@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-24
-**Active Feature:** none in progress. feat-011 merged (#31, `35f9dd1`), redeploy still to confirm; last checked live: feat-010 (F11 S3) at `fee794b` (2026-12-24). F11 S4 (categories) grilled 2026-12-24; spec next (`/to-spec`)
+**Active Feature:** none in progress. feat-011 (#31) is live at `35f9dd1` (checked over SSH 2026-12-24). F11 S4 (categories): spec #33, feat-012 not started; next `/implement`
 
 ## Status
 
@@ -34,8 +34,8 @@
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-4. Redeploy feat-011 (no migration); try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
-5. F11 S4 (categories): owner runs `/to-spec`, then a feature entry and `/implement`
+4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
+5. F11 S4 (categories): spec #33 (feat-012); owner runs `/implement`. It has a migration: copy the live database before that redeploy
 
 ## Blockers / Risks
 
