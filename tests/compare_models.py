@@ -38,6 +38,7 @@ MODELS = (HAIKU, SONNET)
 LIMIT_VND = 20_000  # no new question is started when it could go past this
 MOST_PER_QUESTION_VND = 1_000
 AT_ONCE = 4
+MOST_FAILED = 3  # then something is wrong with the connection, not with an answer
 # Settled before anyone saw an answer: Sonnet costs 20 times as much, so it has to win clearly.
 CLEAR_LEAD = 5  # more pairs won than Haiku
 
@@ -176,13 +177,20 @@ def log(step: str) -> None:
     print(time.strftime("%H:%M:%S"), step, flush=True)
 
 
+def failed(run: Run) -> bool:
+    return run.answer in ("", UNAVAILABLE_TEXT)
+
+
 def ask_all(model_for: ModelFor) -> list[Run]:
-    """Every question to both models, stopping short of the limit."""
+    """Every question to both models: the first alone, to see that both answer at all. Stops
+    short of the limit, and when answers keep failing."""
     lock, done = threading.Lock(), list[Run]()
     under_way = [0]
 
     def one(run: Run) -> None:
         with lock:
+            if sum(map(failed, done)) >= MOST_FAILED:
+                return
             reserved = (under_way[0] + 1) * MOST_PER_QUESTION_VND
             if sum(r.cost_vnd for r in done) + reserved > LIMIT_VND:
                 return
@@ -199,8 +207,14 @@ def ask_all(model_for: ModelFor) -> list[Run]:
                 log(f"{len(done)}/{len(QUESTIONS) * len(MODELS)} answers, {spent:.0f}đ so far")
 
     runs = [Run(q, model) for q in range(len(QUESTIONS)) for model in MODELS]
+    first, rest = runs[: len(MODELS)], runs[len(MODELS) :]
+    for run in first:
+        one(run)
+    if any(map(failed, first)):
+        log("the first question got no answer from both: stopped")
+        return done
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        list(pool.map(one, runs))
+        list(pool.map(one, rest))
     return done
 
 
@@ -350,7 +364,7 @@ def main() -> None:
             save(pairs)
             # Totals only: nothing here says which model did what.
             print(f"{len(pairs)} of {len(QUESTIONS)} pairs, {sum(r.cost_vnd for r in runs):.0f}đ")
-            print(f"no answer: {sum(r.answer == UNAVAILABLE_TEXT for r in runs)}")
+            print(f"no answer: {sum(map(failed, runs))}")
             print(f"rate: {(OUT / 'rate.html').resolve()}")
         case ["report", ratings]:
             print(report(load(), ratings))

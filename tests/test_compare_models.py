@@ -73,3 +73,18 @@ def test_the_report_adds_up_and_haiku_wins_without_a_clear_difference() -> None:
 def test_unfinished_or_unreadable_ratings_are_refused(ratings: str) -> None:
     with pytest.raises(SystemExit):
         compare.report([pair(0), pair(1)], ratings)
+
+
+@pytest.mark.parametrize(("works_until", "asked"), [(0, 2), (6, 14)])
+def test_it_stops_when_answers_fail(works_until: int, asked: int) -> None:
+    started: list[Run] = []
+
+    def build(run: Run) -> CoachModel:
+        started.append(run)
+        if len(started) > works_until:
+            raise RuntimeError("refused")
+        return scripted(cost=1)(run)
+
+    runs = compare.ask_all(build)
+    assert 2 <= len(runs) <= asked
+    assert sum(map(compare.failed, runs)) >= 2
