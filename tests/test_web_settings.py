@@ -111,7 +111,7 @@ def test_zero_or_the_button_removes_the_budget(h: Harness, fields: dict[str, str
     assert "Chưa có ngân sách nào" in say(h, "/ngansach")[0].text
 
 
-@pytest.mark.parametrize("typed", ["", "nhiều lắm", "3tr nhé", "-3tr"])
+@pytest.mark.parametrize("typed", ["", "nhiều lắm", "3tr nhé", "-3tr", "9999999999999tr"])
 def test_an_unreadable_amount_keeps_what_was_typed(h: Harness, typed: str) -> None:
     say(h, "/ngansach mua sam 2tr")
     h.web_login()
@@ -432,6 +432,9 @@ def test_back_stays_on_the_app(h: Harness) -> None:
     response = set_budget(h, "Ăn uống", "3tr", back="//evil.example")
 
     assert response.headers["location"] == BUDGETS
+    for path, data in ((SUMMARY, {"kind": "off"}), (WIPE, {})):
+        response = h.web_post(path, {**data, "back": "//evil.example"})
+        assert response.headers["location"] == SETTINGS
     assert "evil" not in h.page(BUDGETS, back="https://evil.example").text
 
 

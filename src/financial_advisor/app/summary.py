@@ -57,7 +57,7 @@ class Summaries:
             return False
         kind, hour = self.setting()
         if rest in KINDS:
-            self._save(rest, hour)
+            self._save(rest, hour)  # keeps the stored hour, on offer today or not
         elif rest.startswith("h:") and rest[2:].isdigit():
             # picking a time turns summaries back on
             if not self.change("daily" if kind == "off" else kind, int(rest[2:])):
@@ -72,11 +72,11 @@ class Summaries:
         either is not on offer, and nothing changes. Tắt ignores the hour and keeps the stored
         one for when summaries come back."""
         if kind == "off":
-            hour = self.setting()[1]
-        elif kind not in KINDS or hour not in self.hours:
+            self._save(kind, self.setting()[1])
+        elif kind in KINDS and hour is not None and hour in self.hours:
+            self._save(kind, hour)
+        else:
             return False
-        assert hour is not None
-        self._save(kind, hour)
         return True
 
     def _save(self, kind: str, hour: int) -> None:

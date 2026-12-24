@@ -54,7 +54,7 @@ class Outbox:
 
 
 @dataclass(frozen=True)
-class BudgetLine:
+class CategoryBudget:
     """One Danh mục this month, as /ngansach and the web list it."""
 
     category: str
@@ -221,7 +221,7 @@ class Budgets:
         return found[0] if len(found) == 1 else None
 
     # --- texts ------------------------------------------------------------------------------
-    def this_month(self) -> list[BudgetLine]:
+    def this_month(self) -> list[CategoryBudget]:
         """Every Danh mục with this month's Chi tiêu and its Ngân sách."""
         month = self._month()
         with self.db.connect() as conn:
@@ -233,7 +233,7 @@ class Budgets:
         for name in categories:
             spent, limit = max(0, spending.get(name, 0)), limits.get(name)
             percent = None if limit is None else status(spent, limit).percent
-            lines.append(BudgetLine(name, spent, limit, percent))
+            lines.append(CategoryBudget(name, spent, limit, percent))
         return lines
 
     def _view_text(self) -> str:

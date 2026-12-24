@@ -241,10 +241,12 @@ Grilled 2026-12-23. Replaces the read-only page of ADR 0001.
   - *Nhập tay form:* Tiền ra/Tiền vào, Số tiền (the bot's notation), Nội dung, Ngày (any past day at the current time of day, never the future), Danh mục and Loại (both always shown; the server uses the one that applies). Tự động categorises like a typed entry; an explicit choice teaches a rule, Hoàn tiền excepted. No Telegram message; saving opens the entry's page.
   - *Confirmations:* "Đã đổi sang Ăn uống", "Đã ghi là Chuyển nội bộ", "Đã xoá: −45.000đ · cafe", "Đã ghi: −45.000đ · Ăn uống", with " · lần sau mình nhớ" only when a rule was saved.
   - *Interaction log:* `web_edit` per change or Xoá, `manual_entry` per form entry.
-- **S3 details (grilled 2026-12-24, ADR 0003 update; not built yet):**
+- **S3 details (grilled 2026-12-24, ADR 0003 update; feat-010):**
+  - *Routes:* `GET /settings/budgets`, `GET`/`POST /settings/budgets/edit` (`cat` by name), `GET`/`POST /settings/summary`, `GET /settings/export.csv`, `GET`/`POST /settings/delete` (only asks).
+  - *Shared actions:* `Budgets.set_limit`, `Summaries.change`, `App.export_csv` and `App.request_delete` (the `/xoadulieu` warning; the wait for XOÁ starts only after it was sent).
   - *Cài đặt:* Ngân sách, Tóm tắt, Xuất CSV and Xoá dữ liệu become working rows; Danh mục keeps "Sắp có" until S4. Still no JavaScript; every change is a CSRF-protected POST; no migration expected.
   - *Ngân sách:* one page lists every danh mục with this month's spending and its budget; tapping one opens a form in the bot's notation ("3tr", "500k") with a separate Bỏ ngân sách button. An invalid amount shows the error on the form and keeps what was typed. Same rules as `/ngansach`: from this month on, repeats monthly, past months keep their limit, thresholds already passed under the new limit do not alert. The confirmation shows on the web only.
-  - *Ways in:* Cài đặt, and a Sửa link on the Ngân sách card of Tổng quan (current month only). A category there still opens its transactions. Saving returns to the page Son came from.
+  - *Ways in:* Cài đặt, and a Sửa link on the Ngân sách card of Tổng quan (current month only). A category there still opens its transactions. Saving returns to Tổng quan when the edit started there, else to the Ngân sách list.
   - *Tóm tắt:* the `/tomtat` choices (Hàng ngày, Hàng tuần, Tắt; the same hours) in one form with Lưu; Tắt ignores the time.
   - *Xuất CSV:* a browser download of exactly the `/export` file, all transactions.
   - *Xoá dữ liệu:* the page says what will be lost and has Gửi xác nhận tới Telegram; the bot sends the `/xoadulieu` warning, with sound even in quiet hours, and deletes only when Son types XOÁ there within 5 minutes. The web then says "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới." No cancel button on the web. If the Telegram send fails, the web says so and no delete stays pending. The wipe ends the web sessions, as today.

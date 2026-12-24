@@ -1,7 +1,7 @@
 {% extends "sub.html" %}
 {% block heading %}Tóm tắt{% endblock %}
 {% block content %}
-<p class="hint">Tin nhắn Telegram về chi tiêu, ngân sách và một bước tiếp theo.</p>
+<p class="hint">Tin nhắn Telegram về chi tiêu, ngân sách và một Bước tiếp.</p>
 <form method="post" action="/settings/summary" class="card" style="gap:16px">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
 {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}

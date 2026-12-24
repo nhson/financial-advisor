@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-24
-**Active Feature:** none in progress. feat-009 (F11 S2) merged (#27) and live at `e6ae499` (checked over SSH 2026-12-24). F11 S3 (settings) grilled 2026-12-24; spec #29, feat-010 not started; next `/implement`
+**Active Feature:** feat-010 F11 S3 (settings on the web): built and reviewed on `feat/010-web-settings`, PR open (closes #29); no migration. feat-009 (F11 S2) merged (#27) and live at `e6ae499` (checked over SSH 2026-12-24).
 
 ## Status
 
@@ -17,6 +17,7 @@
 
 ### What's In Progress
 
+- [x] feat-010 F11 S3 built (2026-12-24): Cài đặt pages for Ngân sách, Tóm tắt, CSV and the delete request (confirmed by XOÁ in Telegram), Sửa on Tổng quan; one shared function per action; 463 tests green; code review findings fixed
 - [x] feat-009 F11 S2 merged (#27), live `e6ae499`; built 2026-12-23: page per transaction with the Telegram actions (Đổi danh mục, Chuyển nội bộ, Thu nhập/Lương/Hoàn tiền, Lương question, Xoá Nhập tay with one confirm), + Thêm Nhập tay form, one shared App function per action (rule, budget re-check, silent Telegram redraw), Cần xem lại includes open Lương questions; no JavaScript; 422 tests green
 - [x] feat-002 F11 S1 merged (#24) and live `577905f` (2026-12-23), webhook menu re-registered, /web works on the phone. Built: /web one-time link + 30-day sessions, Đăng xuất and /dangxuat; Tổng quan (pace line, pace-coloured budgets, Cần xem lại, Tổng vào và ra 1/3/6/9/12/custom, by category), Giao dịch (by day, filters, search, 50 per page), Gợi ý, Cài đặt; Jinja2, plain links, no JavaScript; 383 tests green; code review findings fixed
 - [x] feat-003 OpenRouter merged (#6) and verified live: test-mode webhook → free model 429 → Haiku fallback → Telegram (2026-12-21)
@@ -32,7 +33,7 @@
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-4. F11 S3 (Ngân sách, Tóm tắt, CSV, delete on the web): spec #29 (feat-010); owner runs `/implement`. The first daily Tóm tắt is recorded as sent for 2026-12-23
+4. F11 S3 (Ngân sách, Tóm tắt, CSV, delete on the web): merge the feat-010 PR, redeploy (no migration), try it on the phone. The first daily Tóm tắt is recorded as sent for 2026-12-23
 5. Try S2 on the phone (fix a transaction, add and delete a Nhập tay); after S3 ships, grill S4 (categories)
 
 ## Blockers / Risks
@@ -76,11 +77,13 @@
 
 ## Evidence of Completion (last known)
 
-- `./init.sh` (2026-12-24, `main` at `e6ae499`): green. ruff, ruff format, mypy strict 48 files, pytest 422 passed
+- `./init.sh` (2026-12-24, feat-010): green. ruff, ruff format, mypy strict 49 files, pytest 463 passed
 
 ## Notes for Next Session
 
 - Review follow-ups not done in feat-001: split `App` into a SQLite adapter + handlers; confirm the webhook/API shared dedup key once live; measure memo-key rule quality from real use; Chi tiêu totals and budget month arrive with F4
+- Known bug, older than S3: an absurdly large typed entry in Telegram ("cafe 9999999999999tr") overflows SQLite and the update fails; `bare_amount` (Ngân sách, web form) is capped, `parse_entries` is not. Small fix to do
+- Possible cleanup: move the S2 web handlers onto the `getter`/`poster` guards S3 added
 - LLM cost per call is well under 1đ: `llm_usage.cost_vnd` now keeps the fraction (it rounded to 0 before), ready for the 80% cost alert
 - SePay webhook timeouts: see Blockers. tcpdump is installed on crm-vps (owner approved) to repeat the capture after Webico replies
 - Real cost per categorisation with Haiku is about 1.9đ (677 input tokens), not 0.3đ as first estimated; still about 1.900đ per 1,000 transactions

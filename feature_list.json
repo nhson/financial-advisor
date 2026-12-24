@@ -100,8 +100,8 @@
         "feat-008",
         "feat-009"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "Branch feat/010-web-settings (PR closes #29): ./init.sh green, 463 tests, mypy strict 49 files. Seam 1 tests/test_web_settings.py (41: budget list/form/notation/remove/unreadable and huge amounts, repeat and past months, thresholds, Sửa on this month only, return paths; Tóm tắt kinds/hours, Tắt keeps the hour, scheduler follows and never twice a day; CSV equals /export byte for byte; delete only asked on the web, XOÁ in Telegram wipes and ends sessions, cancel/expiry, failed send leaves nothing waiting, sound in quiet hours; session, CSRF, back, interaction log). Existing Telegram tests unchanged. Two-axis code review done; findings fixed. Browser-checked at 390 px light/dark. No migration. Not yet deployed."
     }
   ]
 }

@@ -63,6 +63,7 @@ _SIGNS: dict[str, Direction] = {"+": "in", "-": "out", "−": "out"}
 _SIGN_BEFORE = re.compile(r"([+\-−])\s*$")
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
 _MEMO_TRIM = " \t,.;:-"
+MAX_AMOUNT = 1_000_000_000_000  # 1.000 tỷ: more is a typo, and could overflow the database
 
 
 def parse_entries(text: str, now: datetime) -> ParseResult:
@@ -79,10 +80,11 @@ def parse_entries(text: str, now: datetime) -> ParseResult:
 
 
 def bare_amount(text: str) -> int | None:
-    """The amount when the whole text is one amount ("3tr", "500k", "0"), else None."""
-    text = text.strip()
-    match = _AMOUNT.fullmatch(text)
-    return _amount(match) if match else None
+    """The amount when the whole text is one amount ("3tr", "500k", "0") up to MAX_AMOUNT,
+    else None."""
+    match = _AMOUNT.fullmatch(text.strip())
+    amount = _amount(match) if match else None
+    return None if amount is None or amount > MAX_AMOUNT else amount
 
 
 def check_entries(entries: Sequence[Entry], now: datetime) -> list[Entry] | Retype:
