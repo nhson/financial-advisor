@@ -122,6 +122,14 @@
       ],
       "status": "done",
       "evidence": "2026-12-24: ./init.sh green, 518 tests (49 in tests/test_web_categories.py: upgrade of a schema-5 database, interrupted upgrade, renames during sends and LLM calls, old and new buttons, wipe); pages checked in a browser at 390 and 320 px, light and dark; standards and spec review findings fixed. Merged (#34), live `9467d6b`; migration 6 checked on the live database against a copy."
+    },
+    {
+      "id": "feat-013",
+      "name": "Nightly encrypted backups (nice to have)",
+      "description": "Nice to have, not scheduled (owner, 2026-12-24). Outline in docs/system-design.md: nightly SQLite backup, age-encrypted, to object storage, kept 30 days, weekly restore check, key kept off the server. Not grilled yet, no spec: start with /grill-with-docs. Open questions: which storage, who holds the key, how /xoadulieu treats old copies.",
+      "dependencies": [],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }

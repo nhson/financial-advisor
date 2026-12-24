@@ -23,4 +23,4 @@
 
 1. Owner tries Danh mục on the phone
 2. Then delete `/data/before-s4.db` on the server (ask the owner first)
-3. Nightly backups are still not set up (`docs/deploy.md`)
+3. Pick the next feature. Nightly backups are a nice to have (feat-013), not scheduled
