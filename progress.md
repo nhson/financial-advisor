@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-24
-**Active Feature:** none in progress. feat-012 F11 S4 (categories) is live at `9467d6b` (checked over SSH 2026-12-24)
+**Active Feature:** feat-014 F1.1 (question or Nhập tay, #39) built, PR open, waiting for the owner's merge. feat-012 F11 S4 (categories) is live at `9467d6b` (checked over SSH 2026-12-24)
 
 ## Status
 
@@ -37,7 +37,7 @@
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category); then delete the copy `/data/before-s4.db` on the server (real transactions; ask the owner first)
-6. F1 coach: spec #38, tickets #39 to #42 (feat-014 to feat-017), in that order; next `/implement` #39
+6. F1 coach: spec #38, tickets #39 to #42 (feat-014 to feat-017), in that order; #39 built (migration 7: copy the live database before the redeploy), then `/implement` #40
 7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks

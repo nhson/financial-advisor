@@ -1,17 +1,32 @@
 """Seam 1: telling a Câu hỏi from a Nhập tay, and handling each Telegram update once (F1.1, #39)."""
 
+import threading
+import unicodedata
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from support import OWNER_ID, TELEGRAM_SECRET, Harness, Sent, labels, make_harness
-from test_web_categories import old_database
+from support import (
+    OWNER_ID,
+    TELEGRAM_SECRET,
+    Clock,
+    Harness,
+    Sent,
+    labels,
+    make_harness,
+    old_database,
+)
 
 from financial_advisor import db as storage
 from financial_advisor.ports import MessageKind, ParsedEntry
 
 HELP = "Hiện mình mới làm được mấy việc này"
 ENTRY, QUESTION = "Ghi khoản này", "Trả lời câu hỏi"
+
+
+START = Clock().now
 
 
 def say(h: Harness, text: str) -> Sent:
@@ -28,11 +43,11 @@ def deliver(h: Harness, update: dict[str, Any]) -> int:
     return int(response.status_code)
 
 
-def message(update_id: int, text: str) -> dict[str, Any]:
+def message(update_id: int, text: str, sent: datetime = START) -> dict[str, Any]:
     sender = {"id": OWNER_ID, "is_bot": False, "first_name": "Son"}
     chat = {"id": OWNER_ID, "type": "private"}
-    body = {"message_id": 1, "from": sender, "chat": chat, "date": 0, "text": text}
-    return {"update_id": update_id, "message": body}
+    body = {"message_id": 1, "from": sender, "chat": chat, "date": int(sent.timestamp())}
+    return {"update_id": update_id, "message": {**body, "text": text}}
 
 
 def button(update_id: int, sent: Sent, label: str) -> dict[str, Any]:
@@ -57,6 +72,10 @@ QUESTIONS = [
     "để dành 20tr được không",
     "thang 11 tieu bao nhieu",
     "co nen mua 5tr khong",
+    "co nen mua ao 500.000đ khong",
+    "mua điện thoại 5tr khong",
+    "THÁNG 11 TIÊU BAO NHIÊU",
+    unicodedata.normalize("NFD", "có nên mua 5tr không"),
 ]
 
 
@@ -262,27 +281,160 @@ def test_a_failed_update_is_handled_when_it_comes_again_without_saving_twice(h: 
     assert len(h.export_rows()) == 1
 
 
-def test_a_budget_amount_whose_reply_failed_is_not_spending(h: Harness) -> None:
+@pytest.mark.parametrize("wait_minutes", [0, 6])
+def test_a_budget_amount_whose_reply_failed_is_not_spending(h: Harness, wait_minutes: int) -> None:
     h.tap(say(h, "/ngansach"), "Cà phê")
     h.messenger.fail_next = 1
-    with pytest.raises(ConnectionError):
-        deliver(h, message(900, "500k"))
+    update = message(900, "500k")
+    deliver(h, update)
+    h.clock.advance(minutes=wait_minutes)
 
-    assert deliver(h, message(900, "500k")) == 200
+    deliver(h, update)
 
-    assert "Ngân sách Cà phê: 500.000đ" in h.messenger.last().text
+    assert "• Cà phê: 0đ / 500.000đ (0%)" in say(h, "/ngansach").text
     assert h.export_rows() == []
 
 
-def test_an_alert_that_fails_does_not_save_the_entry_twice(h: Harness) -> None:
+def test_a_wipe_whose_reply_failed_is_not_repeated(h: Harness) -> None:
+    say(h, "/xoadulieu")
+    h.messenger.fail_next = 1
+    update = message(900, "XOÁ")
+    deliver(h, update)
+    h.clock.advance(minutes=1)
+    h.bank(content="HIGHLANDS")
+
+    deliver(h, update)
+
+    assert "Đã huỷ" not in say(h, "/chi").text
+    assert len(h.export_rows()) == 1
+
+
+def test_an_alert_that_failed_comes_with_the_retry(h: Harness) -> None:
     say(h, "/ngansach ca phe 50k")
     h.messenger.fail_once_containing = "đã chi"
-    for _ in range(2):
-        assert deliver(h, message(900, "cafe 45k")) == 200
+    with pytest.raises(ConnectionError):
+        deliver(h, message(900, "cafe 45k"))
+    count = len(h.messenger.sent)
 
+    assert deliver(h, message(900, "cafe 45k")) == 200
+
+    (alert,) = h.messenger.sent[count:]  # "Đã ghi" went out the first time
+    assert "đã chi 45.000đ" in alert.text
     assert len(h.export_rows()) == 1
-    deliver(h, message(901, "cafe 1k"))
-    assert "đã chi 46.000đ" in h.messenger.last().text  # the alert comes with the next entry
+
+
+class Killed(BaseException):
+    """The process dies: no handler of ours sees it."""
+
+
+def die_once(fake: Any, method: str) -> None:
+    works = getattr(fake, method)
+
+    def dying(*_: Any, **__: Any) -> Any:
+        setattr(fake, method, works)
+        raise Killed
+
+    setattr(fake, method, dying)
+
+
+@pytest.mark.parametrize("where", ["while categorising", "while replying"])
+@pytest.mark.parametrize("tapped", [False, True])
+def test_a_crash_half_way_neither_loses_nor_repeats_an_entry(
+    h: Harness, tmp_path: Path, where: str, tapped: bool
+) -> None:
+    update = message(900, "zzz 45k")
+    if tapped:
+        update = button(900, say(h, "zzz 45k chưa"), ENTRY)
+    if where == "while categorising":
+        die_once(h.classifier, "classify")
+    else:
+        die_once(h.messenger, "send_message")
+    with pytest.raises((Killed, BaseExceptionGroup)):
+        deliver(h, update)
+    again = make_harness(tmp_path)  # the process starts again on the same database
+    again._update_id = h._update_id  # Telegram goes on counting
+
+    assert deliver(again, update) == 200
+
+    assert "Đã ghi: −45.000đ" in again.messenger.last().text
+    assert len(again.export_rows()) == 1
+    count = len(again.messenger.sent)
+    deliver(again, {**update, "update_id": 901}) if tapped else deliver(again, update)
+    assert len(again.messenger.sent) == count
+
+
+def during(fake: Any, method: str, act: Callable[[], None]) -> None:
+    """Run ``act`` in the middle of the next call to this fake."""
+    works = getattr(fake, method)
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        setattr(fake, method, works)
+        act()
+        return works(*args, **kwargs)
+
+    setattr(fake, method, slow)
+
+
+def elsewhere(act: Callable[[], Any]) -> None:
+    thread = threading.Thread(target=act)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_a_repeat_while_the_first_is_handled_is_told_to_come_back(h: Harness) -> None:
+    seen: list[int] = []
+    update = message(900, "zzz 45k")
+    during(
+        h.classifier,
+        "classify",
+        lambda: elsewhere(lambda: seen.append(deliver(h, update))),
+    )
+
+    assert deliver(h, update) == 200
+
+    assert seen == [503]  # so that Telegram keeps the message until the first has succeeded
+    assert deliver(h, update) == 200
+    assert len(h.messenger.sent) == 1 and len(h.export_rows()) == 1
+
+
+def test_a_second_tap_while_the_first_is_handled_does_nothing(h: Harness) -> None:
+    asked = say(h, "zzz 45k chưa")
+    during(
+        h.classifier,
+        "classify",
+        lambda: elsewhere(lambda: deliver(h, button(901, asked, ENTRY))),
+    )
+    deliver(h, button(900, asked, ENTRY))
+    assert len(h.export_rows()) == 1
+
+
+@pytest.mark.parametrize("tapped", [False, True])
+def test_a_wipe_meanwhile_leaves_nothing_behind(h: Harness, tapped: bool) -> None:
+    def wipe() -> None:
+        h.clock.advance(seconds=1)
+        deliver(h, message(910, "/xoadulieu"))
+        deliver(h, message(911, "XOÁ"))
+
+    asked = say(h, "zzz 45k chưa") if tapped else None
+    fake, method = (h.classifier, "classify") if tapped else (h.reader, "read")
+    during(fake, method, lambda: elsewhere(wipe))
+
+    deliver(h, button(900, asked, ENTRY) if asked else message(900, "zzz 45k chưa"))
+
+    assert "Đã xoá toàn bộ dữ liệu" in h.messenger.last().text
+    assert h.export_rows() == []
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_an_entry_is_dated_when_it_was_sent(h: Harness, held: bool) -> None:
+    sent = h.clock.now  # 19/12 in Vietnam
+    h.clock.advance(hours=15)  # it arrives after midnight, once the server is back
+    deliver(h, message(900, "hôm qua cafe 45k" + (" chưa" if held else ""), sent))
+    if held:
+        h.tap(h.messenger.last(), ENTRY)
+    assert "· 18/12" in h.messenger.last().text.splitlines()[0]
+    assert sent + timedelta(hours=15) == h.clock.now
 
 
 # --- the release itself -------------------------------------------------------------------------

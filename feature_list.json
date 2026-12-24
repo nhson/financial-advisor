@@ -138,8 +138,8 @@
       "dependencies": [
         "feat-005"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-24: ./init.sh green, 585 tests (55 in tests/test_question_or_entry.py: signs, held texts, repeats, crashes half-way, wipes meanwhile, upgrade from schema 6; reader contract tests); standards and spec review findings fixed. The real Haiku's judgement is not measured yet. Not merged or deployed yet."
     },
     {
       "id": "feat-015",

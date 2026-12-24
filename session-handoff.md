@@ -23,4 +23,4 @@
 
 1. Owner tries Danh mục on the phone
 2. Then delete `/data/before-s4.db` on the server (ask the owner first)
-3. F1 coach: `/implement` #39 (feat-014) on `feat/014-question-or-entry`. Nightly backups are a nice to have (feat-013), not scheduled
+3. F1 coach: #39 (feat-014) built, PR open; owner merges, copy the live database (migration 7), redeploy, check; then `/implement` #40. Nightly backups are a nice to have (feat-013), not scheduled

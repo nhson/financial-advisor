@@ -11,6 +11,8 @@ from starlette.routing import Route
 from financial_advisor.app.service import App
 from financial_advisor.app.webapp import web_routes
 
+TELEGRAM_ANSWERS = {200: "ok", 403: "Forbidden", 503: "Busy"}  # not 200: it sends it again
+
 
 class _PrivatePages(BaseHTTPMiddleware):
     """Money pages are never indexed or cached (ADR 0003)."""
@@ -43,7 +45,7 @@ def build_asgi(
             update if isinstance(update, dict) else {},
             request.headers.get("X-Telegram-Bot-Api-Secret-Token"),
         )
-        return PlainTextResponse("ok" if status == 200 else "Forbidden", status_code=status)
+        return PlainTextResponse(TELEGRAM_ANSWERS[status], status_code=status)
 
     async def health(request: Request) -> Response:
         ok = await run_in_threadpool(app.healthy)
