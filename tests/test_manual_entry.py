@@ -310,3 +310,27 @@ def test_plus_before_the_amount_is_money_in(h: Harness) -> None:
 
     assert reply.text.splitlines()[0] == "Đã ghi: +100.000đ · Thu nhập"
     assert labels(reply) == ["Thu nhập", "Lương", "Hoàn tiền", "Chuyển nội bộ", "Xoá"]
+
+
+HUGE = "Số tiền lớn quá (tối đa 1.000 tỷ). Gõ lại giúp mình, ví dụ 'cafe 45k'."
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["cafe 9999999999999tr", "cafe 45k, phở 1000000000001", "cafe " + "9" * 400],
+    ids=["million-unit", "one-of-two", "400-digits"],
+)
+def test_a_huge_amount_asks_to_retype_and_saves_nothing(h: Harness, text: str) -> None:
+    assert entry(h, text).text == HUGE
+    assert h.export_rows() == []
+
+
+def test_a_huge_amount_from_the_llm_asks_to_retype(h: Harness) -> None:
+    h.parser.answer = [ParsedEntry("out", 10**20, "xe")]
+
+    assert entry(h, "xe 5k 7k").text == HUGE
+    assert h.export_rows() == []
+
+
+def test_the_largest_amount_is_saved(h: Harness) -> None:
+    assert "−1.000.000.000.000đ" in entry(h, "nhà 1000000tr").text

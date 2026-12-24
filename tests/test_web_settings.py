@@ -111,7 +111,9 @@ def test_zero_or_the_button_removes_the_budget(h: Harness, fields: dict[str, str
     assert "Chưa có ngân sách nào" in say(h, "/ngansach")[0].text
 
 
-@pytest.mark.parametrize("typed", ["", "nhiều lắm", "3tr nhé", "-3tr", "9999999999999tr"])
+@pytest.mark.parametrize(
+    "typed", ["", "nhiều lắm", "3tr nhé", "-3tr", "9999999999999tr", "9" * 400]
+)
 def test_an_unreadable_amount_keeps_what_was_typed(h: Harness, typed: str) -> None:
     say(h, "/ngansach mua sam 2tr")
     h.web_login()

@@ -7,7 +7,8 @@ Rules (grilled 2026-12-22, see docs/system-design.md §5.5):
 - "hôm qua" / "hôm kia" / "dd/mm[/yyyy]" move the entry back, keeping the time of day;
 - the amount is the number with a money unit, else the last number; a bare number under 1,000
   means thousands; the rest of the piece is the memo;
-- an amount of 0, an impossible date or a future date asks Son to retype the whole message;
+- an amount of 0 or above MAX_AMOUNT, an impossible date or a future date asks Son to retype the
+  whole message;
 - anything the pattern cannot read with confidence is a PatternMiss, left to the LLM parser.
 """
 
@@ -19,7 +20,7 @@ from typing import Literal
 
 from financial_advisor.domain.ledger import VIETNAM, Direction
 
-RetypeReason = Literal["zero", "future", "date"]
+RetypeReason = Literal["zero", "huge", "future", "date"]
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,8 @@ def check_entries(entries: Sequence[Entry], now: datetime) -> list[Entry] | Rety
     for entry in entries:
         if entry.amount_vnd <= 0:
             return Retype("zero")
+        if entry.amount_vnd > MAX_AMOUNT:
+            return Retype("huge")
         if entry.occurred_at.astimezone(VIETNAM).date() > today:
             return Retype("future")
     return list(entries)
@@ -130,6 +133,8 @@ def _parse_piece(piece: str, now: datetime) -> Entry | PatternMiss | Retype:
 
     if amount <= 0:
         return Retype("zero")
+    if amount > MAX_AMOUNT:
+        return Retype("huge")
     if day > today:
         return Retype("future")
     span = chosen.span()
@@ -154,6 +159,7 @@ def _amount(match: re.Match[str]) -> int:
         value = float(num.replace(".", "").replace(",", ""))
     else:
         value = float(num.replace(",", "."))
+    value = min(value, 2.0 * MAX_AMOUNT)  # hundreds of digits read as infinity: still "huge"
     if match.group("mil"):
         tail = (match.group("tail") or "").strip()
         millions = value + (int(tail) / 10 ** len(tail) if tail else 0)
