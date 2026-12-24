@@ -12,6 +12,7 @@ import uvicorn
 
 from financial_advisor.adapters.openrouter import (
     OpenRouterClassifier,
+    OpenRouterCoachModel,
     OpenRouterEntryParser,
     OpenRouterMessageReader,
 )
@@ -50,6 +51,9 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
     reader = OpenRouterMessageReader(
         settings.openrouter_api_key, record_usage, models=settings.openrouter_models
     )
+    coach_model = OpenRouterCoachModel(
+        settings.openrouter_api_key, record_usage, models=settings.openrouter_coach_models
+    )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     source = SepaySource(settings.sepay_webhook_secret, api)
     app = App(
@@ -61,6 +65,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
         _now,
         entry_parser,
         reader,
+        coach_model,
     )
     usage_sink.append(app)
     test_app = None
@@ -77,13 +82,14 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
             _now,
             entry_parser,
             reader,
+            coach_model,
         )
     return app, test_app, messenger
 
 
 def _background(app: App, test_app: App | None) -> None:
-    """Job worker every few seconds; the Tóm tắt tick every minute (main instance only; the
-    test-mode one never sends summaries); reconciliation (backfill on first run)
+    """Job worker every few seconds; the Tóm tắt tick and the LLM cost check every minute (main
+    instance only; the test-mode one never sends summaries); reconciliation (backfill on first run)
     and clean-up every hour."""
     next_reconcile = next_summary = 0.0
     while True:
@@ -100,6 +106,10 @@ def _background(app: App, test_app: App | None) -> None:
                 app.run_summary()
             except Exception:  # noqa: BLE001 - retried at the next tick inside the window
                 log.exception("summary failed")
+            try:
+                app.check_llm_cost()
+            except Exception:  # noqa: BLE001 - retried next minute
+                log.exception("LLM cost check failed")
         if time.monotonic() >= next_reconcile:
             next_reconcile = time.monotonic() + RECONCILE_INTERVAL_SECONDS
             try:

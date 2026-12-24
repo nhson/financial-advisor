@@ -61,3 +61,19 @@ def test_send_message_never_previews_and_sends_url_buttons() -> None:
         [{"text": "Mở ứng dụng", "url": "https://x.test/login?t=abc"}],
         [{"text": "Có", "callback_data": "y"}],
     ]
+
+
+def test_send_typing_uses_a_short_timeout() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    TelegramMessenger("123:abc", http=http).send_typing(42)
+
+    (request,) = requests
+    assert request.url.path == "/bot123:abc/sendChatAction"
+    assert json.loads(request.content) == {"chat_id": 42, "action": "typing"}
+    assert request.extensions["timeout"]["read"] == 3

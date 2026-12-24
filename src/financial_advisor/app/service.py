@@ -16,7 +16,9 @@ from typing import Any
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
+from financial_advisor.app.coach import Coach
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
+from financial_advisor.app.limits import NOTICE_PERCENT, Limits
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
 from financial_advisor.db import Database
@@ -48,6 +50,7 @@ from financial_advisor.ports import (
     ClassificationRequest,
     Classifier,
     ClassifierUnavailable,
+    CoachModel,
     EntryParser,
     EntryParserUnavailable,
     Keyboard,
@@ -76,6 +79,7 @@ BUDGET_HINT = (
     "• /web: mở ứng dụng web để xem tổng quan, giao dịch và gợi ý; /dangxuat: đăng xuất mọi "
     "thiết bị.\n"
 )
+QUESTION_HINT = '• Hỏi về chi tiêu bằng lời, ví dụ "tháng này tiêu bao nhiêu?".\n'
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
     "huge": "Số tiền lớn quá (tối đa 1.000 tỷ). Gõ lại giúp mình, ví dụ 'cafe 45k'.",
@@ -97,25 +101,27 @@ START_TEXT = (
     "• Mỗi khi tài khoản liên kết có tiền vào hoặc ra, mình gửi một tin ngắn kèm danh mục. "
     "Đoán sai thì bấm nút để sửa, lần sau mình nhớ.\n"
     f"{ENTRY_HINT}"
+    f"{QUESTION_HINT}"
     f"{BUDGET_HINT}"
     "• /export: gửi toàn bộ giao dịch dạng file CSV (mở được bằng Excel).\n"
     "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
-    "Lưu ý: việc phân loại có dùng AI (Claude), nên đôi khi có thể sai. Mình chỉ đọc được giao "
-    "dịch, không thể chuyển hay rút tiền.\n\n"
+    "Lưu ý: việc phân loại và trả lời câu hỏi có dùng AI (Claude), nên đôi khi có thể sai. Khi bạn "
+    "hỏi, câu hỏi và các số liệu cần để trả lời được gửi cho AI. Mình chỉ đọc được giao dịch, "
+    "không thể chuyển hay rút tiền.\n\n"
     "Dữ liệu tiền bạc của bạn (cả trên ứng dụng web) nằm sau tài khoản Telegram này, nên hãy bật "
     "xác minh hai bước: "
     "Cài đặt → Quyền riêng tư và bảo mật → Xác minh hai bước."
 )
 
 HELP_TEXT = (
-    "Hiện mình mới làm được mấy việc này:\n"
+    "Mình làm được mấy việc này:\n"
     "• Báo từng giao dịch của tài khoản liên kết, kèm nút Đổi danh mục, Chuyển nội bộ, "
     "Hoàn tiền.\n"
     f"{ENTRY_HINT}"
+    f"{QUESTION_HINT}"
     f"{BUDGET_HINT}"
     "• /export: gửi file CSV toàn bộ giao dịch.\n"
-    "• /xoadulieu: xoá toàn bộ dữ liệu.\n\n"
-    'Hỏi bằng lời (ví dụ "tháng này tiêu bao nhiêu?") sẽ có ở bản sau.'
+    "• /xoadulieu: xoá toàn bộ dữ liệu."
 )
 
 DELETE_INTRO = "Bạn sắp xoá toàn bộ dữ liệu của mình trong bot:"
@@ -171,6 +177,7 @@ class AppConfig:
     quiet_start_hour: int = 22
     quiet_end_hour: int = 7
     label_prefix: str = ""  # set for the SePay test-mode instance
+    llm_monthly_limit_vnd: int = 100_000  # all LLM use; at 100% the coach pauses
     web_base_url: str = ""  # https://… where the web app (F11) is served; "" = no /web
 
 
@@ -260,6 +267,7 @@ class App:
         clock: Callable[[], datetime],
         entry_parser: EntryParser,
         message_reader: MessageReader,
+        coach_model: CoachModel,
     ) -> None:
         self.db = db
         self.config = config
@@ -271,17 +279,22 @@ class App:
         self.message_reader = message_reader
         self.inbox = Inbox(db, clock, self._owner_id)
         self.categories = Categories(db, self._owner_id)
+        outbox = Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now)
         self.budgets = Budgets(
             db,
-            Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
+            outbox,
             clock,
             self._owner_id,
             self.categories,
         )
+        self.limits = Limits(db, clock, config.llm_monthly_limit_vnd)
+        self.coach = Coach(
+            db, outbox, clock, self._owner_id, self.categories, coach_model, self.limits
+        )
         self.web = WebSessions(db, clock, self._owner_id)
         self.summaries = Summaries(
             db,
-            Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now),
+            outbox,
             clock,
             self._owner_id,
             enabled=not config.label_prefix,  # the test-mode instance never sends summaries
@@ -325,7 +338,7 @@ class App:
     def record_llm_usage(
         self, model: str, input_tokens: int, output_tokens: int, cost_vnd: float
     ) -> None:
-        """Metered now so the 80% cost alert can be added later from this table.
+        """What ``Limits`` adds up: the 80% notice and the pause at 100%.
 
         One call costs well under 1đ, so the cost is kept fractional (SQLite stores it as REAL).
         """
@@ -343,6 +356,19 @@ class App:
                     _iso(self.clock()),
                 ),
             )
+
+    def check_llm_cost(self) -> None:
+        """Every minute: one message a month once the LLM has used 80% of its limit."""
+        spent = self.limits.notice_due()
+        if spent is None:
+            return
+        limit = self.config.llm_monthly_limit_vnd
+        self._alert(
+            f"AI đã dùng {format_vnd(spent)} trong hạn mức {format_vnd(limit)} của tháng này "
+            f"(quá {NOTICE_PERCENT}%). Dùng hết thì mình tạm ngừng trả lời câu hỏi đến tháng sau; "
+            "ghi khoản và phân loại vẫn chạy."
+        )
+        self.limits.noticed()
 
     # --- SePay webhook edge -------------------------------------------------------------------
     def receive_bank_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebResponse:
@@ -447,7 +473,7 @@ class App:
             return
         self._log_interaction("message")
         if kind is MessageKind.QUESTION:
-            self._on_question(typed.text)
+            self.coach.ask(typed)
         elif (held := self.inbox.hold(typed)) is not None:
             self.messenger.send_message(
                 self.config.owner_telegram_id,
@@ -478,14 +504,13 @@ class App:
             return MessageKind.QUESTION
         if not looks_like_question(text):
             return MessageKind.ENTRY
+        if self.limits.used_up():
+            return MessageKind.UNSURE  # Son decides instead: recording goes on
         try:
             return self.message_reader.read(mask_digits(text))
         except MessageReaderUnavailable as exc:
             log.warning("message reader unavailable: %s", exc)
             return MessageKind.UNSURE
-
-    def _on_question(self, text: str) -> None:
-        self._reply(HELP_TEXT)  # until the coach answers (F1.2)
 
     def _on_entry(self, typed: Typed, *, chosen: bool = False) -> None:
         """Save what was typed; ``chosen``: Son himself said it is an entry."""
@@ -500,7 +525,7 @@ class App:
         elif isinstance(result, PatternMiss) or chosen:
             self._reply(UNREADABLE_TEXT)
         else:
-            self._on_question(typed.text)
+            self.coach.ask(typed)
 
     def _on_held(self, typed: Typed, kind: MessageKind, label: str, message_id: int) -> None:
         """Son tapped what a text the bot was unsure about is."""
@@ -508,7 +533,7 @@ class App:
             self._reply(HELD_EXPIRED_TEXT)
             return
         if kind is MessageKind.QUESTION:
-            self._on_question(typed.text)
+            self.coach.ask(typed)
         elif not self._finish_saved(typed):
             self._on_entry(typed, chosen=True)
         text = self._with_prefix(f'"{shorten(typed.text)}"\nBạn chọn: {label}.')

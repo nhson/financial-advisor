@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,9 @@ from financial_advisor.domain.ledger import BankTransaction
 from financial_advisor.ports import (
     ClassificationRequest,
     ClassifierUnavailable,
+    CoachModelUnavailable,
+    CoachRequest,
+    CoachStep,
     EntryParserUnavailable,
     Keyboard,
     MessageKind,
@@ -27,6 +31,7 @@ from financial_advisor.ports import (
 )
 
 OWNER_ID = 111
+COACH_ANSWER = "Mình trả lời đây."
 STRANGER_ID = 999
 ACCOUNT = "0123456789"
 SEPAY_SECRET = "sepay-secret"
@@ -60,6 +65,7 @@ class FakeMessenger:
         self.edits: list[Sent] = []
         self.documents: list[Document] = []
         self.answered: list[str] = []
+        self.typing: list[int] = []
         self.fail_next = 0
         self.fail_once_containing: str | None = None  # fail the next send whose text has this
         self.refuse_edits = False  # Telegram will not edit (e.g. the message is gone)
@@ -90,6 +96,9 @@ class FakeMessenger:
 
     def answer_callback(self, callback_id: str, text: str | None = None) -> None:
         self.answered.append(callback_id)
+
+    def send_typing(self, chat_id: int) -> None:
+        self.typing.append(chat_id)
 
     # helpers -------------------------------------------------------------------------------
     def last(self) -> Sent:
@@ -162,6 +171,25 @@ class FakeMessageReader:
         return self.answer
 
 
+class FakeCoachModel:
+    """The coach's LLM: plays a script of steps (the last one repeats) and records its input."""
+
+    def __init__(self) -> None:
+        self.script: list[CoachStep | None | Callable[[], CoachStep | None]] = [
+            CoachStep(answer=COACH_ANSWER)
+        ]
+        self.requests: list[CoachRequest] = []
+        self.fail_next = 0
+
+    def next_step(self, request: CoachRequest, timeout: float) -> CoachStep | None:
+        self.requests.append(request)
+        if self.fail_next:
+            self.fail_next -= 1
+            raise CoachModelUnavailable("llm unreachable")
+        step = self.script.pop(0) if len(self.script) > 1 else self.script[0]
+        return step() if callable(step) else step
+
+
 @dataclass
 class Clock:
     now: datetime = field(default_factory=lambda: datetime(2026, 12, 19, 3, 0, tzinfo=UTC))
@@ -184,6 +212,7 @@ class Harness:
     test_app: App
     parser: FakeEntryParser
     reader: FakeMessageReader
+    coach: FakeCoachModel
     _update_id: int = 0
     _webhook_id: int = 5000
 
@@ -240,12 +269,15 @@ class Harness:
 
     # --- Telegram edge ------------------------------------------------------------------------
     def _post_update(self, update: dict[str, Any], secret: str = TELEGRAM_SECRET) -> Any:
+        """One update; returns once the coach has answered whatever it was asked."""
         self._update_id += 1
-        return self.client.post(
+        response = self.client.post(
             "/webhooks/telegram",
             json={"update_id": self._update_id, **update},
             headers={"X-Telegram-Bot-Api-Secret-Token": secret},
         )
+        self.app.coach.wait()
+        return response
 
     def say(self, text: str, *, from_id: int = OWNER_ID, secret: str = TELEGRAM_SECRET) -> Any:
         return self._post_update(
@@ -381,6 +413,7 @@ def make_harness(tmp_path: Path) -> Harness:
     classifier = FakeClassifier()
     parser = FakeEntryParser()
     reader = FakeMessageReader()
+    coach = FakeCoachModel()
     clock = Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
@@ -398,6 +431,7 @@ def make_harness(tmp_path: Path) -> Harness:
         clock,
         parser,
         reader,
+        coach,
     )
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,
@@ -415,8 +449,9 @@ def make_harness(tmp_path: Path) -> Harness:
         clock,
         parser,
         reader,
+        coach,
     )
     app.setup()
     test_app.setup()
     client = TestClient(build_asgi(app, test_app=test_app), base_url="https://testserver")
-    return Harness(app, client, messenger, api, classifier, clock, test_app, parser, reader)
+    return Harness(app, client, messenger, api, classifier, clock, test_app, parser, reader, coach)

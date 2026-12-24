@@ -294,7 +294,7 @@ def test_xoadulieu_keeps_the_summary_setting(h: Harness) -> None:
 
 
 def test_tomtat_is_in_the_help(h: Harness) -> None:
-    (help_reply,) = say(h, "xin chào")
+    (help_reply,) = say(h, "/help")
     assert "/tomtat" in help_reply.text
     (start,) = say(h, "/start")
     assert "/tomtat" in start.text
