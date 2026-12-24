@@ -1,8 +1,9 @@
 """The check on amounts in a coach answer (ADR 0004): pure, no I/O.
 
 Every amount written must equal a known one, or be a correct rounding of one at the precision
-written ("2,3 triệu" for 2.347.500đ). Amounts written out to the đồng are exact. Amounts in words
-("hai triệu") cannot be checked, so they never pass.
+written ("2,3 triệu" for 2.347.500đ). Amounts written out to the đồng are exact. A number passes
+unchecked only when it is clearly something else (a date, a percentage, a small count); an amount
+that cannot be read, in words for instance ("hai triệu"), never passes.
 """
 
 import re
@@ -12,31 +13,33 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
-_UNITS = {
-    "ty": Decimal(1_000_000_000),
-    "trieu": Decimal(1_000_000),
-    "tram_nghin": Decimal(100_000),
-    "chuc_nghin": Decimal(10_000),
-    "nghin": Decimal(1_000),
-    "dong": Decimal(1),
-}
-_THOUSAND = r"(?:nghìn|nghin|ngàn|ngan|k)"
-_BIG_UNIT = rf"(?:tỷ|tỉ|ty|triệu|trieu|{_THOUSAND})"
+_THOUSAND, _MILLION, _BILLION = Decimal(1_000), Decimal(1_000_000), Decimal(1_000_000_000)
+# "tỷ lệ" and "đồng thời" are words, not units.
+_TY = r"(?:tỷ|tỉ|ty)(?!\s+(?:lệ|giá|trọng|số|suất|phú))"
+_TRIEU = r"(?:triệu|trieu|tr|củ|m)"
+_NGHIN = r"(?:nghìn|nghin|ngàn|ngan|k)"
+_DONG = r"(?:đồng(?!\s+(?:thời|nghiệp|hồ|ý|bộ|hành|nghĩa|đều|phục|loạt|tình))|đ|₫|vnđ|vnd)"
 _GROUPED = r"\d{1,3}(?:[.,]\d{3})+"
 _PART = re.compile(
     rf"(?P<num>\d{{1,3}}(?:\.\d{{3}})+,\d{{1,2}}(?!\d)|{_GROUPED}(?!\d)|\d+(?:[.,]\d+)?)"
-    r"(?:\s*(?:"
-    r"(?P<ty>tỷ|tỉ|ty)|(?P<trieu>triệu|trieu|tr)"
-    rf"|(?P<tram_nghin>trăm\s+{_THOUSAND})|(?P<chuc_nghin>chục\s+{_THOUSAND})"
-    rf"|(?P<nghin>{_THOUSAND})|(?P<dong>đồng|đ|₫|vnđ|vnd)"
-    r")(?:(?P<tail>\d{1,3})(?![\d.,]*\d)|(?!\w)))?"
+    rf"(?:\s*(?:(?P<times>trăm|chục)\s+)?(?:(?P<ty>{_TY})|(?P<trieu>{_TRIEU})|(?P<nghin>{_NGHIN})"
+    rf"|(?P<dong>{_DONG}))(?:(?P<tail>\d{{1,3}})(?!\d))?(?:\s*{_DONG})?(?!\w))?"
     r"(?P<half>\s+rưỡi)?"
 )
+_NEXT_PART = re.compile(rf"[ \u00a0]+(?={_PART.pattern})")  # on the same line
 _IN_WORDS = re.compile(
-    r"(?<!\d )\b(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|lăm|mốt|trăm|chục|vài|mấy|nửa)"
-    rf"\s+{_BIG_UNIT}\b"
+    r"\b(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|lăm|mốt|trăm|chục|vài|mấy|nửa)"
+    rf"\s+(?:{_TY}|{_TRIEU}|{_NGHIN}|{_DONG})(?!\w)"
 )
-_BARE_DIGITS = 5  # a number without a unit is money from this length on (a year is not)
+# Numbers that are no money: a masked account, a date, a month, a percentage.
+_NOT_MONEY = re.compile(
+    r"\*{4}\d{4}(?!\d)"
+    r"|(?<![\d.,/])(?:(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2])(?:/(?:20)?\d{2})?"
+    r"|(?:0?[1-9]|1[0-2])/20\d{2})(?![\d/]|[.,]\d|\s*[^\W\d_]{1,2}\b(?<=[kđm]))"
+    r"|(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:%|phần trăm)"
+)
+_YEAR = re.compile(r"(?:19|20)\d{2}")
+_COUNTED = re.compile(r"\s+(?:khoản|giao dịch|lần|ngày|tuần|tháng|năm|danh mục)\b")
 
 
 class _Reading(NamedTuple):
@@ -47,7 +50,7 @@ class _Reading(NamedTuple):
 @dataclass(frozen=True)
 class _Amount:
     text: str
-    readings: tuple[_Reading, ...]  # "2.347 triệu" can be read in two ways
+    readings: tuple[_Reading, ...]  # "2.347 triệu" has two; none: cannot be read, so never right
 
 
 def wrong_amounts(answer: str, sources: Iterable[str]) -> list[str]:
@@ -55,12 +58,21 @@ def wrong_amounts(answer: str, sources: Iterable[str]) -> list[str]:
     known = {
         reading.value for source in sources for a in _amounts(source) for reading in a.readings
     }
-    wrong = [
+    return [
         a.text
         for a in _amounts(answer)
         if not any(_accounts_for(value, reading) for reading in a.readings for value in known)
     ]
-    return wrong + [m.group() for m in _IN_WORDS.finditer(_tidy(answer))]
+
+
+def group_digits(text: str) -> str:
+    """ "500000000đ" → "500.000.000đ": clearly money, so not to be masked as an account."""
+    return re.sub(
+        r"(?<![\d.,])\d{5,13}(?=\s*(?:đồng|đ|vnđ|vnd)\b)",
+        lambda m: f"{int(m.group()):,}".replace(",", "."),
+        text,
+        flags=re.IGNORECASE,
+    )
 
 
 def _accounts_for(known: Decimal, written: _Reading) -> bool:
@@ -70,53 +82,62 @@ def _accounts_for(known: Decimal, written: _Reading) -> bool:
     return steps * written.precision == written.value
 
 
-def _tidy(text: str) -> str:
-    return unicodedata.normalize("NFC", text).lower()
-
-
 def _amounts(text: str) -> list[_Amount]:
-    text = _tidy(text)
+    text = _NOT_MONEY.sub(" · ", unicodedata.normalize("NFC", text).lower())
+    text = re.sub(r"[*_`]", "", text)  # "**9** triệu"
     found: list[_Amount] = []
+    rest: list[str] = []  # what is not part of an amount, searched for amounts in words
     position = 0
     while match := _PART.search(text, position):
+        rest.append(text[position : match.start()])
         position = match.end()
-        before = text[match.start() - 1 : match.start()]
         unit = _unit(match)
         if unit is None:
-            if before == "/" or before.isalnum() or re.match(r"\s*%|/\d", text[position:]):
-                continue  # a date, a name like covid19, a percentage
-            digits = match["num"]
-            if re.fullmatch(_GROUPED, digits) or (
-                digits.isdecimal() and len(digits) >= _BARE_DIGITS
-            ):
-                whole = Decimal(re.sub(r"\D", "", digits))
-                found.append(_Amount(digits, (_Reading(whole, Decimal(1)),)))
+            if (amount := _without_unit(match["num"], text[position : position + 1])) is not None:
+                found.append(amount)
             continue
         readings = _readings(match, unit)
         # "2 triệu 348 nghìn": smaller units that follow belong to the same amount.
-        while (after := _PART.match(text, _skip_spaces(text, position))) and (
-            smaller := _unit(after)
-        ):
+        while after := _NEXT_PART.match(text, position):
+            part = _PART.match(text, after.end())
+            assert part is not None
+            smaller = _unit(part)
+            if smaller is None:
+                if not _COUNTED.match(text, part.end()):  # "2 triệu 9": how much is that?
+                    readings, position = (), part.end()
+                break
             if smaller >= unit:
                 break
-            unit, position = smaller, after.end()
+            unit, position = smaller, part.end()
             readings = tuple(
                 _Reading(big.value + small.value, small.precision)
                 for big in readings
-                for small in _readings(after, unit)
+                for small in _readings(part, unit)
             )
         found.append(_Amount(text[match.start() : position], readings))
+    rest.append(text[position:])
+    found += [_Amount(m.group(), ()) for m in _IN_WORDS.finditer(" · ".join(rest))]
     return found
 
 
-def _skip_spaces(text: str, position: int) -> int:
-    while text[position : position + 1] == " ":
-        position += 1
-    return position
+def _without_unit(num: str, following: str) -> _Amount | None:
+    """A number on its own: money when it is long or grouped, not when it is a year or a small
+    count. One with decimals or stuck to letters ("9x") is neither, so it cannot be read."""
+    if re.fullmatch(_GROUPED, num) or (
+        num.isdecimal() and len(num) >= 4 and not _YEAR.fullmatch(num)
+    ):
+        return _Amount(num, (_Reading(Decimal(re.sub(r"\D", "", num)), Decimal(1)),))
+    if not num.isdecimal() or (following.isalpha() and following != "h"):
+        return _Amount(num + following, ())
+    return None
 
 
 def _unit(match: re.Match[str]) -> Decimal | None:
-    return next((size for name, size in _UNITS.items() if match[name]), None)
+    units = {"ty": _BILLION, "trieu": _MILLION, "nghin": _THOUSAND, "dong": Decimal(1)}
+    unit = next((size for name, size in units.items() if match[name]), None)
+    if unit is None or not match["times"]:
+        return unit
+    return unit * (100 if match["times"] == "trăm" else 10)
 
 
 def _readings(match: re.Match[str], unit: Decimal) -> tuple[_Reading, ...]:

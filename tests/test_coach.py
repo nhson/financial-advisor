@@ -4,6 +4,7 @@ The clock starts at 10:00 on Saturday 19/12/2026.
 """
 
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -162,6 +163,12 @@ SPENT = 2_347_500
         "Bạn hỏi về 5 triệu; tháng này đã tiêu 2,3 triệu.",
         "Khoảng 23 trăm nghìn.",
         "Không có số nào ở đây.",
+        "Mua sắm chiếm một tỷ lệ lớn. Trong tháng 12 tỷ lệ đó là 100%.",
+        "Tính đến ngày 19 đồng thời là cuối tuần, bạn tiêu **2,3 triệu**.",
+        "Từ 1/12 đến 19/12/2026: 2tr3đ, 1 khoản; top 1 là Mua sắm.",
+        "Bạn tiêu 2,3 triệu 1 khoản.",
+        "Bạn tiêu 2.347.500đ/tháng.",
+        "1. Mua sắm 2,3tr\n2. Hết.",
     ],
 )
 def test_right_amounts_pass(h: Harness, text: str) -> None:
@@ -186,6 +193,21 @@ def test_right_amounts_pass(h: Harness, text: str) -> None:
         "Bạn tiêu 2347000 thôi.",
         "Bạn tiêu 0 triệu.",
         "Đã dùng 2,3 triệu/3 triệu.",
+        "Bạn tiêu 2 triệu 9.",
+        "Bạn tiêu 2 triệu 900.",
+        "Đã tiêu 2.347.500/9.000.000.",
+        "Bạn tiêu 5 chục triệu.",
+        "Bạn tiêu 9 trăm triệu.",
+        "Tháng 12 chín triệu nhé.",
+        "Bạn tiêu 9trđ.",
+        "Bạn tiêu 900kđ.",
+        "Bạn tiêu 9M.",
+        "Bạn tiêu 9 củ.",
+        "Bạn tiêu **9** triệu.",
+        "Bạn tiêu VND9.000.000.",
+        "Bạn tiêu chín trăm đồng.",
+        "Bạn tiêu 9000 thôi.",
+        "Bạn tiêu tầm 2,9 thôi.",
     ],
 )
 def test_a_wrong_amount_is_rewritten_once(h: Harness, text: str) -> None:
@@ -282,7 +304,7 @@ def test_the_update_is_accepted_and_the_rest_goes_on_while_it_thinks(h: Harness)
 
 def test_a_question_that_waited_too_long_gets_no_late_answer(h: Harness) -> None:
     gate = threading.Event()
-    h.coach.script = [slowly(gate, answer("Một.")), answer("Hai.")]
+    h.coach.script = [slowly(gate, answer("Một."))]
     h.app.coach.answer_seconds = 0.5
     deliver(h, 900, ASK)
     h.app.coach.answer_seconds = 0.1  # over while the first one is still being answered
@@ -290,7 +312,76 @@ def test_a_question_that_waited_too_long_gets_no_late_answer(h: Harness) -> None
     h.app.coach.wait()
     gate.set()
     assert h.messenger.texts() == [UNAVAILABLE, UNAVAILABLE]
+    assert len(h.coach.requests) == 2  # both for the first question
+
+
+def test_a_hung_call_is_tried_again_in_time(h: Harness) -> None:
+    gate = threading.Event()
+    h.coach.script = [slowly(gate, answer("Muộn rồi.")), answer("Kịp rồi.")]
+    h.app.coach.answer_seconds = 1
+    assert say(h, ASK).text == "Kịp rồi."
+    gate.set()
+
+
+def test_the_time_the_question_check_takes_counts(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(text: str) -> MessageKind:
+        time.sleep(0.3)
+        return MessageKind.QUESTION
+
+    monkeypatch.setattr(h.reader, "read", slow)
+    h.app.coach.answer_seconds = 0.2
+    assert say(h, "tháng 11 tiêu bao nhiêu").text == UNAVAILABLE
+    assert h.coach.requests == []
+
+
+def test_an_answer_held_up_until_too_late_is_not_sent(h: Harness) -> None:
+    gate = threading.Event()
+    h.coach.script = [slowly(gate, answer("Muộn rồi."))]
+    h.app.coach.answer_seconds = 1
+    assert deliver(h, 900, ASK) == 200
+    with h.app.categories.steady:  # a slow Telegram send elsewhere holds this
+        gate.set()
+        time.sleep(1.1)
+    h.app.coach.wait()
+    assert h.messenger.texts() == [UNAVAILABLE]
+
+
+def test_a_question_that_arrives_long_after_it_was_sent_gets_no_answer(h: Harness) -> None:
+    update = {
+        "message_id": 1,
+        "from": {"id": OWNER_ID},
+        "chat": {"id": OWNER_ID, "type": "private"},
+        "date": int(h.clock.now.timestamp()),
+        "text": ASK,
+    }
+    h.clock.advance(hours=1)
+    assert h._post_update({"message": update}).status_code == 200
+    assert h.messenger.texts() == [UNAVAILABLE]
+    assert h.coach.requests == []
+
+
+def test_an_answer_telegram_refused_once_is_sent_again(h: Harness) -> None:
+    h.messenger.fail_next = 1
+    assert say(h, ASK).text == COACH_ANSWER
     assert len(h.coach.requests) == 1
+
+
+def test_messages_stay_within_what_telegram_takes(h: Harness) -> None:
+    spend(h, "cafe 45k")
+    days = [look(f"2026-{m:02d}-{d:02d}", "2026-12-19") for m in (10, 11) for d in range(1, 29)]
+    many = CoachStep(lookups=tuple(r for step in days for r in step.lookups))
+    h.coach.script = [many, answer("9 triệu " * 1000), answer("9 triệu"), answer("9 triệu")]
+    text = say(h, ASK).text
+    assert "45.000đ" in text and len(text) < 4096
+
+
+def test_an_ungrouped_amount_in_the_question_reaches_the_model(h: Harness) -> None:
+    h.reader.answer = MessageKind.QUESTION
+    h.coach.script = [answer("Xe 500.000.000đ thì mình chưa tính được.")]
+    assert "500.000.000đ" in say(h, "có nên mua xe 500000000đ không?").text
+    assert h.coach.requests[0].question == "có nên mua xe 500.000.000đ không?"
 
 
 def test_typing_that_cannot_be_shown_does_not_matter(

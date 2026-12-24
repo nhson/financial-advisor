@@ -67,6 +67,7 @@ BACKFILL_WINDOW = timedelta(days=90)
 RECONCILE_WINDOW = timedelta(hours=48)
 MAX_JOB_ATTEMPTS = 5
 DUPLICATE_WINDOW = timedelta(hours=24)
+LATE_AFTER = timedelta(minutes=2)  # a question is not answered this long after it was sent
 MANUAL = "manual"  # transactions.source of a Nhập tay entry
 
 ENTRY_HINT = (
@@ -280,6 +281,7 @@ class App:
         self.inbox = Inbox(db, clock, self._owner_id)
         self.categories = Categories(db, self._owner_id)
         outbox = Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now)
+        self.outbox = outbox
         self.budgets = Budgets(
             db,
             outbox,
@@ -362,7 +364,7 @@ class App:
         spent = self.limits.notice_due()
         if spent is None:
             return
-        limit = self.config.llm_monthly_limit_vnd
+        limit = self.limits.monthly_vnd
         self._alert(
             f"AI đã dùng {format_vnd(spent)} trong hạn mức {format_vnd(limit)} của tháng này "
             f"(quá {NOTICE_PERCENT}%). Dùng hết thì mình tạm ngừng trả lời câu hỏi đến tháng sau; "
@@ -426,7 +428,7 @@ class App:
                 self._log_interaction("command")
             now = self.clock()
             sent = datetime.fromtimestamp(int(message["date"]), UTC)
-            self._on_text(Typed(text, min(sent, now), update_id, now))
+            self._on_text(Typed(text, min(sent, now), update_id, now, late=now - sent > LATE_AFTER))
 
     def _on_text(self, typed: Typed) -> None:
         text = typed.text
@@ -506,6 +508,7 @@ class App:
             return MessageKind.ENTRY
         if self.limits.used_up():
             return MessageKind.UNSURE  # Son decides instead: recording goes on
+        self.outbox.typing()
         try:
             return self.message_reader.read(mask_digits(text))
         except MessageReaderUnavailable as exc:

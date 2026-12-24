@@ -5,6 +5,7 @@ buttons, the amount Son types after tapping a category) and tells it when spendi
 Every alert is a Gợi ý, sent only through ``save_and_send`` (ADR 0001).
 """
 
+import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_vnd
 from financial_advisor.ports import Button, Keyboard, Messenger
 
+log = logging.getLogger(__name__)
+
 WAIT_WINDOW = timedelta(minutes=5)
 SOURCE = "budget_alert"  # suggestions.source
 
@@ -38,7 +41,7 @@ PICK_TEXT = "Bấm một danh mục để đặt ngân sách mỗi tháng."
 
 @dataclass(frozen=True)
 class Outbox:
-    """What the budget and summary parts need from ``App`` to talk to Son."""
+    """What the budget, summary and coach parts need from ``App`` to talk to Son."""
 
     messenger: Messenger
     chat_id: int
@@ -47,6 +50,13 @@ class Outbox:
 
     def send(self, text: str, keyboard: Keyboard | None = None) -> None:
         self.messenger.send_message(self.chat_id, self.with_prefix(text), keyboard)
+
+    def typing(self) -> None:
+        """Show "đang nhập…"; only a nicety, so a failure is ignored."""
+        try:
+            self.messenger.send_typing(self.chat_id)
+        except Exception as exc:  # noqa: BLE001
+            log.info("typing indicator not shown: %s", type(exc).__name__)
 
     def edit(self, message_id: int, text: str, keyboard: Keyboard | None = None) -> None:
         self.messenger.edit_message(self.chat_id, message_id, self.with_prefix(text), keyboard)

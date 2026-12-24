@@ -139,17 +139,17 @@
         "feat-005"
       ],
       "status": "done",
-      "evidence": "2026-12-24: ./init.sh green, 585 tests (55 in tests/test_question_or_entry.py: signs, held texts, repeats, crashes half-way, wipes meanwhile, upgrade from schema 6; reader contract tests); standards and spec review findings fixed. The real Haiku's judgement is not measured yet. Not merged or deployed yet."
+      "evidence": "2026-12-24: ./init.sh green, 585 tests (55 in tests/test_question_or_entry.py: signs, held texts, repeats, crashes half-way, wipes meanwhile, upgrade from schema 6; reader contract tests); standards and spec review findings fixed. Merged #43, live e1bb728 2026-12-24 (schema 7, data unchanged); first two live messages with a number judged right by Haiku."
     },
     {
       "id": "feat-015",
       "name": "F1.2: coach answers questions about Chi tiêu, with all limits",
-      "description": "PRD F1 / ADR 0004, spec #38. Background answers, amount check (ADR 0004), 30 s stop, monthly LLM limit and daily question limit. Has a migration. Ticket: #40 (ready-for-agent).",
+      "description": "PRD F1 / ADR 0004, spec #38. Background answers, amount check (ADR 0004), 30 s stop, monthly LLM limit and daily question limit. No migration (counters in meta). Ticket: #40 (ready-for-agent).",
       "dependencies": [
         "feat-014"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-24: ./init.sh checks green, 678 tests (77 in tests/test_coach.py: lookups against /chi, amount check, 30 s, retries, queue, wipes, limits; coach contract tests); standards and spec review findings fixed. No real model has answered through it yet. Not merged or deployed yet."
     },
     {
       "id": "feat-016",

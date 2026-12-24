@@ -51,15 +51,20 @@ class Lookups:
         self.clock = clock
         self.owner_id = owner_id
         self.categories = categories
-        self._run: dict[str, Callable[[Mapping[str, Any]], str]] = {SPENDING.name: self._spending}
+        self._answers: dict[Lookup, Callable[[Mapping[str, Any]], str]] = {
+            SPENDING: self._spending,
+        }
 
-    offered = (SPENDING,)
+    @property
+    def offered(self) -> tuple[Lookup, ...]:
+        return tuple(self._answers)
 
     def run(self, request: LookupRequest) -> str:
         """The figures as text. Raises BadLookup."""
-        if request.name not in self._run:
-            raise BadLookup("không có phép tra cứu này.")
-        return mask_digits(self._run[request.name](request.args))
+        for lookup, answer in self._answers.items():
+            if lookup.name == request.name:
+                return mask_digits(answer(request.args))
+        raise BadLookup("không có phép tra cứu này.")
 
     def _spending(self, args: Mapping[str, Any]) -> str:
         today = self.clock().astimezone(VIETNAM).date()

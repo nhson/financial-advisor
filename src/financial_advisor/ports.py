@@ -116,7 +116,7 @@ class MessageReader(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Lookup:
     """Something the coach can look up in Son's data; read only."""
 

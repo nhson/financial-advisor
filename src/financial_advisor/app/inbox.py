@@ -7,9 +7,10 @@ nothing stays blocked after a restart.
 """
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum, auto
 from sqlite3 import Connection
@@ -29,6 +30,8 @@ class Typed:
     sent_at: datetime  # when Son sent it: the moment its entries are dated
     update_id: int | None  # the update being handled (for a held text: the tap)
     since: datetime  # when this handling began
+    late: bool = False  # it reached the bot long after Son sent it
+    received: float = field(default_factory=time.monotonic)  # ``since``, for measuring a wait
 
 
 class Turn(Enum):

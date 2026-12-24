@@ -23,7 +23,7 @@ from financial_advisor.app.inbox import Typed, wiped_since
 from financial_advisor.app.limits import QUESTIONS_A_DAY, Limits
 from financial_advisor.app.lookups import BadLookup, Lookups
 from financial_advisor.db import Database
-from financial_advisor.domain.amounts import wrong_amounts
+from financial_advisor.domain.amounts import group_digits, wrong_amounts
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_vnd
 from financial_advisor.domain.text import mask_digits
@@ -39,7 +39,10 @@ log = logging.getLogger(__name__)
 
 ANSWER_SECONDS = 30.0  # from receiving the question; nothing is answered later
 TYPING_SECONDS = 4.0  # Telegram shows "đang nhập…" for 5
+CALL_SHARE = 0.4  # of the time, for one model call: a hung one leaves time for another
 MAX_CALLS = 4  # per question, retries and the rewrite included
+MAX_LOOKUPS = 12  # per question
+MAX_LENGTH = 3_500  # characters; Telegram takes 4096
 
 UNAVAILABLE_TEXT = (
     "Mình chưa trả lời được lúc này. Thử lại sau ít phút, hoặc xem /chi và /ngansach."
@@ -63,6 +66,7 @@ CORRECTION = (
 class _Question:
     typed: Typed
     deadline: float  # time.monotonic()
+    call_seconds: float  # for one model call
 
 
 class _OutOfTime(Exception):
@@ -96,13 +100,17 @@ class Coach:
     # --- the queue ----------------------------------------------------------------------------
     def ask(self, typed: Typed) -> None:
         """Take a question and return at once; one is answered at a time, in order."""
+        if typed.late:  # the bot was down or restarting: never a late answer
+            self.outbox.send(UNAVAILABLE_TEXT)
+            return
         if self.limits.used_up():
             self.outbox.send(PAUSED_TEXT.format(limit=format_vnd(self.limits.monthly_vnd)))
             return
         if not self.limits.take_question():
             self.outbox.send(ENOUGH_TODAY_TEXT)
             return
-        question = _Question(typed, time.monotonic() + self.answer_seconds)
+        seconds = self.answer_seconds
+        question = _Question(typed, typed.received + seconds, CALL_SHARE * seconds)
         with self._changed:
             self._waiting.append(question)
             if not self._working:
@@ -139,7 +147,14 @@ class Coach:
             text = UNAVAILABLE_TEXT
         # /xoadulieu runs under the same lock, so no answer can follow a wipe.
         with self.categories.steady:
-            if text is not None and not self._wiped(question):
+            if text is None or self._wiped(question):
+                return
+            if time.monotonic() > question.deadline:
+                text = UNAVAILABLE_TEXT
+            try:
+                self.outbox.send(text)
+            except Exception as exc:  # noqa: BLE001 - once more; Son is waiting for a reply
+                log.warning("answer not sent (%s), trying again", type(exc).__name__)
                 self.outbox.send(text)
 
     def _compose(self, question: _Question) -> str | None:
@@ -153,13 +168,13 @@ class Coach:
             if self._wiped(question):
                 return None
             request = CoachRequest(
-                question=mask_digits(asked),
+                question=mask_digits(group_digits(asked)),
                 today=self.clock().astimezone(VIETNAM).date(),
                 lookups=self.lookups.offered if call < MAX_CALLS else (),
                 results=tuple(results),
                 correction=correction,
             )
-            step = self._next_step(request, question.deadline)
+            step = self._next_step(request, question)
             if step is None:
                 if failed:
                     return UNAVAILABLE_TEXT
@@ -168,6 +183,8 @@ class Coach:
             failed = False
             if step.answer is None:
                 for wanted in step.lookups:
+                    if len(results) >= MAX_LOOKUPS:
+                        break
                     try:
                         figures.append(found := self.lookups.run(wanted))
                     except BadLookup as exc:
@@ -183,16 +200,23 @@ class Coach:
             correction = CORRECTION.format(answer=step.answer, wrong=", ".join(wrong))
         if not figures:
             return UNAVAILABLE_TEXT
-        return "\n\n".join([FIGURES_INTRO, *dict.fromkeys(figures)])
+        text = FIGURES_INTRO
+        for found in dict.fromkeys(figures):
+            if len(text) + len(found) > MAX_LENGTH:
+                break
+            text += f"\n\n{found}"
+        return text
 
-    def _next_step(self, request: CoachRequest, deadline: float) -> CoachStep | None:
-        """One model call, showing "đang nhập…" meanwhile; None when it failed. Cut off at the
-        deadline: the call is left to end by itself, and its answer is dropped."""
+    def _next_step(self, request: CoachRequest, question: _Question) -> CoachStep | None:
+        """One model call, showing "đang nhập…" meanwhile; None when it failed or took too long.
+        A call cut off is left to end by itself, and its answer is dropped."""
+        deadline = question.deadline
+        call_until = min(deadline, time.monotonic() + question.call_seconds)
         result: Future[CoachStep | None] = Future()
 
         def call() -> None:
             try:
-                result.set_result(self.model.next_step(request, deadline - time.monotonic()))
+                result.set_result(self.model.next_step(request, call_until - time.monotonic()))
             except BaseException as exc:  # noqa: BLE001 - handed to the waiting thread
                 result.set_exception(exc)
 
@@ -200,10 +224,13 @@ class Coach:
             raise _OutOfTime
         threading.Thread(target=call, name="coach-model", daemon=True).start()
         while True:
-            self._show_typing()
-            left = deadline - time.monotonic()
+            self.outbox.typing()
+            left = call_until - time.monotonic()
             if left <= 0:
-                raise _OutOfTime
+                if call_until >= deadline:
+                    raise _OutOfTime
+                log.warning("coach: model call took too long")
+                return None
             if wait_for([result], timeout=min(left, TYPING_SECONDS)).done:
                 break
         try:
@@ -211,13 +238,9 @@ class Coach:
         except CoachModelUnavailable as exc:
             log.warning("coach model unavailable: %s", exc)
             return None
-        return step if step and (step.lookups or step.answer) else None
-
-    def _show_typing(self) -> None:
-        try:
-            self.outbox.messenger.send_typing(self.outbox.chat_id)
-        except Exception as exc:  # noqa: BLE001 - only a nicety
-            log.info("typing indicator not shown: %s", type(exc).__name__)
+        if step is None or not (step.lookups or step.answer):
+            return None
+        return None if step.answer and len(step.answer) > MAX_LENGTH else step
 
     def _wiped(self, question: _Question) -> bool:
         with self.db.connect() as conn:
