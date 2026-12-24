@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-24
-**Active Feature:** none in progress. feat-011 (huge typed amounts ask to retype): PR open from `fix/huge-amounts`, no migration. feat-010 (F11 S3) merged (#30) and live at `fee794b` (checked over SSH 2026-12-24). Next: grill F11 S4 (categories)
+**Active Feature:** none in progress. feat-011 merged (#31, `35f9dd1`), redeploy still to confirm; last checked live: feat-010 (F11 S3) at `fee794b` (2026-12-24). F11 S4 (categories) grilled 2026-12-24; spec next (`/to-spec`)
 
 ## Status
 
@@ -34,8 +34,8 @@
 1. Start daily use; watch SePay webhook alerts for a few days (the 2026-12-21 timeouts may return). If they do: repeat the tcpdump capture; Cloudflare proxy as fallback
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and OpenRouter fixtures with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
-4. Merge feat-011 and redeploy (no migration); try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
-5. Try S2 on the phone (fix a transaction, add and delete a Nhập tay); after S3 ships, grill S4 (categories)
+4. Redeploy feat-011 (no migration); try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
+5. F11 S4 (categories): owner runs `/to-spec`, then a feature entry and `/implement`
 
 ## Blockers / Risks
 
@@ -75,6 +75,7 @@
 - 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 - 2026-12-24 (F11 S3 grill): S3 = Ngân sách, Tóm tắt, CSV, delete; categories become S4; web budget changes confirm on the web only; delete is requested on the web and confirmed by typing XOÁ in Telegram ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
+- 2026-12-24 (F11 S4 grill): add, rename and hide categories on the web only; hide instead of delete; a rename covers past months; keywords follow the category; Khác is fixed; /xoadulieu returns to the 12 starters ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 
 ## Evidence of Completion (last known)
 
