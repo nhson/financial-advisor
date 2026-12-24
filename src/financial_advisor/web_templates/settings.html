@@ -1,12 +1,12 @@
 {% extends "app.html" %}
 {% block tab %}
-{% macro item(name, href, note='') %}<a href="{{ href }}" class="row" style="align-items:center;flex-wrap:nowrap;min-height:52px;color:var(--text);border-bottom:1px solid var(--line)"><span style="font-size:15px;font-weight:600">{{ name }}</span><span class="muted" style="font-size:13px;text-align:right">{{ note }} <span aria-hidden="true">›</span></span></a>{% endmacro %}
+{% macro item(name, href, note='', last=False) %}<a href="{{ href }}" class="row" style="align-items:center;flex-wrap:nowrap;min-height:52px;color:var(--text);{{ '' if last else 'border-bottom:1px solid var(--line)' }}"><span style="font-size:15px;font-weight:600">{{ name }}</span><span class="muted" style="font-size:13px;text-align:right">{{ note }} <span aria-hidden="true">›</span></span></a>{% endmacro %}
 <section class="card" style="padding:8px 20px;gap:0">
 {{ item('Ngân sách', '/settings/budgets') }}
+{{ item('Danh mục', '/settings/categories') }}
 {{ item('Tóm tắt', '/settings/summary', summary) }}
 {{ item('Xuất CSV', '/settings/export.csv', 'Toàn bộ giao dịch') }}
-{{ item('Xoá dữ liệu', '/settings/delete') }}
-<div class="row muted" style="align-items:center;min-height:52px"><span style="font-size:15px">Danh mục</span><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip)">Sắp có</span></div>
+{{ item('Xoá dữ liệu', '/settings/delete', last=True) }}
 </section>
 <section class="card">
 <h2 style="font-size:17px">Phiên đăng nhập</h2>

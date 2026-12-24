@@ -1,2 +1,2 @@
 {% macro svg(path, size=20) %}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"></path></svg>{% endmacro %}
-{% macro cat_icon(name) %}{% set i = icon(name) %}<span class="ico" style="background:color-mix(in srgb, {{ i[1] }} 15%, transparent);color:{{ i[1] }}">{{ svg(i[0]) }}</span>{% endmacro %}
+{% macro cat_icon(i) %}<span class="ico" style="background:color-mix(in srgb, {{ i[1] }} 15%, transparent);color:{{ i[1] }}">{{ svg(i[0]) }}</span>{% endmacro %}

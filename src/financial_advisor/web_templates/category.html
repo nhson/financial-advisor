@@ -1,0 +1,45 @@
+{% extends "sub.html" %}
+{% block heading %}{{ category.name if category else "Thêm danh mục" }}{% endblock %}
+{% block content %}
+{% from "macros.html" import svg %}
+{% if refused %}
+<div class="note" role="alert"><span id="name-err">{{ refused.text }}</span>
+{% if refused.hidden %}
+<form method="post" action="/settings/categories/{{ refused.hidden.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<button class="btn btn-soft" name="action" value="show" style="min-height:44px;font-size:14px">Hiện lại {{ refused.hidden.name }}</button>
+</form>
+{% endif %}
+</div>
+{% endif %}
+<form method="post" action="/settings/categories/{{ category.id if category else 'new' }}" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<div class="field"{% if refused %} data-error{% endif %}>
+<label for="name">Tên</label>
+<input id="name" name="name" value="{{ name }}" placeholder="Du lịch" maxlength="{{ limit }}" autocomplete="off" required{% if refused %} aria-invalid="true" aria-describedby="name-err"{% endif %}>
+<p class="hint">Tên rõ ràng giúp bot phân loại đúng hơn. Tên được gửi cho AI, đừng ghi thông tin riêng tư.</p>
+</div>
+<div class="field">
+<span id="icon-label" style="font-weight:600;font-size:14px">Biểu tượng</span>
+<fieldset class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))" aria-labelledby="icon-label">
+<label style="flex-direction:column;gap:4px;padding:8px 2px;font-size:12px;text-align:center"><input type="radio" name="icon" value=""{% if not icon %} checked{% endif %}><span style="color:{{ default_look[1] }};line-height:0">{{ svg(default_look[0], 22) }}</span><span>Mặc định</span></label>
+{% for key, (label, path, hue) in CHOSEN_ICONS.items() %}
+<label style="flex-direction:column;gap:4px;padding:8px 2px;font-size:12px;text-align:center"><input type="radio" name="icon" value="{{ key }}"{% if key == icon %} checked{% endif %}><span style="color:{{ hue }};line-height:0">{{ svg(path, 22) }}</span><span>{{ label }}</span></label>
+{% endfor %}
+</fieldset>
+</div>
+<button class="btn btn-main" type="submit" name="action" value="save">Lưu</button>
+</form>
+{% if category %}
+<form method="post" action="/settings/categories/{{ category.id }}" class="card">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+{% if category.hidden %}
+<p class="hint">Danh mục này đang ẩn.</p>
+<button class="btn btn-soft" name="action" value="show">Hiện lại</button>
+{% else %}
+<p class="hint">Không chọn được nữa, giao dịch cũ vẫn giữ. Ngân sách của danh mục này bị bỏ từ tháng này.</p>
+<button class="btn btn-soft" name="action" value="hide">Ẩn</button>
+{% endif %}
+</form>
+{% endif %}
+{% endblock %}

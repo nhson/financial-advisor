@@ -186,6 +186,15 @@ MIGRATIONS: list[str] = [
         expires_at TEXT NOT NULL
     );
     """,
+    # 6 (feat-012, F11 S4 categories): which starter a category came from (built-in keywords and
+    # icon follow it, not the name; NULL: added by Son), hidden ones, a chosen icon. Until now
+    # every category is a starter under its own name.
+    """
+    ALTER TABLE categories ADD COLUMN starter TEXT;
+    ALTER TABLE categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE categories ADD COLUMN icon TEXT;
+    UPDATE categories SET starter = name_vi;
+    """,
 ]
 
 

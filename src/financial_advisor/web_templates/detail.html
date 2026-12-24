@@ -5,7 +5,7 @@
 {% set money_in = tx.money_in %}
 <section class="card">
 <div style="display:flex;gap:12px;align-items:center">
-{{ cat_icon(tx.icon_key) }}
+{{ cat_icon(looks[tx.icon_key]) }}
 <div style="display:flex;flex-direction:column;min-width:0">
 <span class="num {{ 'good' if money_in }}" style="font-size:26px;font-weight:800">{{ '+' if money_in else '−' }}{{ tx.amount|vnd }}</span>
 <span style="font-weight:600">{{ tx.label }}</span>

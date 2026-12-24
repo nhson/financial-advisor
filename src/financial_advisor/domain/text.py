@@ -16,11 +16,15 @@ def mask_account(account_number: str) -> str:
     return "****" + account_number[-4:]
 
 
-def fold(text: str) -> str:
-    """Lowercase, strip Vietnamese accents (đ → d), keep letters, digits and single spaces."""
+def plain(text: str) -> str:
+    """Lowercase without Vietnamese accents (đ → d); punctuation stays."""
     decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
-    plain = "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
-    return " ".join(_NON_ALNUM.sub(" ", plain).split())
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
+
+
+def fold(text: str) -> str:
+    """``plain``, keeping only letters, digits and single spaces."""
+    return " ".join(_NON_ALNUM.sub(" ", plain(text)).split())
 
 
 def memo_key(text: str) -> str:

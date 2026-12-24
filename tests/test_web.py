@@ -388,7 +388,7 @@ def test_cai_dat_ends_with_the_session(h: Harness) -> None:
 
     settings = page(h, tab="settings")
 
-    assert settings.index("Sắp có") < settings.index("Phiên đăng nhập")
+    assert settings.index("Xoá dữ liệu") < settings.index("Phiên đăng nhập")
     assert settings.index("Phiên đăng nhập") < settings.index("Đăng xuất")
 
 

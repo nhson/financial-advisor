@@ -73,7 +73,7 @@
 {% for b in o.budgets %}
 {% set tone = b.pace.tone %}
 <a href="{{ link(tab='tx', cat=b.category) }}" style="display:flex;gap:12px;align-items:center;padding:12px 0;color:var(--text)">
-{{ cat_icon(b.category) }}
+{{ cat_icon(looks[b.category]) }}
 <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
 <span class="row" style="flex-wrap:nowrap"><span style="font-weight:600;font-size:15px">{{ b.category }}</span><span class="num muted" style="font-size:14px;white-space:nowrap"><strong style="color:var(--text)">{{ b.spent|short }}</strong> / {{ b.limit|short }}</span></span>
 <span class="track"><span class="bg-{{ tone }}" style="width:{{ b.bar_percent }}%"></span>{% if o.current %}<span style="position:absolute;top:0;bottom:0;left:{{ b.today_percent }}%;width:2px;background:var(--text);opacity:.35"></span>{% endif %}</span>
@@ -97,10 +97,10 @@
 <section class="card" style="gap:10px">
 <h2>Chi tiêu theo danh mục</h2>
 {% if o.shares %}
-<div aria-hidden="true" style="display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px">{% for s in o.shares %}<span style="display:block;width:{{ s.amount * 100 / o.total }}%;background:{{ icon(s.category)[1] }}"></span>{% endfor %}</div>
+<div aria-hidden="true" style="display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px">{% for s in o.shares %}<span style="display:block;width:{{ s.amount * 100 / o.total }}%;background:{{ looks[s.category][1] }}"></span>{% endfor %}</div>
 {% for s in o.shares %}
 <a href="{{ link(tab='tx', cat=s.category) }}" style="display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text)">
-<span style="width:10px;height:10px;border-radius:3px;background:{{ icon(s.category)[1] }};flex:0 0 10px"></span>
+<span style="width:10px;height:10px;border-radius:3px;background:{{ looks[s.category][1] }};flex:0 0 10px"></span>
 <span style="flex:1;font-size:15px">{{ s.category }}</span>
 <span class="num muted" style="font-size:13px">{{ s.percent }}%</span>
 <span class="num" style="font-size:15px;font-weight:600;min-width:96px;text-align:right">{{ s.amount|vnd }}</span>
