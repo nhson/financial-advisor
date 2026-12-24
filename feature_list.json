@@ -90,6 +90,18 @@
       ],
       "status": "done",
       "evidence": "Branch feat/009-web-manage-tx (PR closes #25): ./init.sh green, 422 tests, mypy strict 48 files. Seam 1 tests/test_web_manage.py (39: parity for every action, page content, not found, session/CSRF/back safety, Đổi danh mục learns + silent Telegram redraw + next bank sorted by the rule, web/Telegram parity, budget alerts incl. removed Hoàn tiền, money-in kinds and Hoàn tiền not learned, Lương question on both channels, Cần xem lại filter emptying, Xoá confirm + Telegram 'Đã xoá' redraw, bank Xoá refused, duplicates on both pages + Xoá khoản nhập tay, form: notation, explicit category learns, past day/future, inline errors, money-in Loại, LLM down → Khác, budget alert, later bank duplicate, Telegram refusing edits, stale buttons, interaction log). Browser-checked at 390 px light/dark. No migration. PR #27 merged; live e6ae499 (image tag checked over SSH 2026-12-24)."
+    },
+    {
+      "id": "feat-010",
+      "name": "F11 S3: settings on the web",
+      "description": "PRD F11 / ADR 0003, slice S3. Cài đặt pages for Ngân sách (set/remove per Danh mục, Sửa link on Tổng quan), Tóm tắt (the /tomtat choices), CSV download (same file as /export) and Xoá dữ liệu (requested on the web, confirmed by typing XOÁ in Telegram). One shared function per action with Telegram; no JS, no migration. Spec issue: #29 (ready-for-agent). Categories are slice S4.",
+      "dependencies": [
+        "feat-007",
+        "feat-008",
+        "feat-009"
+      ],
+      "status": "done",
+      "evidence": "Branch feat/010-web-settings (PR closes #29): ./init.sh green, 463 tests, mypy strict 49 files. Seam 1 tests/test_web_settings.py (41: budget list/form/notation/remove/unreadable and huge amounts, repeat and past months, thresholds, Sửa on this month only, return paths; Tóm tắt kinds/hours, Tắt keeps the hour, scheduler follows and never twice a day; CSV equals /export byte for byte; delete only asked on the web, XOÁ in Telegram wipes and ends sessions, cancel/expiry, failed send leaves nothing waiting, sound in quiet hours; session, CSRF, back, interaction log). Existing Telegram tests unchanged. Two-axis code review done; findings fixed. Browser-checked at 390 px light/dark. No migration. Not yet deployed."
     }
   ]
 }

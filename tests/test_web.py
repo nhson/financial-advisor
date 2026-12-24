@@ -383,13 +383,12 @@ def test_a_web_visit_is_logged_once_a_day(h: Harness) -> None:
     assert [kind for kind, _ in h.app.interaction_log()].count("web") == 2
 
 
-def test_cai_dat_lists_what_is_coming_and_ends_with_the_session(h: Harness) -> None:
+def test_cai_dat_ends_with_the_session(h: Harness) -> None:
     h.web_login()
 
     settings = page(h, tab="settings")
 
     assert settings.index("Sắp có") < settings.index("Phiên đăng nhập")
-    assert "Đổi ngân sách, tóm tắt và các cài đặt khác trong Telegram" in settings
     assert settings.index("Phiên đăng nhập") < settings.index("Đăng xuất")
 
 

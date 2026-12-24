@@ -19,4 +19,4 @@ What the product does, grouped by area, with where each item stands today. Evide
 | F8 | Tax helper | ⛔ | |
 | F9 | Scam check | ⛔ | |
 | F10 | Monthly health score | ⛔ | |
-| F11 | Web app beside Telegram (ADR 0003) | 🟡 S1 (look only: /web login, Tổng quan, Giao dịch, Gợi ý, Cài đặt) live `577905f`; S2 manage transactions (page per transaction, Đổi danh mục, kind, Lương question, Xoá, + Thêm Nhập tay) live `e6ae499`; S3 settings (Ngân sách, Tóm tắt, CSV, delete) grilled, spec next; S4 categories to grill | feat-002, #22; feat-009, #25 |
+| F11 | Web app beside Telegram (ADR 0003) | 🟡 S1 (look only: /web login, Tổng quan, Giao dịch, Gợi ý, Cài đặt) live `577905f`; S2 manage transactions (page per transaction, Đổi danh mục, kind, Lương question, Xoá, + Thêm Nhập tay) live `e6ae499`; S3 settings (Ngân sách, Tóm tắt, CSV, delete) built, PR open; S4 categories to grill | feat-002, #22; feat-009, #25; feat-010, #29 |
