@@ -12,12 +12,14 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
+from urllib.parse import quote
 
 from financial_advisor.app import suggestions
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.coach import Coach
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
+from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import NOTICE_PERCENT, Limits
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
@@ -76,6 +78,7 @@ ENTRY_HINT = (
 )
 BUDGET_HINT = (
     "• /chi: chi tiêu tháng này theo danh mục.\n• /ngansach: xem và đặt ngân sách từng danh mục.\n"
+    "• /hu: xem 6 hũ còn bao nhiêu.\n"
     "• /tomtat: tóm tắt chi tiêu hàng ngày (mặc định 21:00) hoặc hàng tuần; đổi giờ hoặc tắt.\n"
     "• /web: mở ứng dụng web để xem tổng quan, giao dịch và gợi ý; /dangxuat: đăng xuất mọi "
     "thiết bị.\n"
@@ -133,7 +136,7 @@ DELETE_INTRO = "Bạn sắp xoá toàn bộ dữ liệu của mình trong bot:"
 DELETE_LOSES = (  # also listed on the web's Xoá dữ liệu page
     "tất cả giao dịch",
     "các quy tắc phân loại bot đã học",
-    "ngân sách và mục tiêu tiết kiệm",
+    "ngân sách, 6 hũ và mục tiêu tiết kiệm",
     "các gợi ý bot đã gửi",
     "các danh mục bạn đã thêm, đổi tên hoặc ẩn",
     "lịch sử trò chuyện và nhật ký sử dụng",
@@ -150,6 +153,8 @@ DELETE_CONFIRM_TEXT = (
 DELETE_DONE_TEXT = "Đã xoá toàn bộ dữ liệu. Giao dịch mới vẫn sẽ được báo như bình thường."
 DELETE_CANCELLED_TEXT = "Đã huỷ, dữ liệu vẫn còn nguyên."
 WEB_LINK_TEXT = "Đường dẫn vào ứng dụng web (dùng một lần, hết hạn sau 15 phút):"
+LINK_NOTE = "Nút bên dưới dùng một lần, hết hạn sau 15 phút."
+JARS_PAGE = "/jars"  # on the web app
 WEB_UNAVAILABLE_TEXT = "Ứng dụng web chưa được bật trên máy chủ này."
 DELETE_WORD = "XOÁ"
 DELETE_CONFIRM_WINDOW = timedelta(minutes=5)
@@ -293,6 +298,7 @@ class App:
             self._owner_id,
             self.categories,
         )
+        self.jars = Jars(db, clock, self._owner_id, self.categories)
         self.limits = Limits(db, clock, config.llm_monthly_limit_vnd)
         self.coach = Coach(
             db,
@@ -457,6 +463,8 @@ class App:
             self.budgets.command_chi()
         elif command == "/ngansach":
             self.budgets.command_ngansach(args)
+        elif command == "/hu":
+            self._send_jars()
         elif command == "/tomtat":
             self.summaries.command_tomtat()
         elif command == "/web":
@@ -902,6 +910,7 @@ class App:
                 "transactions",
                 "categorisation_rules",
                 "budgets",
+                "jar_starts",
                 "goals",
                 "messages",
                 "interactions",
@@ -1175,15 +1184,28 @@ class App:
     # --- F5: export ---------------------------------------------------------------------------
     # --- F11: web app ------------------------------------------------------------------------
     def _send_web_link(self) -> None:
-        if not self.config.web_base_url or self.config.label_prefix:
+        button = self._web_button("Mở ứng dụng")
+        if button is None:
             self._reply(WEB_UNAVAILABLE_TEXT)
             return
-        token = self.web.new_link_token()
-        url = f"{self.config.web_base_url}/login?t={token}"
+        self.messenger.send_message(self.config.owner_telegram_id, WEB_LINK_TEXT, [[button]])
+
+    def _web_button(self, label: str, page: str = "") -> Button | None:
+        """A one-time link into the web app, opening ``page``; None where it is not served."""
+        if not self.config.web_base_url or self.config.label_prefix:
+            return None
+        url = f"{self.config.web_base_url}/login?t={self.web.new_link_token()}"
+        return Button(label, "", url=url + (f"&to={quote(page, safe='')}" if page else ""))
+
+    def _send_jars(self) -> None:
+        """/hu."""
+        text, button = self.jars.text(), self._web_button("Mở trang Hũ", JARS_PAGE)
+        if button is not None:
+            text += f"\n{LINK_NOTE}"
         self.messenger.send_message(
             self.config.owner_telegram_id,
-            WEB_LINK_TEXT,
-            [[Button("Mở ứng dụng", "", url=url)]],
+            self._with_prefix(text),
+            None if button is None else [[button]],
         )
 
     def log_web_visit(self) -> None:

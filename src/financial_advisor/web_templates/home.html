@@ -94,6 +94,10 @@
 {{ svg('M9 6l6 6-6 6', 18) }}
 </a>
 {% endif %}
+<a href="/jars?back={{ link()|urlq }}" class="card" style="flex-direction:row;align-items:center;gap:14px;padding:16px 18px;color:var(--text)">
+<span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:700;font-size:15px">Hũ</span><span class="muted" style="font-size:13px">Tiền chia theo 6 hũ, mỗi hũ còn bao nhiêu.</span></span>
+{{ svg('M9 6l6 6-6 6', 18) }}
+</a>
 <section class="card" style="gap:10px">
 <h2>Chi tiêu theo danh mục</h2>
 {% if o.shares %}

@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-25
-**Active Feature:** F6 (six jars, goals, payday message) grilled 2026-12-25, not specced. F1 is finished: feat-017 is live at `40a1965` (checked over SSH 2026-12-25, schema 7), spec #38 closed
+**Active Feature:** feat-018 F6.1 (jars with balances, #49) built 2026-12-25, waiting for the owner's merge; migration 8. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished, live at `40a1965` (schema 7)
 
 ## Status
 
@@ -17,6 +17,7 @@
 
 ### What's In Progress
 
+- [x] feat-018 F6.1 built (2026-12-25): page Hũ (start from the latest Lương, opening amounts, six balances, Chưa chuyển), `/hu`; balances computed, never stored; migration 8; review findings fixed (a returned investment now repays Thiết yếu)
 - [x] feat-012 F11 S4 merged (#34), live `9467d6b`; built 2026-12-24: Danh mục page (add, rename, icon, hide, show); buttons carry ids; migration 6; 518 tests green; review findings fixed (interrupted migration, renames during a send, reused ids, awkward names)
 - [x] feat-011 built (2026-12-24): an amount above 1.000 tỷ asks to retype instead of failing the update
 - [x] feat-010 F11 S3 merged (#30), live `fee794b`; built 2026-12-24: Cài đặt pages for Ngân sách, Tóm tắt, CSV and the delete request (confirmed by XOÁ in Telegram), Sửa on Tổng quan; one shared function per action; 463 tests green; code review findings fixed
@@ -37,7 +38,7 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: the owner runs `/to-spec`, then marks the income of 24 December as Lương so the jars can start
+6. F6: after #49, build #51 (payday message) and #52 before the payday of about 24 January 2027; #50, #53, #54, #55 follow. The owner marks the income of 24 December as Lương, then starts the jars
 7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks

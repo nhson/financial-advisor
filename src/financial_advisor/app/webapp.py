@@ -22,11 +22,13 @@ from starlette.routing import Route
 
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
+from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
 from financial_advisor.app.service import (
     CHANGES,
     DELETE_INTRO,
     DELETE_KEEPS,
     DELETE_LOSES,
+    JARS_PAGE,
     App,
     NewEntry,
     TxChange,
@@ -34,8 +36,9 @@ from financial_advisor.app.service import (
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
 from financial_advisor.domain.budgets import month_label, month_of, read_amount
 from financial_advisor.domain.entry import at_day, bare_amount
+from financial_advisor.domain.jars import Openings
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
-from financial_advisor.domain.money import format_signed, format_vnd
+from financial_advisor.domain.money import format_balance, format_signed, format_vnd
 from financial_advisor.domain.webmath import PRESETS, compact_vnd
 
 COOKIE = "fa_session"
@@ -55,6 +58,10 @@ DELETE_ASKED = "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới."
 DELETE_NOT_ASKED = "Chưa gửi được tin tới Telegram nên chưa có gì bị xoá. Thử lại sau nhé."
 SUMMARY_KINDS = {"daily": "Hàng ngày", "weekly": "Hàng tuần (Chủ nhật)", "off": "Tắt"}
 UNREADABLE_AMOUNT = "Mình chưa đọc được số tiền. Ví dụ: 3tr hoặc 500k."
+START_TEXTS = {
+    Start.DONE: "Đã bắt đầu chia tiền vào 6 hũ.",
+    Start.SALARY_CHANGED: "Khoản Lương mới nhất vừa thay đổi. Xem lại rồi bấm Bắt đầu.",
+}
 MEMO_LIMIT = 200
 # The money-in Loại field of the form, and the kind buttons of a money-in page.
 MONEY_IN_CHOICES = {
@@ -154,6 +161,7 @@ _env = Environment(
     lstrip_blocks=True,
 )
 _env.filters["vnd"] = format_vnd
+_env.filters["balance"] = format_balance
 _env.filters["short"] = compact_vnd
 _env.globals.update(
     CHOSEN_ICONS=CHOSEN_ICONS,
@@ -272,14 +280,16 @@ def web_routes(app: App) -> list[Route]:
     async def login_page(request: Request) -> Response:
         token = request.query_params.get("t", "")
         valid = await run_in_threadpool(app.web.link_is_valid, token)
-        return _html("login.html", token=token) if valid else _refused()
+        to = _back(request.query_params.get("to"), "/")
+        return _html("login.html", token=token, to=to) if valid else _refused()
 
     async def login(request: Request) -> Response:
-        token = (await _form(request)).get("t", "")
+        form = await _form(request)
+        token = form.get("t", "")
         session = await run_in_threadpool(app.web.use_link, token)
         if session is None:
             return _refused()
-        response = RedirectResponse("/", status_code=303)
+        response = RedirectResponse(_back(form.get("to"), "/"), status_code=303)
         response.set_cookie(
             COOKIE,
             session,
@@ -488,6 +498,55 @@ def web_routes(app: App) -> list[Route]:
         app.log_web_edit()
         return _redirect(back, done)
 
+    # --- F6: Hũ -------------------------------------------------------------------------------
+    def jars_page(request: Request, session: Session) -> Response:
+        flash = _flash(request)
+        return _shown_once(
+            jars_form(_back(request.query_params.get("back"), "/"), session, flash=flash), flash
+        )
+
+    def jars_form(
+        back: str,
+        session: Session,
+        *,
+        typed: dict[str, str] | None = None,
+        errors: dict[str, str] | None = None,
+        flash: str | None = None,
+    ) -> Response:
+        """The six jars, or before the start the form that starts them."""
+        view = app.jars.view()
+        return _html(
+            "jars.html",
+            status=400 if errors else 200,
+            view=view,
+            salary=app.jars.latest_salary() if view is None else None,
+            no_salary=NO_SALARY,
+            note=NOT_THE_BANK,
+            typed=typed or {},
+            errors=errors or {},
+            back=back,
+            csrf=session.csrf,
+            flash=flash,
+        )
+
+    def start_jars(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), "/")
+        here = JARS_PAGE if back == "/" else f"{JARS_PAGE}?back={quote(back, safe='')}"
+        typed = {name: form.get(name, "").strip() for name in ("long_term", "freedom")}
+        amounts = {name: read_amount(text) if text else 0 for name, text in typed.items()}
+        long_term, freedom = amounts["long_term"], amounts["freedom"]
+        if app.jars.view() is not None:
+            return _redirect(here)  # sent twice: the first one stands
+        if long_term is None or freedom is None:
+            errors = {name: UNREADABLE_AMOUNT for name, a in amounts.items() if a is None}
+            return jars_form(back, session, typed=typed, errors=errors)
+        salary = form.get("salary", "")
+        salary_id = int(salary) if salary.isdecimal() else 0
+        done = app.jars.start(salary_id, Openings(long_term, freedom))
+        if done is Start.DONE:
+            app.log_web_edit()
+        return _redirect(here, START_TEXTS.get(done))
+
     # --- S4: Danh mục -------------------------------------------------------------------------
     def categories_page(request: Request, session: Session) -> Response:
         flash = _flash(request)
@@ -631,6 +690,8 @@ def web_routes(app: App) -> list[Route]:
         Route(f"{CATEGORIES}/new", poster(add_category), methods=["POST"]),
         Route(f"{CATEGORIES}/{{category_id:int}}", getter(category_page), methods=["GET"]),
         Route(f"{CATEGORIES}/{{category_id:int}}", poster(change_category), methods=["POST"]),
+        Route(JARS_PAGE, getter(jars_page), methods=["GET"]),
+        Route(JARS_PAGE, poster(start_jars), methods=["POST"]),
         Route(EXPORT, getter(export), methods=["GET"]),
         Route(WIPE, getter(wipe_page), methods=["GET"]),
         Route(WIPE, poster(ask_wipe), methods=["POST"]),

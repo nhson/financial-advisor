@@ -3,6 +3,7 @@
 {% macro item(name, href, note='', last=False) %}<a href="{{ href }}" class="row" style="align-items:center;flex-wrap:nowrap;min-height:52px;color:var(--text);{{ '' if last else 'border-bottom:1px solid var(--line)' }}"><span style="font-size:15px;font-weight:600">{{ name }}</span><span class="muted" style="font-size:13px;text-align:right">{{ note }} <span aria-hidden="true">›</span></span></a>{% endmacro %}
 <section class="card" style="padding:8px 20px;gap:0">
 {{ item('Ngân sách', '/settings/budgets') }}
+{{ item('Hũ', '/jars?back=%2F%3Ftab%3Dsettings') }}
 {{ item('Danh mục', '/settings/categories') }}
 {{ item('Tóm tắt', '/settings/summary', summary) }}
 {{ item('Xuất CSV', '/settings/export.csv', 'Toàn bộ giao dịch') }}

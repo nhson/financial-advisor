@@ -226,6 +226,17 @@ MIGRATIONS: list[str] = [
         used INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # 8 (feat-018, F6.1 Hũ): when Son started the jars and what the two saving jars held then.
+    # Balances are never stored (ADR 0005). /xoadulieu deletes it.
+    """
+    CREATE TABLE jar_starts (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id),
+        started_at TEXT NOT NULL,
+        long_term_vnd INTEGER NOT NULL,
+        freedom_vnd INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

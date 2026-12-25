@@ -170,6 +170,76 @@
       ],
       "status": "done",
       "evidence": "2026-12-24: blind comparison on made-up data, 14.988đ (4.318đ of it a first run refused by region from the Mac): Sonnet better in 16 of 19, Haiku in 3; Sonnet is the default. Requests such as 'đặt ngân sách cà phê 300k' are no longer saved as spending. Coach fixtures recorded. 763 tests green. Merged #46, live 40a1965 (image tag checked over SSH 2026-12-25)."
+    },
+    {
+      "id": "feat-018",
+      "name": "F6.1: jars with balances, on the web and /hu",
+      "description": "PRD F6 / ADR 0005, spec #48. Page Hũ starts the jars from the latest Lương; six balances and Chưa chuyển worked out from transactions (ADR 0005); /hu. Migration 8. Ticket: #49 (ready-for-agent).",
+      "dependencies": [
+        "feat-012"
+      ],
+      "status": "done",
+      "evidence": "2026-12-25: all ./init.sh checks green, 801 tests (tests/test_jars.py: start, split, each jar, corrections, carry-over, investments and their refunds, categories, /hu link, wipe, upgrade from schema 7; tests/test_jar_math.py: split and balances by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
+    },
+    {
+      "id": "feat-019",
+      "name": "F6.2: change percentages, category jars, and move money",
+      "description": "PRD F6 / ADR 0005, spec #48. On the page Hũ, with a preview before a Danh mục moves. Ticket: #50 (ready-for-agent).",
+      "dependencies": [
+        "feat-018"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-020",
+      "name": "F6.3: payday message",
+      "description": "PRD F6 / ADR 0005, spec #48. Đã chuyển, Số khác, Bỏ qua lần này, on Telegram and the web; a Gợi ý. Next payday is about 24 January 2027. Ticket: #51 (ready-for-agent).",
+      "dependencies": [
+        "feat-018"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-021",
+      "name": "F6.4: ask about investments and savings-book transfers",
+      "description": "PRD F6 / ADR 0005, spec #48. One question for a possible double count or a savings book. Ticket: #52 (ready-for-agent).",
+      "dependencies": [
+        "feat-020"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-022",
+      "name": "F6.5: Mục tiêu and /muctieu",
+      "description": "PRD F6 / ADR 0005, spec #48. Up to five goals in Tiết kiệm dài hạn, shared automatically. Ticket: #53 (ready-for-agent).",
+      "dependencies": [
+        "feat-020"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-023",
+      "name": "F6.6: Trả từ hũ khác",
+      "description": "PRD F6 / ADR 0005, spec #48. Pay for a transaction from another jar or a Mục tiêu. Ticket: #54 (ready-for-agent).",
+      "dependencies": [
+        "feat-022"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-024",
+      "name": "F6.7: the coach answers about Hũ and Mục tiêu",
+      "description": "PRD F6 / ADR 0005, spec #48. Two more read-only lookups. Ticket: #55 (ready-for-agent).",
+      "dependencies": [
+        "feat-022"
+      ],
+      "status": "not-started",
+      "evidence": ""
     }
   ]
 }

@@ -6,7 +6,7 @@
 <h1 style="margin:0;font-size:26px;line-height:1.25;font-weight:800;letter-spacing:-.02em">Vào xem tiền bạc của bạn</h1>
 <p class="muted" style="margin:0;font-size:15px">Đường dẫn từ Telegram chỉ dùng một lần. Thiết bị này sẽ đăng nhập trong 30 ngày.</p>
 <form method="post" action="/login" style="display:flex">
-<input type="hidden" name="t" value="{{ token }}">
+<input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="to" value="{{ to }}">
 <button class="btn" type="submit" style="flex:1;min-height:54px;background:var(--brand);color:#fff">Vào ứng dụng</button>
 </form>
 </div>

@@ -1,0 +1,40 @@
+{% extends "sub.html" %}
+{% block heading %}Hũ{% endblock %}
+{% block content %}
+{% if view %}
+<p class="hint">Tính từ {{ view.since.strftime('%d/%m/%Y') }}. {{ note }}</p>
+<section class="card" style="padding:8px 20px;gap:0">
+{% for jar in view.jars %}
+<div style="display:flex;flex-direction:column;gap:2px;padding:14px 0;{{ 'border-top:1px solid var(--line)' if not loop.first }}">
+<div class="row" style="flex-wrap:nowrap"><span style="font-weight:600;font-size:15px">{{ jar.label }}</span><span class="num{{ ' bad' if jar.left < 0 }}" style="font-size:17px;font-weight:800;white-space:nowrap">{{ jar.left|balance }}</span></div>
+{% if jar.waiting %}<div class="row warn" style="font-size:13px;font-weight:600"><span>Chưa chuyển</span><span class="num">{{ jar.waiting|vnd }}</span></div>{% endif %}
+<span class="muted" style="font-size:13px">{{ jar.percent }}% thu nhập{% if jar.categories %} · {{ 'nhận tiền từ' if jar.saving else 'chi cho' }} {{ jar.categories|join(', ') }}{% endif %}</span>
+</div>
+{% endfor %}
+</section>
+<p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ. Tiền chưa tiêu cộng dồn sang tháng sau; hũ âm được bù bằng thu nhập kế tiếp.</p>
+{% if view.waiting %}<p class="hint"><strong class="num">Tổng chưa chuyển: {{ view.waiting|vnd }}.</strong> Chưa chuyển là phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra.</p>{% endif %}
+{% elif salary %}
+<p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ theo tỷ lệ, mỗi danh mục chi từ một hũ. {{ note }}</p>
+<form method="post" action="/jars" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<input type="hidden" name="salary" value="{{ salary.id }}">
+<p style="margin:0">Bắt đầu từ Lương <strong class="num">{{ salary.amount|vnd }}</strong> ngày {{ salary.day.strftime('%d/%m/%Y') }}. Khoản này và mọi giao dịch sau đó được tính vào hũ.</p>
+{% for name, label in (('long_term', 'Tiết kiệm dài hạn'), ('freedom', 'Tự do tài chính')) %}
+<div class="field"{% if errors[name] %} data-error{% endif %}>
+<label for="{{ name }}">{{ label }}: đã có sẵn bao nhiêu?</label>
+<input id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}" placeholder="0" autocomplete="off"{% if errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-err"{% endif %}>
+{% if errors[name] %}<p class="err" id="{{ name }}-err">{{ errors[name] }}</p>{% endif %}
+</div>
+{% endfor %}
+<p class="hint">Tiền bạn đã để dành từ trước, ví dụ 5tr. Để trống nếu chưa có. Bốn hũ còn lại bắt đầu từ 0.</p>
+<button class="btn btn-main" type="submit">Bắt đầu</button>
+</form>
+{% else %}
+<section class="card">
+<p style="margin:0">{{ no_salary }} Các hũ bắt đầu từ khoản lương gần nhất của bạn.</p>
+<p style="margin:0">Mở khoản đó trong Giao dịch, chọn Lương, rồi quay lại đây. Lần sau bot tự nhận ra.</p>
+<a class="btn btn-main" style="display:flex;align-items:center;justify-content:center" href="/?tab=tx&amp;kind=income">Xem các khoản thu nhập</a>
+</section>
+{% endif %}
+{% endblock %}

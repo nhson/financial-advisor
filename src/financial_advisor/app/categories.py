@@ -75,10 +75,13 @@ class Categories:
         self.steady = threading.RLock()
 
     # --- reading ----------------------------------------------------------------------------
-    def all(self) -> list[Category]:
-        """In display order, hidden ones included; Khác always last."""
-        with self.db.connect() as conn:
+    def all(self, conn: sqlite3.Connection | None = None) -> list[Category]:
+        """In display order, hidden ones included; Khác always last. Pass ``conn`` to read them
+        in the same database transaction as something else."""
+        if conn is not None:
             return self._all(conn)
+        with self.db.connect() as own:
+            return self._all(own)
 
     def get(self, category_id: int) -> Category | None:
         return next((c for c in self.all() if c.id == category_id), None)
