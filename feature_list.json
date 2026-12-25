@@ -178,8 +178,8 @@
       "dependencies": [
         "feat-012"
       ],
-      "status": "in-progress",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-25: all ./init.sh checks green, 801 tests (tests/test_jars.py: start, split, each jar, corrections, carry-over, investments and their refunds, categories, /hu link, wipe, upgrade from schema 7; tests/test_jar_math.py: split and balances by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
     },
     {
       "id": "feat-019",

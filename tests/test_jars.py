@@ -299,6 +299,18 @@ def test_an_investment_is_put_in_not_spent(started: Harness) -> None:
     adds_up(h)
 
 
+def test_a_returned_investment_leaves_the_jars_as_before(started: Harness) -> None:
+    h = started
+    before = left(h), waiting(h)
+    h.classifier.answer = "Đầu tư/Tiết kiệm"
+    h.bank(content="NAP TIEN TCBS", transferAmount=5_000_000)
+    back = h.bank(transferType="in", transferAmount=5_000_000, content="TCBS HOAN")
+    h.tap(back, "Hoàn tiền")
+    h.tap(back, "Đầu tư/Tiết kiệm")
+    assert (left(h), waiting(h)) == before
+    adds_up(h)
+
+
 # --- Danh mục -----------------------------------------------------------------------------------
 
 
@@ -330,6 +342,7 @@ def test_hu_opens_the_page_on_the_web(started: Harness) -> None:
     message = say(h, "/hu")
     assert "19/12/2026" in message.text
     assert "Chưa chuyển: 4.000.000đ" in message.text
+    assert "Tổng chưa chuyển: 4.000.000đ" in read(h)
     ((button,),) = message.keyboard or []
     assert button.url
     h.client.cookies.clear()

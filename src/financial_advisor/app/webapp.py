@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
-from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK
+from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
 from financial_advisor.app.service import (
     CHANGES,
     DELETE_INTRO,
@@ -58,8 +58,10 @@ DELETE_ASKED = "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới."
 DELETE_NOT_ASKED = "Chưa gửi được tin tới Telegram nên chưa có gì bị xoá. Thử lại sau nhé."
 SUMMARY_KINDS = {"daily": "Hàng ngày", "weekly": "Hàng tuần (Chủ nhật)", "off": "Tắt"}
 UNREADABLE_AMOUNT = "Mình chưa đọc được số tiền. Ví dụ: 3tr hoặc 500k."
-JARS_STARTED = "Đã bắt đầu chia tiền vào 6 hũ."
-SALARY_CHANGED = "Khoản Lương mới nhất vừa thay đổi. Xem lại rồi bấm Bắt đầu."
+START_TEXTS = {
+    Start.DONE: "Đã bắt đầu chia tiền vào 6 hũ.",
+    Start.SALARY_CHANGED: "Khoản Lương mới nhất vừa thay đổi. Xem lại rồi bấm Bắt đầu.",
+}
 MEMO_LIMIT = 200
 # The money-in Loại field of the form, and the kind buttons of a money-in page.
 MONEY_IN_CHOICES = {
@@ -539,10 +541,11 @@ def web_routes(app: App) -> list[Route]:
             errors = {name: UNREADABLE_AMOUNT for name, a in amounts.items() if a is None}
             return jars_form(back, session, typed=typed, errors=errors)
         salary = form.get("salary", "")
-        started = salary.isdecimal() and app.jars.start(int(salary), Openings(long_term, freedom))
-        if started:
+        salary_id = int(salary) if salary.isdecimal() else 0
+        done = app.jars.start(salary_id, Openings(long_term, freedom))
+        if done is Start.DONE:
             app.log_web_edit()
-        return _redirect(here, JARS_STARTED if started else SALARY_CHANGED)
+        return _redirect(here, START_TEXTS.get(done))
 
     # --- S4: Danh mục -------------------------------------------------------------------------
     def categories_page(request: Request, session: Session) -> Response:

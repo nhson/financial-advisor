@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import Enum, auto
 
 from financial_advisor.app.budgets import spending_items
 from financial_advisor.app.categories import Categories
@@ -33,6 +34,12 @@ from financial_advisor.domain.money import format_balance, format_vnd
 
 NO_SALARY = "Chưa có khoản nào được ghi là Lương."
 NOT_THE_BANK = "Đây là số bot tính từ giao dịch, không phải tiền thật ở ngân hàng."
+
+
+class Start(Enum):
+    DONE = auto()
+    ALREADY = auto()  # the first start stands
+    SALARY_CHANGED = auto()  # no longer the latest Lương
 
 
 @dataclass(frozen=True)
@@ -85,15 +92,14 @@ class Jars:
         with self.db.connect() as conn:
             return _latest_salary(conn, self.owner_id(conn))
 
-    def start(self, salary_id: int, openings: Openings) -> bool:
-        """Start from the Lương Son was shown. False, and nothing changes, when it is no longer
-        the latest one or the jars have started already."""
+    def start(self, salary_id: int, openings: Openings) -> Start:
+        """Start from the Lương Son was shown; nothing changes unless it is ``DONE``."""
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             user_id = self.owner_id(conn)
             salary = _latest_salary(conn, user_id)
             if salary is None or salary.id != salary_id:
-                return False
+                return Start.SALARY_CHANGED
             done = conn.execute(
                 """INSERT OR IGNORE INTO jar_starts
                        (user_id, started_at, long_term_vnd, freedom_vnd, created_at)
@@ -106,7 +112,7 @@ class Jars:
                     self.clock().isoformat(),
                 ),
             )
-            return done.rowcount == 1
+            return Start.DONE if done.rowcount == 1 else Start.ALREADY
 
     # --- reading ------------------------------------------------------------------------------
     def view(self) -> JarView | None:
@@ -186,11 +192,8 @@ def _events(
 
 
 def _latest_salary(conn: sqlite3.Connection, user_id: int) -> Salary | None:
-    row = conn.execute(
-        """SELECT id, amount_vnd, occurred_at FROM transactions
-           WHERE user_id = ? AND kind = ? ORDER BY occurred_at DESC, id DESC LIMIT 1""",
-        (user_id, Kind.SALARY.value),
-    ).fetchone()
-    if row is None:
+    found = [i for i in income_items(conn, user_id) if i.kind is Kind.SALARY]
+    if not found:
         return None
-    return Salary(row["id"], row["amount_vnd"], datetime.fromisoformat(row["occurred_at"]))
+    last = max(found, key=lambda i: (i.occurred_at, i.id))
+    return Salary(last.id, last.amount, last.occurred_at)

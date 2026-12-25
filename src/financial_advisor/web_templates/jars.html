@@ -13,7 +13,7 @@
 {% endfor %}
 </section>
 <p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ. Tiền chưa tiêu cộng dồn sang tháng sau; hũ âm được bù bằng thu nhập kế tiếp.</p>
-{% if view.waiting %}<p class="hint">Chưa chuyển là phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra.</p>{% endif %}
+{% if view.waiting %}<p class="hint"><strong class="num">Tổng chưa chuyển: {{ view.waiting|vnd }}.</strong> Chưa chuyển là phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra.</p>{% endif %}
 {% elif salary %}
 <p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ theo tỷ lệ, mỗi danh mục chi từ một hũ. {{ note }}</p>
 <form method="post" action="/jars" class="card" style="gap:16px" novalidate>

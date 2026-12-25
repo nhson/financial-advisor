@@ -253,6 +253,7 @@ def overview(
 
 @dataclass(frozen=True)
 class IncomeItem:
+    id: int
     occurred_at: datetime
     kind: Kind
     amount: int
@@ -264,12 +265,13 @@ def income_items(conn: sqlite3.Connection, user_id: int) -> list[IncomeItem]:
     Chuyển nội bộ."""
     kinds = tuple(k.value for k in MONEY_IN_KINDS)
     rows = conn.execute(
-        f"""SELECT kind, amount_vnd, occurred_at, asking_salary FROM transactions
+        f"""SELECT id, kind, amount_vnd, occurred_at, asking_salary FROM transactions
             WHERE user_id = ? AND direction = 'in' AND kind IN ({",".join("?" * len(kinds))})""",
         (user_id, *kinds),
     )
     return [
         IncomeItem(
+            int(r["id"]),
             datetime.fromisoformat(r["occurred_at"]),
             Kind(r["kind"]),
             int(r["amount_vnd"]),

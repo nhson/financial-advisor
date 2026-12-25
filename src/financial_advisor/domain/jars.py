@@ -2,7 +2,7 @@
 else, from what happened since the start; it is never stored."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
@@ -81,8 +81,8 @@ Event = Income | Spent | PutIn
 
 @dataclass(frozen=True)
 class Balances:
-    left: dict[Jar, int] = field(default_factory=lambda: dict.fromkeys(Jar, 0))
-    waiting: dict[Jar, int] = field(default_factory=lambda: dict.fromkeys(SAVING_JARS, 0))
+    left: dict[Jar, int]
+    waiting: dict[Jar, int]  # Chưa chuyển, per saving jar
 
 
 def jar_of(starter: str | None) -> Jar:
@@ -99,9 +99,10 @@ def split(amount: int) -> dict[Jar, int]:
 def balances(openings: Openings, events: Iterable[Event]) -> Balances:
     """The six jars and what is Chưa chuyển, after everything in ``events``. Always: jars plus
     Chưa chuyển = openings + income - spending."""
-    state = Balances()
-    left, waiting = state.left, state.waiting
+    left = dict.fromkeys(Jar, 0)
     left[Jar.LONG_TERM], left[Jar.FREEDOM] = openings.long_term, openings.freedom
+    waiting = dict.fromkeys(SAVING_JARS, 0)
+    covered = dict.fromkeys(SAVING_JARS, 0)  # put in beyond Chưa chuyển, paid by Thiết yếu
     # What came in at the same moment counts before what went out.
     for event in sorted(events, key=lambda e: (e.at, not isinstance(e, Income))):
         match event:
@@ -111,8 +112,13 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
             case Spent():
                 left[event.jar] -= event.amount
             case PutIn():
-                from_waiting = min(event.amount, waiting[event.jar])
-                left[event.jar] += event.amount
-                waiting[event.jar] -= from_waiting
-                left[Jar.ESSENTIALS] -= event.amount - from_waiting
-    return state
+                jar = event.jar
+                if event.amount >= 0:
+                    extra = max(0, event.amount - waiting[jar])
+                else:  # money back: Thiết yếu first gets what it paid, the rest waits again
+                    extra = -min(-event.amount, covered[jar])
+                left[jar] += event.amount
+                waiting[jar] -= event.amount - extra
+                covered[jar] += extra
+                left[Jar.ESSENTIALS] -= extra
+    return Balances(left, waiting)

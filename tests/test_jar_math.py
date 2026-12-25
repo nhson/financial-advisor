@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from financial_advisor.domain.categorise import STARTER_CATEGORIES
 from financial_advisor.domain.jars import (
+    STARTER_JARS,
     Event,
     Income,
     Jar,
@@ -100,3 +102,28 @@ def test_money_taken_back_out_of_an_investment_waits_again() -> None:
         [Income(day(1), 10_000_000), PutIn(day(2), F, 1_000_000), PutIn(day(3), F, -300_000)],
     )
     assert (state.left[F], state.waiting[F]) == (700_000, 300_000)
+
+
+@pytest.mark.parametrize(
+    ("back", "freedom", "waiting", "essentials"),
+    [
+        # 1,5 triệu went in: 1 triệu was its share, 500.000đ came from Thiết yếu.
+        (200_000, 1_300_000, 0, 5_200_000),  # Thiết yếu gets its money back first
+        (1_500_000, 0, 1_000_000, 5_500_000),  # as if nothing had been invested
+        (1_600_000, -100_000, 1_100_000, 5_500_000),
+    ],
+)
+def test_a_refund_first_repays_what_essentials_covered(
+    back: int, freedom: int, waiting: int, essentials: int
+) -> None:
+    events: list[Event] = [
+        Income(day(1), 10_000_000),
+        PutIn(day(2), F, 1_500_000),
+        PutIn(day(3), F, -back),
+    ]
+    state = balances(Openings(), events)
+    assert (state.left[F], state.waiting[F], state.left[E]) == (freedom, waiting, essentials)
+
+
+def test_every_starter_named_in_the_jars_exists() -> None:
+    assert set(STARTER_JARS) <= set(STARTER_CATEGORIES)
