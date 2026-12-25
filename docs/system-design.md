@@ -60,7 +60,7 @@ src/financial_advisor/
     ledger.py             # Transaction, kinds, Chi tiêu / Thu nhập rules
     categorise.py         # rule → keyword → (LLM port) pipeline
     budgets.py            # budget month, thresholds 80/100 %
-    goals.py, health.py, tax.py, scam.py   # P1 features
+    jars.py, goals.py, health.py, tax.py, scam.py   # P1 features
   ports/                  # Protocols
     bank_source.py        # TransactionSource: parse_webhook(), list_since()
     messenger.py          # Messenger: send(), edit(), buttons
@@ -161,7 +161,7 @@ Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu
 - **Unrelated questions:** a one-line refusal with two example money questions. General money questions ("quỹ khẩn cấp là gì?") are answered.
 - **Memory:** the last 20 messages of the past 24 hours, only questions and answers. `messages` rows are deleted after 30 days, and at once by `/xoadulieu`. No long-term notes about Son. Kept masked, only for questions that got an answer; transaction memos are left out of it, and amounts in it must be looked up again.
 - **Privacy:** totals first, single transactions only when asked about; long digit runs masked; `data_collection = "deny"` as for every LLM call. Memos can contain other people's names.
-- **Model:** Sonnet 5.6, picked by Son on 2026-12-24 in a blind comparison (`tests/compare_models.py`, made-up data). The rule was set before rating: Sonnet needs 5 more pairs than Haiku. Of the 19 questions that reached a model, Sonnet was better in 16, Haiku in 3. Understood without looking anything up: Sonnet 18 of 19, Haiku 19 of 19. Median time 4 s for both, slowest 6 s and 10 s. Failed amount checks: 0 and 2. Cost per question: about 530đ and 28đ, so the monthly limit allows at most about 180 questions, 6 a day. After the rating one line of the prompt changed (sentences start with a capital: most Haiku answers and one of Sonnet's did not). Haiku again: `OPENROUTER_COACH_MODELS`.
+- **Model:** Sonnet 5.6, picked by Son on 2026-12-24 in a blind comparison (`tests/compare_models.py`, made-up data). The rule was set before rating: Sonnet needs 5 more pairs than Haiku. Of the 19 questions that reached a model, Sonnet was better in 16, Haiku in 3. Understood without looking anything up: Sonnet 18 of 19, Haiku 19 of 19. Median time 4 s for both, slowest 6 s and 10 s. Failed amount checks: 0 and 2. Cost per question: about 530đ and 28đ, so the monthly limit allows at most about 180 questions, 6 a day. The first live question cost 670đ (2026-12-25), which would make it nearer 5 a day. After the rating one line of the prompt changed (sentences start with a capital: most Haiku answers and one of Sonnet's did not). Haiku again: `OPENROUTER_COACH_MODELS`.
 - **Failure or timeout:** one more try within the 30 seconds, then "Mình chưa trả lời được lúc này. Thử lại sau ít phút, hoặc xem /chi và /ngansach." Never a late answer: the 30 seconds run from receiving the message, questions wait in memory only, and one that arrives over 2 minutes after it was sent gets the same text. One model call may take 12 seconds at most, so a hung one leaves time for another; at most 4 calls and 12 lookups per question.
 - **Cost limits:** 100.000đ a month for all LLM use, from `llm_usage`; one message at 80%; at 100% the coach pauses until next month while recording and categorising go on. At most 30 questions a day. The day's count and the notice's month are in `meta`, which `/xoadulieu` leaves alone.
 - **How the model answers:** the strict JSON schema of the other LLM calls, holding either lookups or an answer, not native tool calls: arguments not given are "" or 0, never null, because Claude 5.5 allows 16 such fields. Same routing and fallback, and no reasoning to hand back between calls.
@@ -220,6 +220,39 @@ Grilled 2026-12-22.
 - **Gợi ý:** a summary with a Bước tiếp line goes through `save_and_send` (source `daily_summary` / `weekly_summary`); without one it is a plain message.
 - **Delivery:** with sound (Son chose the time). If the server was down at that time, the summary goes out when it is back, if that is less than 2 hours late and outside quiet hours; otherwise that day is skipped. Never twice for one day. The test-mode instance never sends summaries. /xoadulieu keeps the summary setting (it is how the bot runs, not money data).
 - **Implementation (feat-008):** `domain/summary.py` builds the texts from plain numbers; `app/summary.py` (`Summaries`) owns `/tomtat`, its `sum:` buttons and `tick`, which `App.run_summary` exposes to the background loop (every 60 s, main instance only). Spending comes from the same query as /chi (`spending_by_category`, plus `spending_between` for a day or week). Migration 4: `summary_settings` (no row = daily at 21:00) and `summary_sends` (one row per summarised day, written after a successful send). Picking a time while summaries are off turns daily summaries back on. Bước tiếp uses the alert's days left (today included). Copy confirmed by the owner 2026-12-23: "bằng" for a 0% week change, "Nhiều nhất:" before the weekly top 3, "Tuần dd/mm–dd/mm: chưa ghi khoản chi nào." for an empty week, and "đã dùng hết ngân sách" as the Bước tiếp when the worst budget is exactly at 100%.
+
+### 5.9 Hũ, Mục tiêu and payday (F6)
+
+Grilled 2026-12-25, not built. [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+
+| Hũ | Default | Categories that spend from it |
+| --- | --- | --- |
+| Thiết yếu | 55% | Ăn uống, Đi chợ/Siêu thị, Di chuyển, Nhà ở & Hoá đơn, Sức khoẻ, Khác |
+| Tiết kiệm dài hạn | 10% | none; holds the Mục tiêu |
+| Tự do tài chính | 10% | Đầu tư/Tiết kiệm, counted as money put in, not spent |
+| Giáo dục | 10% | Giáo dục |
+| Hưởng thụ | 10% | Cà phê, Mua sắm, Giải trí |
+| Cho đi | 5% | Gia đình & Hiếu hỉ |
+
+- **What is split:** all Thu nhập, Lương included. Never Chuyển nội bộ. Hoàn tiền goes back to the jar of its category.
+- **Start:** the latest Lương; it is split and everything after it counts. The two saving jars can take a typed opening amount; the others start at 0.
+- **Carry over:** nothing resets at month end. An overspent jar goes below zero and the next income fills the gap. The bot never moves money between jars by itself, except as Son's answers below say; Son can move it on the web.
+- **Payday message:** one Gợi ý within 5 minutes of the Lương being recognised or confirmed, silent 22:00 to 07:00: the Lương, the amount for each jar, and the total to move for the two saving jars, including the saving share of smaller income since the last payday. Buttons: Đã chuyển, Số khác, Bỏ qua lần này. Other income is split without this message.
+- **What is not saved** (Bỏ qua, or a smaller amount) goes to Thiết yếu, so the jars still add up to the income. No answer: it stays Chưa chuyển and joins the next payday message.
+- **Not counted twice:** an Đầu tư/Tiết kiệm transaction that arrives before the confirmation fills the Chưa chuyển part of Tự do tài chính. One that arrives after it makes the bot ask "Đây có phải khoản bạn đã xác nhận không?", and it does not count until answered. Anything extra is added to the jar and taken from Thiết yếu.
+- **Trả từ hũ khác:** on the web, a spending transaction can be paid from another jar or a Mục tiêu (a laptop saved for). Its category and Ngân sách do not change.
+- **Mục tiêu:** at most 5 active, each with a name, a target and an optional date. Dated goals first, nearest date first, each getting what it needs per month; the rest is shared equally by goals without a date; what no goal needs stays "Chưa gán". If a date cannot be met, the bot says so with the new expected month. Quỹ khẩn cấp is offered with a target of 3 months of Thiết yếu spending, saying how much data that rests on.
+- **Later changes:** new percentages apply to later income only, so each income keeps the percentages it was split by. Moving a category to another jar recounts from the start, after showing the new balances. Correcting or deleting a transaction updates its jar.
+- **Where:** a web page Hũ (balances, percentages, categories, goals); `/hu` and `/muctieu` on Telegram, both with a link to the web. No low-jar alerts: Cảnh báo ngân sách stays. The coach reads jars and goals through new lookups and changes nothing (ADR 0004).
+- **`/xoadulieu`** deletes goals, confirmations, opening amounts and the start, and returns percentages and category jars to the defaults.
+- **Slices:** (1) jars on the web and `/hu`; (2) payday message, its buttons and the double-count question; (3) Mục tiêu, `/muctieu` and Trả từ hũ khác; (4) coach lookups. Slice 1 needs a migration.
+
+**To settle in the spec:**
+
+- A transfer into a savings book may be categorised Đầu tư/Tiết kiệm by its memo ("gui tiet kiem"), yet belong to Tiết kiệm dài hạn. Proposed: when one arrives, the bot asks which of the two saving jars it is for.
+- No transaction is marked Lương in the live data yet (checked 2026-12-25). Son marks the one of 24 December before the jars start.
+- Categories Son adds later need a jar. Proposed: Thiết yếu until changed.
+- Splitting leaves a few đồng over. Proposed: they go to Thiết yếu.
 
 ### 5.6 Web app (F11, ADR 0003)
 

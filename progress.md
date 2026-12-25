@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-24
-**Active Feature:** feat-017 F1.4 (coach style and model, #42) built: Sonnet 5.6 picked in a blind comparison, waiting for the owner's merge; no migration. feat-016 F1.3 is live at `0436f96` (checked over SSH 2026-12-24). feat-015 F1.2 is live at `ec161ea` (checked over SSH 2026-12-24). feat-014 F1.1 is live at `e1bb728` (checked over SSH 2026-12-24, schema 7). feat-012 F11 S4 (categories) is live at `9467d6b` (checked over SSH 2026-12-24)
+**Last Updated:** 2026-12-25
+**Active Feature:** F6 (six jars, goals, payday message) grilled 2026-12-25, not specced. F1 is finished: feat-017 is live at `40a1965` (checked over SSH 2026-12-25, schema 7), spec #38 closed
 
 ## Status
 
@@ -36,8 +36,8 @@
 2. F3 live check: try the sample entries (incl. 'Minh trả +100k') and a duplicate with a real TPBank payment; feat-005 (#12) and feat-006 (#13) are deployed (`fd5c62a`); deploys stay manual (Coolify Redeploy)
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
-5. Try S4 on the phone (add, rename, hide a category); then delete the copy `/data/before-s4.db` on the server (real transactions; ask the owner first)
-6. F1 coach: spec #38, tickets #39 to #42 (feat-014 to feat-017), in that order; #39 to #41 live, #42 built
+5. Try S4 on the phone (add, rename, hide a category)
+6. F6: the owner runs `/to-spec`, then marks the income of 24 December as Lương so the jars can start
 7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
@@ -81,6 +81,7 @@
 - 2026-12-24 (F1.4, ADR 0002): the coach runs on Sonnet 5.6 (16 to 3 in a blind comparison), about 530đ a question instead of 28đ; everything else stays on Haiku
 - 2026-12-24 (F1 grill, ADR 0004): read-only coach on Telegram; the app does all arithmetic and checks amounts before sending; questions with numbers are no longer saved as entries; Haiku or Sonnet by blind comparison; 100.000đ a month LLM limit, 30 questions a day; answers are not Gợi ý
 - 2026-12-24 (F11 S4 grill): add, rename and hide categories on the web only; hide instead of delete; a rename covers past months; keywords follow the category; Khác is fixed; /xoadulieu returns to the 12 starters ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
+- 2026-12-25 (F6 grill, [ADR 0005](docs/adr/0005-hu-la-con-so-tinh-tu-giao-dich.md)): the 6-jar method instead of goals alone; six fixed Hũ with changeable percentages, fed by all Thu nhập, carried over, computed from transactions; saving jars grow only on confirmation or an Đầu tư/Tiết kiệm transaction; Mục tiêu live in Tiết kiệm dài hạn; Ngân sách unchanged
 
 ## Evidence of Completion (last known)
 

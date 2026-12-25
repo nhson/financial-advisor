@@ -1,0 +1,9 @@
+# Hũ là con số tính từ giao dịch, không phải số dư ngân hàng
+
+F6 ban đầu chỉ có mục tiêu tiết kiệm và gợi ý khi nhận lương. Son muốn chia tiền theo phương pháp 6 hũ. Nhưng bot chỉ thấy một tài khoản TPBank, không chuyển được tiền, và không thấy sổ tiết kiệm, tiền mặt hay tài khoản chứng khoán. Nó không thể biết trong một hũ thật sự có bao nhiêu tiền.
+
+Decision: Có sáu hũ cố định, chỉ tỷ lệ là đổi được. Mỗi Thu nhập (gồm Lương) được chia theo tỷ lệ lúc tiền về; mỗi Danh mục lấy tiền từ một hũ. Số trong hũ là tiền được chia vào trừ tiền đã chi, cộng dồn qua các tháng và có thể âm. Số này luôn tính lại từ giao dịch, tỷ lệ đã lưu cho từng Thu nhập, và những gì Son xác nhận, nên sửa hay xoá một giao dịch là hũ đúng theo. Hai hũ tiết kiệm chỉ tăng khi Son xác nhận đã chuyển tiền, hoặc khi có giao dịch Đầu tư/Tiết kiệm. Giao diện không bao giờ gọi số trong hũ là số dư. Ngân sách giữ nguyên bên cạnh hũ.
+
+Considered and rejected: chỉ có mục tiêu, không có hũ (không cho biết còn được tiêu bao nhiêu ở từng nhóm); bắt đầu lại từ 0 mỗi tháng như Ngân sách (Lương về khoảng ngày 24 sẽ mất phần lớn sau một tuần); thay Ngân sách bằng hũ (mất giới hạn và cảnh báo theo từng danh mục đang dùng); lưu số dư hũ như một con số được cộng trừ dần (sửa một giao dịch cũ là lệch, khó tìm lại chỗ sai); tự coi mọi khoản Chuyển nội bộ là tiền để dành (bot phải đoán tiền đó dành cho việc gì).
+
+Consequences: Đổi tỷ lệ chỉ áp cho Thu nhập về sau; đổi hũ của một danh mục tính lại từ ngày bắt đầu, nên phải cho Son xem số mới trước. Nếu Son quên xác nhận, hoặc chi tiền mặt mà không ghi, hũ sẽ khác thực tế. Một khoản đầu tư có thể vừa được xác nhận vừa đến từ ngân hàng, nên bot phải hỏi để không tính hai lần. Chi tiêu và số "Để dành" trên Tổng quan vẫn tính như cũ, nên có thể khác số trong hũ.
