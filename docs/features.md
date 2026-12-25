@@ -11,10 +11,10 @@ What the product does, grouped by area, with where each item stands today. Evide
 |---|---|---|---|
 | F2 + F5 | Auto-tracking, export/delete, plumbing (first build) | ✅ verified live 2026-12-22 (M1): real transfers reach Telegram categorised; backfill done | feat-001, #2 |
 | — | LLM calls through OpenRouter (ADR 0002), Claude Haiku default | ✅ verified live 2026-12-21 | feat-003, feat-004 |
-| F1 | AI money coach | 🟡 grilled 2026-12-24 (`docs/system-design.md` 5.4, ADR 0004); spec and four tickets ready; F1.1 (question or Nhập tay) live `e1bb728`; F1.2 (answers about Chi tiêu, limits) live `ec161ea`; F1.3 (every lookup, follow-ups) live `0436f96`; F1.4 (style, Sonnet picked in a blind comparison) built, not merged | feat-014 to feat-017, #38 |
+| F1 | AI money coach | ✅ all four slices live `40a1965` (checked over SSH 2026-12-25): question or Nhập tay, answers with checked amounts, every lookup and follow-ups, Sonnet picked in a blind comparison. Voice is P1 | feat-014 to feat-017, #38 |
 | F3 | Manual and receipt entry | 🟡 slice 1 (typed entries, +/- signs) live; photos later | feat-005, feat-006, #10 |
 | F4 | Budgets and alerts | 🟡 slice 1 (budgets, alerts, /chi) live at `78c8366`; slice 2 (daily/weekly Tóm tắt, /tomtat) live at `4775d0c` | feat-007, #16; feat-008, #19 |
-| F6 | Savings goals and payday nudge | ⛔ | |
+| F6 | Six jars (Hũ), savings goals and payday message | ⛔ grilled 2026-12-25 (`docs/system-design.md` 5.9, ADR 0005); spec next | |
 | F7 | Deposit rates and gold | ⛔ | |
 | F8 | Tax helper | ⛔ | |
 | F9 | Scam check | ⛔ | |

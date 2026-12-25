@@ -74,14 +74,14 @@ Each feature ships when its acceptance criteria pass. The first build (feat-001)
 | F3 | Manual and receipt entry | Parse “cafe 45k” and receipt photos into transactions; voice notes in P1 | 9 of 10 sample entries parse with the right amount and category | P0 (voice P1) |
 | F4 | Budgets and alerts | Monthly budget per category; alert at 80% and 100%, each with one concrete next step (e.g. how much is left per day until month-end); daily or weekly summary | Alert fires on the transaction that crosses the threshold; summary arrives at the set time | P0 |
 | F5 | Data export and delete | /export sends a CSV; /xoadulieu wipes all data after a confirm step | CSV opens in Excel; after delete, no transactions, rules, budgets, goals or chat remain | P0 |
-| F6 | Savings goals and payday nudge | Goals with target and date; when a salary (Lương) payment arrives, suggest an amount to set aside | Nudge arrives within 5 minutes of the salary arriving; progress updates when Son confirms | P1 |
+| F6 | Six jars (Hũ), savings goals and payday message | All Thu nhập is split into six fixed jars by percentage; each category spends from one jar; balances carry over. When a salary (Lương) payment arrives, a message shows the split and asks Son to move the saving part. Savings goals (Mục tiêu) with a target and optional date live inside the jar Tiết kiệm dài hạn. See ADR 0005 | Message arrives within 5 minutes of the salary being recognised or confirmed; the split adds up to the income; saving jars and goals grow only when Son confirms or an Đầu tư/Tiết kiệm transaction arrives, and never twice for the same money | P1 |
 | F7 | Deposit rates and gold | /laisuat shows the best rates by term; /vang shows gold buy-sell prices; optional daily gold alert | Data shows its source and time; when a fetch fails, the last value is shown with its age | P1 |
 | F8 | Tax helper | /thue estimates monthly and yearly personal income tax with 2026 deductions (VND 15.5 million personal, 6.2 million per dependant) and 5 brackets; every answer is labelled as an estimate that does not replace the official tax settlement (quyết toán thuế) | Matches a hand calculation for 3 test salaries; the estimate label is always shown | P1 |
 | F9 | Scam check | Forward a message, link or account number for a risk verdict in plain words, always followed by what to do next (e.g. do not transfer; call the bank on the number printed on your card) | Flags police-impersonation, prize and high-return investment patterns in a test set; every verdict includes a next step | P1 |
 | F10 | Monthly health score | Score from savings rate, emergency fund months, budget adherence; 3 next steps | Sent on the 1st of each month with the inputs shown | P1 |
 | F11 | Web app beside Telegram | A phone-first web app, for Son only, to look and manage (Telegram stays where he logs and gets told): dashboard of spending by category against budgets and trends over months; Gợi ý history; transaction list with search, filters and edits (category, kind, Xoá); add a Nhập tay entry; set Ngân sách; settings (Tóm tắt, categories); export and delete. No coach chat yet; never sends notifications. Login: `/web` sends a one-time link valid for 15 minutes; the session lasts 30 days; Đăng xuất, `/dangxuat` and /xoadulieu end sessions; deleting all data from the web is confirmed in Telegram. Built in vertical slices (S1 look, S2 transactions, S3 settings, S4 categories). See ADR 0003 | Every Gợi ý sent in Telegram appears in the app; totals match /chi; an edit on the web acts as the same tap in Telegram; an expired or reused link is refused; no account numbers in the app | P1, after F4 |
 
-Budgets, /chi and the health score use the budget month (Tháng ngân sách): the calendar month in Vietnam time, not the pay cycle. Payday only triggers the savings nudge.
+Budgets, /chi and the health score use the budget month (Tháng ngân sách): the calendar month in Vietnam time, not the pay cycle. Payday only triggers the message that splits the salary into jars. Jars (Hũ) are not monthly: they carry over.
 
 ## Telegram bot
 
@@ -92,7 +92,8 @@ The bot answers only Son’s Telegram user ID and ignores every other chat. Free
 | /start | Welcome, AI disclosure, set monthly income and payday |
 | /chi | Spending this month by category |
 | /ngansach | View or set budgets |
-| /muctieu | View or add savings goals |
+| /hu | What is left in the six jars, with a link to the web |
+| /muctieu | Progress of the savings goals, with a link to the web |
 | /laisuat | Best deposit rates by term |
 | /vang | Gold buy-sell prices |
 | /thue | Personal income tax estimate |
@@ -108,7 +109,7 @@ Message rules:
 - The message is sent silently (no sound) during quiet hours and when a learned categorisation rule matched.
 - Alerts and summaries respect quiet hours, 22:00 to 07:00 Vietnam time, except scam warnings.
 - AI answers end with a short note when they touch investing: education only, not investment advice.
-- /xoadulieu deletes transactions, categorisation rules, budgets, goals, Gợi ý, chat history and the interaction log, and ends every web session. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message lists in plain words what will be lost, says it cannot be undone, and says that SePay’s own copy of the data is not touched (Son controls that at my.sepay.vn). Deletion needs a deliberate act: Son must type the word “XOÁ”; a single tap is not enough.
+- /xoadulieu deletes transactions, categorisation rules, budgets, jars (percentages, start, confirmations), goals, Gợi ý, chat history and the interaction log, and ends every web session. It keeps the linked-account config and the Telegram ID so the bot still works. The confirm message lists in plain words what will be lost, says it cannot be undone, and says that SePay’s own copy of the data is not touched (Son controls that at my.sepay.vn). Deletion needs a deliberate act: Son must type the word “XOÁ”; a single tap is not enough.
 - Every Gợi ý (suggestion: a concrete next step such as a savings amount or money left per day) is saved when it is sent, so the web page can show its history.
 - Every interaction Son starts (message, command, button tap, web page view at most once a day) is logged with its date, to measure the 5-days-a-week criterion.
 

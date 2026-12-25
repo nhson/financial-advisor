@@ -44,7 +44,7 @@ Tiền vào mà người dùng kiếm được. Không gồm chuyển nội bộ
 _Avoid_: tiền vào (tiền vào gồm cả chuyển nội bộ và hoàn tiền)
 
 **Lương** *(salary)*:
-Loại thu nhập định kỳ từ công việc chính, được nhận ra theo quy tắc phân loại sau khi người dùng xác nhận lần đầu. Ngày nhận lương kích hoạt gợi ý tiết kiệm.
+Loại thu nhập định kỳ từ công việc chính, được nhận ra theo quy tắc phân loại sau khi người dùng xác nhận lần đầu. Lương về thì bot gửi gợi ý chia vào 6 hũ.
 _Avoid_: payday (chỉ dùng cho ngày, không phải khoản tiền)
 
 **Hoàn tiền** *(refund/repayment)*:
@@ -91,6 +91,24 @@ _Avoid_: báo cáo (để dành cho báo cáo tháng, F10), digest
 Một việc cụ thể, bằng con số, đi kèm tóm tắt hoặc cảnh báo ngân sách: danh mục gần chạm ngân sách nhất còn bao nhiêu mỗi ngày đến cuối tháng; nếu mọi ngân sách đã vượt thì danh mục vượt nhiều nhất. Không có ngân sách thì không có Bước tiếp.
 _Avoid_: lời khuyên (nghe như tư vấn tài chính)
 
+### Hũ và mục tiêu
+
+**Hũ** *(jar)*:
+Một trong sáu phần cố định mà Thu nhập được chia vào: Thiết yếu (55%), Tiết kiệm dài hạn (10%), Tự do tài chính (10%), Giáo dục (10%), Hưởng thụ (10%), Cho đi (5%). Tỷ lệ đổi được trên web, tổng luôn là 100%. Mỗi danh mục thuộc một hũ. Tiền trong hũ cộng dồn qua các tháng và có thể âm; khác với Ngân sách, vốn giới hạn một danh mục trong một tháng. Là con số trong bot, không phải tiền thật ở ngân hàng.
+_Avoid_: lọ, quỹ (nhầm với quỹ khẩn cấp và quỹ đầu tư), số dư (bot không thấy số dư thật), ví
+
+**Hũ tiết kiệm** *(saving jar)*:
+Hai hũ Tiết kiệm dài hạn và Tự do tài chính. Phần được chia chỉ tính là đã để dành khi người dùng xác nhận đã chuyển tiền, hoặc khi có giao dịch thuộc danh mục Đầu tư/Tiết kiệm.
+_Avoid_: sổ tiết kiệm (là sản phẩm của ngân hàng)
+
+**Chưa chuyển** *(not yet set aside)*:
+Phần Thu nhập đã chia cho hũ tiết kiệm mà người dùng chưa xác nhận. Bỏ qua thì phần này về hũ Thiết yếu; không trả lời thì cộng vào lần nhận lương sau.
+_Avoid_: nợ, còn thiếu (nghe như trách móc)
+
+**Mục tiêu** *(savings goal)*:
+Một việc cần để dành tiền trong hũ Tiết kiệm dài hạn, có tên, số tiền cần và có thể có ngày cần, ví dụ quỹ khẩn cấp, chuyến đi, laptop. Tối đa 5 mục tiêu cùng lúc. Hũ Tự do tài chính không có mục tiêu.
+_Avoid_: kế hoạch, goal
+
 ### Coach
 
 **Coach** *(AI money coach)*:
@@ -104,5 +122,5 @@ _Avoid_: lệnh (lệnh bắt đầu bằng "/")
 ### Gợi ý
 
 **Gợi ý** *(suggestion)*:
-Một bước tiếp theo cụ thể mà bot đề xuất từ dữ liệu của chính người dùng: số tiền nên để dành khi nhận lương, còn bao nhiêu mỗi ngày đến cuối tháng, một lãi suất tiết kiệm tốt hơn. Mỗi gợi ý được lưu lại khi gửi, để xem lại trên trang web. Gợi ý do bot chủ động đưa ra; câu trả lời của coach không phải là Gợi ý, dù có kèm lời khuyên. Chỉ mang tính giáo dục, không phải tư vấn đầu tư.
+Một bước tiếp theo cụ thể mà bot đề xuất từ dữ liệu của chính người dùng: cách chia lương vào 6 hũ, còn bao nhiêu mỗi ngày đến cuối tháng, một lãi suất tiết kiệm tốt hơn. Mỗi gợi ý được lưu lại khi gửi, để xem lại trên trang web. Gợi ý do bot chủ động đưa ra; câu trả lời của coach không phải là Gợi ý, dù có kèm lời khuyên. Chỉ mang tính giáo dục, không phải tư vấn đầu tư.
 _Avoid_: khuyến nghị, lời khuyên (nghe như tư vấn tài chính có giấy phép), recommendation
