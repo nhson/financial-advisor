@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25, not built. [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -236,6 +236,7 @@ Grilled 2026-12-25, not built. [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dic
 
 - **What is split:** all Thu nhập, Lương included. Never Chuyển nội bộ. Hoàn tiền goes back to the jar of its category.
 - **Start:** the latest Lương; it is split and everything after it counts. The two saving jars can take a typed opening amount; the others start at 0.
+- **Started by Son** on the page Hũ (`/jars`), which offers the latest Lương; until then nothing changes. Only the start and the two opening amounts are stored (`jar_starts`); `domain/jars.py` works out every balance, in order of time, from the same Thu nhập and Chi tiêu queries as the other pages. Money taken back out of an investment (a Hoàn tiền) is Chưa chuyển again.
 - **Carry over:** nothing resets at month end. An overspent jar goes below zero and the next income fills the gap. The bot never moves money between jars by itself, except as Son's answers below say; Son can move it on the web.
 - **Payday message:** one Gợi ý within 5 minutes of the Lương being recognised or confirmed, silent 22:00 to 07:00: the Lương, the amount for each jar, and the total to move for the two saving jars, including the saving share of smaller income since the last payday. Buttons: Đã chuyển, Số khác, Bỏ qua lần này. Other income is split without this message.
 - **What is not saved** (Bỏ qua, or a smaller amount) goes to Thiết yếu, so the jars still add up to the income. No answer: it stays Chưa chuyển and joins the next payday message.
@@ -347,6 +348,7 @@ Additions to the PRD tables, needed by this design:
 | `llm_usage` (user_id, model, input_tokens, output_tokens, cost_vnd, created_at) | the monthly LLM limit: notice at 80%, coach pauses at 100% (5.4) |
 | `transactions.external_ids` (webhook id, API id, reference code) | cross-source dedup (5.3) |
 | `telegram_updates` (update_id, user_id, handled_at), `transactions.update_id` | each update once (5.4); kept 7 days, also through /xoadulieu |
+| `jar_starts` (user_id, started_at, long_term_vnd, freedom_vnd, created_at) | when the jars started and what the saving jars held (5.9); balances are never stored |
 | `held_messages` (id, user_id, text, typed_at, used) | texts the bot is unsure about (5.4); text gone once used or after 24 hours |
 | (none for manual entries) | saved at once with Đổi danh mục + Xoá, no confirm status (F3 grill 2026-12-22) |
 
