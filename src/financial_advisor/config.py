@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from financial_advisor.adapters.openrouter import DEFAULT_MODELS
+from financial_advisor.adapters.openrouter import DEFAULT_COACH_MODELS, DEFAULT_MODELS
 from financial_advisor.app.service import AppConfig, LinkedAccountConfig
 
 
@@ -83,7 +83,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         openrouter_api_key=_required(env, "OPENROUTER_API_KEY"),
         openrouter_models=_model_list(env.get("OPENROUTER_MODELS", "")) or DEFAULT_MODELS,
         openrouter_coach_models=_model_list(env.get("OPENROUTER_COACH_MODELS", ""))
-        or DEFAULT_MODELS,
+        or DEFAULT_COACH_MODELS,
         database_path=Path(env.get("DATABASE_PATH", "data/financial-advisor.db")),
         sepay_test_webhook_secret=env.get("SEPAY_TEST_WEBHOOK_SECRET") or None,
         test_database_path=Path(env.get("TEST_DATABASE_PATH", "data/test-mode.db")),

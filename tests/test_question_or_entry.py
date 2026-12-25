@@ -77,6 +77,25 @@ QUESTIONS = [
     "mua điện thoại 5tr khong",
     "THÁNG 11 TIÊU BAO NHIÊU",
     unicodedata.normalize("NFD", "có nên mua 5tr không"),
+    # requests: the coach says where to do it
+    "đặt ngân sách cà phê thành 300k giúp mình",
+    "ngan sach an uong 2tr",
+    "xoá khoản cafe 45k",
+    "đổi danh mục khoản 45k sang ăn uống",
+    "đặt hạn mức cà phê 300k",
+    "đặt giới hạn ăn uống 1tr2",
+    "tăng cà phê lên 500k",
+    "xoá cafe 45k",
+    "xoá giúp khoản cafe 45k",
+    "huỷ khoản 45k",
+    "bỏ khoản 45k hôm qua",
+    "đổi cafe 45k sang ăn uống",
+    "tìm các khoản trên 500k",
+    "liệt kê các khoản trên 500k",
+    "5 khoản lớn nhất",
+    "nhắc mình trả tiền nhà 5tr",
+    "mua điện thoại 5tr được ko",
+    "muốn mua điện thoại 5tr",
 ]
 
 
@@ -94,7 +113,17 @@ def test_a_question_with_a_number_is_not_saved(h: Harness, text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["cafe 45k", "sữa chua 30k", "đi chùa 50k", "thang máy 20k", "stop 5k", "phở 2 tô 90k"]
+    "text",
+    [
+        "cafe 45k",
+        "sữa chua 30k",
+        "đi chùa 50k",
+        "thang máy 20k",
+        "stop 5k",
+        "phở 2 tô 90k",
+        "sửa xe 200k",
+        "giúp việc 500k",
+    ],
 )
 def test_an_entry_without_a_question_sign_needs_no_check(h: Harness, text: str) -> None:
     assert say(h, text).text.startswith("Đã ghi: −")

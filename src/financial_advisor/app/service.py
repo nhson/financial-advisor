@@ -42,7 +42,7 @@ from financial_advisor.domain.entry import (
 )
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, BankTransaction, Direction, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
-from financial_advisor.domain.question import looks_like_question
+from financial_advisor.domain.question import may_not_be_an_entry
 from financial_advisor.domain.text import mask_account, mask_digits, memo_key, shorten
 from financial_advisor.ports import (
     BankSource,
@@ -511,11 +511,11 @@ class App:
         return True
 
     def _kind_of(self, text: str) -> MessageKind:
-        """Without a number it is a Câu hỏi, and without a question sign a Nhập tay; the LLM
-        looks only at a text with both."""
+        """Without a number it is a Câu hỏi; with one and no sign of a question or request, a
+        Nhập tay. The LLM looks only at a number with such a sign."""
         if not any(ch.isdigit() for ch in text):
             return MessageKind.QUESTION
-        if not looks_like_question(text):
+        if not may_not_be_an_entry(text):
             return MessageKind.ENTRY
         if self.limits.used_up():
             return MessageKind.UNSURE  # Son decides instead: recording goes on

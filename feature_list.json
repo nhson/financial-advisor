@@ -159,7 +159,7 @@
         "feat-015"
       ],
       "status": "done",
-      "evidence": "2026-12-24: ./init.sh checks green, 730 tests (50 in tests/test_coach_lookups.py: figures against the web, /ngansach and the alert, planned amounts, memos, history); standards and spec review findings fixed. The larger request has not been sent to the real model yet. Not merged or deployed yet."
+      "evidence": "2026-12-24: ./init.sh checks green, 730 tests (50 in tests/test_coach_lookups.py: figures against the web, /ngansach and the alert, planned amounts, memos, history); standards and spec review findings fixed. Merged #45, live 0436f96 2026-12-24; six real questions answered by Haiku, about 33đ each."
     },
     {
       "id": "feat-017",
@@ -168,8 +168,8 @@
       "dependencies": [
         "feat-016"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-24: blind comparison on made-up data, 14.988đ (4.318đ of it a first run refused by region from the Mac): Sonnet better in 16 of 19, Haiku in 3; Sonnet is the default. Requests such as 'đặt ngân sách cà phê 300k' are no longer saved as spending. Coach fixtures recorded. 763 tests green. Not merged or deployed yet."
     }
   ]
 }
