@@ -7,6 +7,7 @@ silently redraws the transaction's Telegram message. The clock starts at 10:00 o
 
 import html as entities
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import quote
 
@@ -361,6 +362,39 @@ def test_xoa_asks_once_then_deletes_and_redraws_the_telegram_reply(h: Harness) -
     assert h.messenger.last_edit().text == "Đã xoá: −45.000đ · cafe"
     assert h.export_rows() == []
     assert h.page(f"/tx/{tx_id}").status_code == 404
+
+
+def test_a_second_tap_on_xoa_says_it_is_gone(h: Harness) -> None:
+    say(h, "cafe 45k")
+    say(h, "phở 60k")
+    h.web_login()
+    tx_id = next(i for i in tx_ids(h) if "cafe" in detail(h, i))
+    act(h, tx_id, "delete")
+    edits = len(h.messenger.edits)
+
+    page = landed(h, act(h, tx_id, "delete"))
+
+    assert "Khoản này không còn nữa." in page
+    assert [row["Số tiền (VND)"] for row in h.export_rows()] == ["60000"]
+    assert len(h.messenger.edits) == edits
+
+
+def test_the_page_does_not_wait_for_telegram_to_redraw(h: Harness) -> None:
+    say(h, "cafe 45k")
+    h.web_login()
+    tx_id = latest(h)
+    waiting: list[Callable[[], None]] = []
+    h.app.aside = waiting.append  # Telegram is slow: nothing sent aside has run yet
+    edits = len(h.messenger.edits)
+
+    assert "Đã đổi sang Mua sắm" in landed(h, act(h, tx_id, "category", "Mua sắm"))
+    assert "Đã xoá: −45.000đ · cafe" in landed(h, act(h, tx_id, "delete"))
+    assert len(h.messenger.edits) == edits
+
+    for work in waiting:
+        work()
+    assert "Mua sắm" in h.messenger.edits[-2].text
+    assert h.messenger.last_edit().text == "Đã xoá: −45.000đ · cafe"
 
 
 def test_a_bank_transaction_cannot_be_deleted(h: Harness) -> None:

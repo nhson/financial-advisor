@@ -278,7 +278,10 @@ class App:
         entry_parser: EntryParser,
         message_reader: MessageReader,
         coach_model: CoachModel,
+        aside: Callable[[Callable[[], None]], object] = lambda work: work(),
     ) -> None:
+        """``aside`` runs the silent redraws of Telegram messages, one at a time and in order.
+        Production gives it a thread, so that a slow Telegram does not hold up a web page."""
         self.db = db
         self.config = config
         self.messenger = messenger
@@ -287,6 +290,7 @@ class App:
         self.clock = clock
         self.entry_parser = entry_parser
         self.message_reader = message_reader
+        self.aside = aside
         self.inbox = Inbox(db, clock, self._owner_id)
         self.categories = Categories(db, self._owner_id)
         outbox = Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now)
@@ -1151,11 +1155,18 @@ class App:
 
     def _edit_quietly(self, message_id: int, text: str, keyboard: Keyboard | None) -> None:
         """Only the call to Telegram is guarded: the change is saved whatever Telegram says
-        (the adapter's error type is not the core's business), rendering bugs still raise."""
-        try:
-            self.messenger.edit_message(self.config.owner_telegram_id, message_id, text, keyboard)
-        except Exception as exc:
-            log.warning("telegram message %s not updated: %s", message_id, exc)
+        (the adapter's error type is not the core's business), rendering bugs still raise.
+        Nobody waits for it either: it goes through ``aside``."""
+
+        def edit() -> None:
+            try:
+                self.messenger.edit_message(
+                    self.config.owner_telegram_id, message_id, text, keyboard
+                )
+            except Exception as exc:
+                log.warning("telegram message %s not updated: %s", message_id, exc)
+
+        self.aside(edit)
 
     def _reply(self, text: str) -> None:
         self.messenger.send_message(self.config.owner_telegram_id, text)
