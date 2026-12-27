@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-27
-**Active Feature:** none; next is feat-020 F6.3 (payday message, #51). feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-020 F6.3 (payday message, #51) built 2026-12-27, waiting for the owner's merge; migration 9; next is feat-021 F6.4 (#52). feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,8 @@
 
 ### What's In Progress
 
-- [x] feat-025 (2026-12-27): the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
+- [x] feat-020 F6.3 built (2026-12-27): one message per Lương with Đã chuyển, Số khác, Bỏ qua lần này, also on the page Hũ; an investment that may repeat a confirmation is held and listed; migration 9
+- [x] feat-025 (2026-12-27): merged (#57), live check pending: the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
 - [x] feat-018 F6.1 merged (#56), live `de2e705`; built 2026-12-25: page Hũ (start from the latest Lương, opening amounts, six balances, Chưa chuyển), `/hu`; balances computed, never stored; migration 8; review findings fixed (a returned investment now repays Thiết yếu)
 - [x] feat-012 F11 S4 merged (#34), live `9467d6b`; built 2026-12-24: Danh mục page (add, rename, icon, hide, show); buttons carry ids; migration 6; 518 tests green; review findings fixed (interrupted migration, renames during a send, reused ids, awkward names)
 - [x] feat-011 built (2026-12-24): an amount above 1.000 tỷ asks to retype instead of failing the update

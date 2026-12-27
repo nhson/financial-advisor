@@ -1,4 +1,5 @@
-"""Domain table tests for Hũ (F6.1, spec #48): splitting an income, and the balances over time.
+"""Domain table tests for Hũ (F6, spec #48): splitting an income, the balances over time,
+and what an answer to the payday message settles.
 
 Expected amounts are worked out by hand.
 """
@@ -10,13 +11,16 @@ import pytest
 from financial_advisor.domain.categorise import STARTER_CATEGORIES
 from financial_advisor.domain.jars import (
     STARTER_JARS,
+    Answer,
     Event,
+    Held,
     Income,
     Jar,
     Openings,
     PutIn,
     Spent,
     balances,
+    share_moved,
     split,
 )
 
@@ -127,3 +131,89 @@ def test_a_refund_first_repays_what_essentials_covered(
 
 def test_every_starter_named_in_the_jars_exists() -> None:
     assert set(STARTER_JARS) <= set(STARTER_CATEGORIES)
+
+
+# --- answers to the payday message --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("moved", "long_term", "freedom", "essentials"),
+    [
+        (2_000_000, 1_000_000, 1_000_000, 5_500_000),  # Đã chuyển
+        (0, 0, 0, 7_500_000),  # Bỏ qua lần này
+        (1_000_000, 500_000, 500_000, 6_500_000),  # less: the rest to Thiết yếu
+        (3_000_000, 1_500_000, 1_500_000, 4_500_000),  # more: the rest from Thiết yếu
+    ],
+)
+def test_an_answer_settles_what_waits(
+    moved: int, long_term: int, freedom: int, essentials: int
+) -> None:
+    answer = Answer(1, day(2), {L: 1_000_000, F: 1_000_000}, moved)
+    state = balances(Openings(), [Income(day(1), 10_000_000), answer])
+    assert (state.left[L], state.left[F], state.left[E]) == (long_term, freedom, essentials)
+    assert state.waiting == {L: 0, F: 0}
+
+
+@pytest.mark.parametrize(
+    ("moved", "expected"),
+    [(1_000_000, (200_000, 800_000)), (1, (0, 1)), (999, (199, 800)), (0, (0, 0))],
+)
+def test_what_was_moved_is_shared_in_proportion(moved: int, expected: tuple[int, int]) -> None:
+    shares = share_moved({L: 500_000, F: 2_000_000}, moved)
+    assert (shares[L], shares[F]) == expected
+
+
+def test_an_answer_leaves_what_came_after_it_was_shown() -> None:
+    answer = Answer(1, day(3), {L: 1_000_000, F: 1_000_000}, 2_000_000)
+    state = balances(Openings(), [Income(day(1), 10_000_000), Income(day(2), 1_000_000), answer])
+    assert state.waiting == {L: 100_000, F: 100_000}
+
+
+def test_an_income_corrected_down_after_the_answer_is_covered_by_essentials() -> None:
+    answer = Answer(1, day(2), {L: 1_000_000, F: 1_000_000}, 2_000_000)
+    state = balances(Openings(), [Income(day(1), 6_000_000), answer])
+    assert (state.left[L], state.left[F]) == (1_000_000, 1_000_000)
+    assert state.left[E] == 3_300_000 - 800_000
+    assert state.waiting == {L: 0, F: 0}
+
+
+SALARY = Income(day(1), 10_000_000, salary=True)
+CONFIRMED = Answer(1, day(5), {L: 1_000_000, F: 1_000_000}, 2_000_000)
+
+
+@pytest.mark.parametrize(
+    ("happened", "known_since", "held"),
+    [
+        (4, 1, False),  # the bot knew it when Son answered: it had already filled its part
+        (4, None, True),  # it happened before the answer, but arrived after
+        (6, None, True),
+        (6, 2, True),  # a later answer knew it, this one did not
+    ],
+)
+def test_an_investment_the_confirmation_did_not_know_is_held(
+    happened: int, known_since: int | None, held: bool
+) -> None:
+    invested = PutIn(day(happened), F, 500_000, tx_id=7, known_since=known_since)
+    state = balances(Openings(), [SALARY, CONFIRMED, invested])
+    assert state.held == ([Held(7, 500_000)] if held else [])
+
+
+def test_an_investment_after_the_next_salary_or_a_skip_counts_at_once() -> None:
+    invested = PutIn(day(10), F, 500_000, tx_id=7)
+    again = Income(day(9), 10_000_000, salary=True)
+    state = balances(Openings(), [SALARY, CONFIRMED, again, invested])
+    assert (state.left[F], state.waiting[F], state.held) == (1_500_000, 500_000, [])
+
+    skipped = Answer(1, day(5), {L: 1_000_000, F: 1_000_000}, 0)
+    state = balances(Openings(), [SALARY, skipped, invested])
+    assert (state.left[F], state.left[E], state.held) == (500_000, 7_000_000, [])
+
+
+def test_money_back_first_cancels_what_is_held() -> None:
+    invested = PutIn(day(6), F, 500_000, tx_id=7)
+    back = PutIn(day(8), F, -200_000, tx_id=8)
+    state = balances(Openings(), [SALARY, CONFIRMED, invested, back])
+    assert (state.left[F], state.held) == (1_000_000, [Held(7, 300_000)])
+
+    state = balances(Openings(), [SALARY, CONFIRMED, invested, PutIn(day(8), F, -600_000)])
+    assert (state.left[F], state.waiting[F], state.held) == (900_000, 100_000, [])

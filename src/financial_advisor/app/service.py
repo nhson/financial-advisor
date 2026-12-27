@@ -21,6 +21,7 @@ from financial_advisor.app.coach import Coach
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
 from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import NOTICE_PERCENT, Limits
+from financial_advisor.app.payday import Payday
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
 from financial_advisor.db import Database
@@ -303,6 +304,15 @@ class App:
             self.categories,
         )
         self.jars = Jars(db, clock, self._owner_id, self.categories)
+        self.payday = Payday(
+            db,
+            outbox,
+            clock,
+            self._owner_id,
+            self.categories,
+            self.jars,
+            self._edit_quietly,
+        )
         self.limits = Limits(db, clock, config.llm_monthly_limit_vnd)
         self.coach = Coach(
             db,
@@ -515,7 +525,9 @@ class App:
                 self._log_interaction("message")  # before a wipe, which clears the log too
                 self._answer_delete(text)
                 return True
-            if not self.budgets.answer_wait(waiting, text):
+            if not (
+                self.budgets.answer_wait(waiting, text) or self.payday.answer_wait(waiting, text)
+            ):
                 return False
             self._log_interaction("message")
         except Exception:
@@ -915,6 +927,8 @@ class App:
                 "categorisation_rules",
                 "budgets",
                 "jar_starts",
+                "jar_answers",
+                "paydays",  # before suggestions, which it points at
                 "goals",
                 "messages",
                 "interactions",
@@ -938,8 +952,10 @@ class App:
 
     def _on_button(self, data: str, message_id: int, update_id: int) -> None:
         action, _, rest = data.partition(":")
-        if self.budgets.on_button(action, rest, message_id) or self.summaries.on_button(
-            action, rest, message_id
+        if (
+            self.budgets.on_button(action, rest, message_id)
+            or self.summaries.on_button(action, rest, message_id)
+            or self.payday.on_button(action, rest)
         ):
             return
         if action in CHOICES:
@@ -1360,6 +1376,10 @@ class App:
     def run_summary(self) -> None:
         """About once a minute: send the daily or weekly Tóm tắt when it is due."""
         self.summaries.tick()
+
+    def run_paydays(self) -> None:
+        """About once a minute: the payday message for a new Lương."""
+        self.payday.tick()
 
     def reconcile(self) -> None:
         """Hourly: catch transactions from the last 48 h that never arrived by webhook."""

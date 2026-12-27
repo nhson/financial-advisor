@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -240,6 +240,8 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
 - **Carry over:** nothing resets at month end. An overspent jar goes below zero and the next income fills the gap. The bot never moves money between jars by itself, except as Son's answers below say; Son can move it on the web.
 - **Payday message:** one Gợi ý within 5 minutes of the Lương being recognised or confirmed, silent 22:00 to 07:00: the Lương, the amount for each jar, and the total to move for the two saving jars, including the saving share of smaller income since the last payday. Buttons: Đã chuyển, Số khác, Bỏ qua lần này. Other income is split without this message.
 - **What is not saved** (Bỏ qua, or a smaller amount) goes to Thiết yếu, so the jars still add up to the income. No answer: it stays Chưa chuyển and joins the next payday message.
+- **Implementation (feat-020):** `app/payday.py` (`Payday`) looks once a minute, main instance only, for a Lương since the start, at most 7 days old and not from the backfill, that has had no message (`transactions.payday_told`), so it does not matter how a transaction became Lương. Migration 9: `jar_answers` (what was asked, what was moved) and `paydays` (the message that can still be answered). Telegram and the page Hũ settle through one function. An answer is about the amounts Son was shown: more Chưa chuyển since then stays; less (an investment arrived, an income was corrected) saves nothing and shows him the new amounts first.
+- **After a confirmation** an investment counts nowhere and is listed on the page Hũ until F6.4 asks about it. What decides is whether the bot knew the investment when Son answered (`transactions.known_since`), not only the time: the bank can report a transfer after he has confirmed it. Money returned from an investment first cancels what is held.
 - **Not counted twice:** an Đầu tư/Tiết kiệm transaction that arrives before the confirmation fills the Chưa chuyển part of Tự do tài chính. One that arrives after it makes the bot ask "Đây có phải khoản bạn đã xác nhận không?", and it does not count until answered. Anything extra is added to the jar and taken from Thiết yếu.
 - **Trả từ hũ khác:** on the web, a spending transaction can be paid from another jar or a Mục tiêu (a laptop saved for). Its category and Ngân sách do not change.
 - **Mục tiêu:** at most 5 active, each with a name, a target and an optional date. Dated goals first, nearest date first, each getting what it needs per month; the rest is shared equally by goals without a date; what no goal needs stays "Chưa gán". If a date cannot be met, the bot says so with the new expected month. Quỹ khẩn cấp is offered with a target of 3 months of Thiết yếu spending, saying how much data that rests on.

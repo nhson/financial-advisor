@@ -13,7 +13,40 @@
 {% endfor %}
 </section>
 <p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ. Tiền chưa tiêu cộng dồn sang tháng sau; hũ âm được bù bằng thu nhập kế tiếp.</p>
-{% if view.waiting %}<p class="hint"><strong class="num">Tổng chưa chuyển: {{ view.waiting|vnd }}.</strong> Chưa chuyển là phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra.</p>{% endif %}
+{% if view.waiting %}
+<section class="card" style="gap:14px">
+<div class="row" style="flex-wrap:nowrap"><span style="font-weight:700">Tổng chưa chuyển:</span><span class="num" style="font-size:17px;font-weight:800;white-space:nowrap">{{ view.waiting|vnd }}</span></div>
+<p class="hint">Phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra. Bạn tự chuyển ở ngân hàng, rồi cho bot biết:</p>
+{% macro shown() %}
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="seen" value="{{ view.seen }}">
+{% for jar in view.jars if jar.saving %}<input type="hidden" name="{{ jar.jar }}" value="{{ jar.waiting }}">{% endfor %}
+{% endmacro %}
+<form method="post" action="/jars" class="btn-grid">
+{{ shown() }}
+<button class="btn btn-main" name="answer" value="done" style="text-align:center">Đã chuyển</button>
+<button class="btn btn-soft" name="answer" value="skip" style="text-align:center">Bỏ qua lần này</button>
+</form>
+<form method="post" action="/jars" style="display:flex;flex-direction:column;gap:10px" novalidate>
+{{ shown() }}
+<div class="field"{% if errors.moved %} data-error{% endif %}>
+<label for="moved">Hoặc bạn đã chuyển số khác</label>
+<input id="moved" name="moved" value="{{ typed.moved }}" placeholder="Ví dụ 3tr" autocomplete="off"{% if errors.moved %} aria-invalid="true" aria-describedby="moved-err"{% endif %}>
+{% if errors.moved %}<p class="err" id="moved-err">{{ errors.moved }}</p>{% endif %}
+</div>
+<button class="btn btn-soft" name="answer" value="other">Số khác</button>
+</form>
+<p class="hint">Phần không chuyển về hũ Thiết yếu; chuyển nhiều hơn thì lấy thêm từ hũ đó.</p>
+</section>
+{% endif %}
+{% if view.held %}
+<section class="card" style="gap:10px">
+<span style="font-weight:700">Chưa tính vào hũ</span>
+<p class="hint">Có thể là tiền bạn đã xác nhận, nên bot chưa cộng vào để khỏi tính hai lần.</p>
+{% for x in view.held %}
+<a class="row" href="/tx/{{ x.tx_id }}?back=/jars" style="flex-wrap:nowrap;min-height:44px;color:var(--text);font-size:15px"><span>Đầu tư/Tiết kiệm · {{ x.day.strftime('%d/%m') }}</span><span class="num" style="font-weight:700;white-space:nowrap">{{ x.amount|vnd }}</span></a>
+{% endfor %}
+</section>
+{% endif %}
 {% elif salary %}
 <p class="hint">Mỗi khoản Thu nhập được chia vào 6 hũ theo tỷ lệ, mỗi danh mục chi từ một hũ. {{ note }}</p>
 <form method="post" action="/jars" class="card" style="gap:16px" novalidate>
