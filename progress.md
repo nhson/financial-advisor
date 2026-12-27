@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-25
-**Active Feature:** feat-018 F6.1 (jars with balances, #49) built 2026-12-25, waiting for the owner's merge; migration 8. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished, live at `40a1965` (schema 7)
+**Last Updated:** 2026-12-27
+**Active Feature:** none; next is feat-020 F6.3 (payday message, #51). feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,8 @@
 
 ### What's In Progress
 
-- [x] feat-018 F6.1 built (2026-12-25): page Hũ (start from the latest Lương, opening amounts, six balances, Chưa chuyển), `/hu`; balances computed, never stored; migration 8; review findings fixed (a returned investment now repays Thiết yếu)
+- [x] feat-025 (2026-12-27): the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
+- [x] feat-018 F6.1 merged (#56), live `de2e705`; built 2026-12-25: page Hũ (start from the latest Lương, opening amounts, six balances, Chưa chuyển), `/hu`; balances computed, never stored; migration 8; review findings fixed (a returned investment now repays Thiết yếu)
 - [x] feat-012 F11 S4 merged (#34), live `9467d6b`; built 2026-12-24: Danh mục page (add, rename, icon, hide, show); buttons carry ids; migration 6; 518 tests green; review findings fixed (interrupted migration, renames during a send, reused ids, awkward names)
 - [x] feat-011 built (2026-12-24): an amount above 1.000 tỷ asks to retype instead of failing the update
 - [x] feat-010 F11 S3 merged (#30), live `fee794b`; built 2026-12-24: Cài đặt pages for Ngân sách, Tóm tắt, CSV and the delete request (confirmed by XOÁ in Telegram), Sửa on Tổng quan; one shared function per action; 463 tests green; code review findings fixed
@@ -38,7 +39,7 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: after #49, build #51 (payday message) and #52 before the payday of about 24 January 2027; #50, #53, #54, #55 follow. The owner marks the income of 24 December as Lương, then starts the jars
+6. F6: after #49, build #51 (payday message) and #52 before the payday of about 24 January 2027; #50, #53, #54, #55 follow. The owner starts the jars on the page Hũ (a Lương is recorded)
 7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks

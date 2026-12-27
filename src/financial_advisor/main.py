@@ -5,6 +5,7 @@ import logging
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -56,6 +57,8 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
     )
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     source = SepaySource(settings.sepay_webhook_secret, api)
+    # One thread: redraws reach Telegram in the order of the changes, never an older text last.
+    aside = ThreadPoolExecutor(max_workers=1, thread_name_prefix="telegram-redraw").submit
     app = App(
         Database(settings.database_path),
         settings.app,
@@ -66,6 +69,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
         entry_parser,
         reader,
         coach_model,
+        aside,
     )
     usage_sink.append(app)
     test_app = None
@@ -83,6 +87,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
             entry_parser,
             reader,
             coach_model,
+            aside,
         )
     return app, test_app, messenger
 

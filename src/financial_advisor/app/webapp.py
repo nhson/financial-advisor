@@ -46,6 +46,7 @@ FLASH = "fa_flash"  # the one-line confirmation after a change, shown once
 LEARNED = " · lần sau mình nhớ"
 UNCLASSIFIED = " (chưa phân loại được, chọn danh mục bên dưới)"
 NOT_FOUND = "Không tìm thấy giao dịch"
+ALREADY_GONE = "Khoản này không còn nữa."
 NO_CATEGORY = "Không tìm thấy danh mục"
 UNKNOWN_CATEGORY = "Chọn một danh mục trong danh sách."
 SETTINGS = "/?tab=settings"
@@ -365,9 +366,11 @@ def web_routes(app: App) -> list[Route]:
             return HTMLResponse("Forbidden", status_code=403)
         tx_id = int(request.path_params["tx_id"])
         back = _back(form.get("back"))
-        if app.transaction(tx_id) is None:
-            return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
         action = form.get("action", "")
+        if app.transaction(tx_id) is None:
+            if action == "delete":  # a second tap on Xoá: what Son wanted has happened
+                return _redirect(back, ALREADY_GONE)
+            return _html("notfound.html", status=404, back=back, message=NOT_FOUND)
         if action == "delete":
             gone = app.delete_manual_entry(tx_id)
             if gone is None:  # a bank transaction: refused, nothing changes

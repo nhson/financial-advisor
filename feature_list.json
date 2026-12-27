@@ -179,7 +179,7 @@
         "feat-012"
       ],
       "status": "done",
-      "evidence": "2026-12-25: all ./init.sh checks green, 801 tests (tests/test_jars.py: start, split, each jar, corrections, carry-over, investments and their refunds, categories, /hu link, wipe, upgrade from schema 7; tests/test_jar_math.py: split and balances by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
+      "evidence": "2026-12-25: all ./init.sh checks green, 801 tests (tests/test_jars.py: start, split, each jar, corrections, carry-over, investments and their refunds, categories, /hu link, wipe, upgrade from schema 7; tests/test_jar_math.py: split and balances by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Merged #56, live de2e705 (2026-12-27): image tag, schema 8 and unchanged data checked over SSH; webhook and command menu re-registered."
     },
     {
       "id": "feat-019",
@@ -240,6 +240,16 @@
       ],
       "status": "not-started",
       "evidence": ""
+    },
+    {
+      "id": "feat-025",
+      "name": "The web answers without waiting for Telegram",
+      "description": "Small fix, no spec. Xoá on the web waited about 12 s for Telegram to edit its message, and a second tap showed 'not found' (seen live 2026-12-27). Silent redraws now run on one background thread, in order.",
+      "dependencies": [
+        "feat-018"
+      ],
+      "status": "done",
+      "evidence": "2026-12-27: ./init.sh green, 804 passed (tests/test_web_manage.py: the page does not wait, a second tap; tests/test_main.py: the real wiring runs aside and in order). Not merged or deployed yet."
     }
   ]
 }
