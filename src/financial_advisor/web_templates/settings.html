@@ -10,6 +10,10 @@
 {{ item('Xoá dữ liệu', '/settings/delete', last=True) }}
 </section>
 <section class="card">
+<h2 style="font-size:17px">Sao lưu</h2>
+<p class="muted" style="margin:0;font-size:14px;overflow-wrap:anywhere">Sao lưu: {{ backup }}.</p>
+</section>
+<section class="card">
 <h2 style="font-size:17px">Phiên đăng nhập</h2>
 <p class="muted" style="margin:0;font-size:14px">Thiết bị này đăng nhập đến {{ until }}. Gõ /dangxuat trong Telegram để đăng xuất mọi thiết bị.</p>
 <form method="post" action="/logout" style="display:flex">

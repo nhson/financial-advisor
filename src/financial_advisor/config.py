@@ -3,8 +3,11 @@
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+import pyrage
 
 from financial_advisor.adapters.openrouter import DEFAULT_COACH_MODELS, DEFAULT_MODELS
 from financial_advisor.app.service import AppConfig, LinkedAccountConfig
@@ -12,6 +15,23 @@ from financial_advisor.app.service import AppConfig, LinkedAccountConfig
 
 class ConfigError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class BackupSettings:
+    """Sao lưu to Cloudflare R2. ``problems`` names what is missing or wrong, never a value;
+    empty and not ``complete`` means it was not set up."""
+
+    endpoint: str = ""
+    bucket: str = ""
+    access_key_id: str = field(default="", repr=False)
+    secret_access_key: str = field(default="", repr=False)
+    public_key: str = ""
+    problems: tuple[str, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.endpoint)
 
 
 @dataclass(frozen=True)
@@ -30,6 +50,7 @@ class Settings:
     test_database_path: Path
     host: str
     port: int
+    backup: BackupSettings
 
 
 def _required(env: Mapping[str, str], name: str) -> str:
@@ -62,6 +83,37 @@ def _model_list(value: str) -> tuple[str, ...]:
     return tuple(m.strip() for m in value.split(",") if m.strip())
 
 
+def load_backup_settings(env: Mapping[str, str]) -> BackupSettings:
+    """All five or it stays off: a wrong setting must not stop the bot."""
+    names = (
+        "BACKUP_R2_ENDPOINT",
+        "BACKUP_R2_BUCKET",
+        "BACKUP_R2_ACCESS_KEY_ID",
+        "BACKUP_R2_SECRET_ACCESS_KEY",
+        "BACKUP_AGE_PUBLIC_KEY",
+    )
+    endpoint, bucket, key_id, secret, public_key = values = [
+        env.get(name, "").strip() for name in names
+    ]
+    if not any(values):
+        return BackupSettings()
+    problems = {name for name, value in zip(names, values, strict=True) if not value}
+    if endpoint:
+        url = urlsplit(endpoint)
+        # Cloudflare also shows the address with the bucket behind it.
+        if url.scheme != "https" or not url.netloc or url.path.strip("/") not in ("", bucket):
+            problems.add("BACKUP_R2_ENDPOINT")
+        endpoint = f"https://{url.netloc}"
+    if public_key:
+        try:
+            pyrage.x25519.Recipient.from_str(public_key)
+        except pyrage.RecipientError:  # a private key too
+            problems.add("BACKUP_AGE_PUBLIC_KEY")
+    if problems:
+        return BackupSettings(problems=tuple(n for n in names if n in problems))
+    return BackupSettings(endpoint, bucket, key_id, secret, public_key)
+
+
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     app = AppConfig(
         owner_telegram_id=int(_required(env, "TELEGRAM_OWNER_ID")),
@@ -89,4 +141,5 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         test_database_path=Path(env.get("TEST_DATABASE_PATH", "data/test-mode.db")),
         host=env.get("HOST", "127.0.0.1"),
         port=int(env.get("PORT", "8000")),
+        backup=load_backup_settings(env),
     )

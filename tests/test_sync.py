@@ -81,7 +81,7 @@ def test_reconcile_catches_a_missed_webhook_and_tells_son(h: Harness) -> None:
     assert any(t.startswith("⚠️") and "1 giao dịch" in t for t in texts)
     assert any(t.splitlines()[0] == "−45.000đ · Giải trí" for t in texts)
     since, until = h.api.calls[-1]
-    assert until - since == timedelta(hours=48)
+    assert until - since == timedelta(hours=49)  # 48 h before the last time it worked
 
 
 def test_reconcile_recognises_a_webhook_transaction_despite_the_different_api_id(

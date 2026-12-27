@@ -40,6 +40,7 @@ backfill on first start). Data lives in SQLite under `/data`.
      | `OPENROUTER_MODELS` | optional, comma-separated, tried in order; default `anthropic/claude-haiku-5.5`; e.g. `z-ai/glm-5.3:free,anthropic/claude-haiku-5.5` tries a free model first |
      | `OPENROUTER_COACH_MODELS` | optional, same format: the model that answers questions; default `anthropic/claude-sonnet-5.6` (about 530đ a question; `anthropic/claude-haiku-5.5` about 28đ) |
      | `LLM_MONTHLY_LIMIT_VND` | optional: monthly limit for all LLM use, default `100000` |
+     | `BACKUP_…` (five) | optional, all or none: nightly Sao lưu, see [backups.md](backups.md) |
 
      Leave `DATABASE_PATH`, `TEST_DATABASE_PATH`, `LINKED_ACCOUNTS_FILE`, `HOST` and `PORT` to the
      Dockerfile defaults.
@@ -57,7 +58,7 @@ backfill on first start). Data lives in SQLite under `/data`.
 ## Redeploying
 
 Deploys are **manual**: merge to `main`, then click **Redeploy** in Coolify. The `/data` volume
-survives, and migrations run on start against the live database.
+survives, and migrations run on start against the live database, after a Sao lưu when backups are on.
 
 Auto-deploy does not work (checked 2026-12-22): Coolify's Auto Deploy setting is on, but GitHub's push
 events never reach it through the `cmr-harness-app` GitHub App, so a merge (#14) started no build. The
@@ -68,6 +69,6 @@ Check what is running: `ssh crm-vps "docker ps --format '{{.Image}} {{.Status}}'
 
 ## Known gaps
 
-- The PRD asks for an encrypted disk and nightly `age`-encrypted backups (feat-013, `docs/system-design.md` 5.10): not set up yet on
+- The PRD asks for an encrypted disk: not set up on
   `crm-vps`, which is shared with the CRM.
 - Memory on `crm-vps` is tight (about 700 MB free); the bot needs about 100 MB.

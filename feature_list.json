@@ -126,10 +126,10 @@
     {
       "id": "feat-013",
       "name": "Nightly encrypted backups",
-      "description": "Grilled 2026-12-27: docs/system-design.md 5.10, ADR 0006. Nightly and before a migration, age-encrypted, to Cloudflare R2, kept 30 days, private key only with the owner, deleted by /xoadulieu. Scheduled before feat-022. No spec yet: next is /to-spec.",
+      "description": "Spec #61, ADR 0006, docs/system-design.md 5.10, docs/backups.md. Nightly and before a migration, age-encrypted, to Cloudflare R2, kept 30 days, private key only with the owner, erased by /xoadulieu.",
       "dependencies": [],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "2026-12-27: built; tests/test_backup.py (primary seam, real encryption, full round trip) and tests/test_r2_contract.py; a Sao lưu opened with the official age 1.4.0 tool and read by check-backup. Left: merge, R2 setup, first live Sao lưu, one real restore by the owner."
     },
     {
       "id": "feat-014",

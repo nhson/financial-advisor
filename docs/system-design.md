@@ -259,7 +259,7 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
 
 ### 5.10 Sao lưu (feat-013, ADR 0006)
 
-Grilled 2026-12-27, no spec yet.
+Grilled 2026-12-27, spec #61. Built: `app/backup.py` (`Backups`), `adapters/r2.py`, `backup_check.py`. Setup and restore steps: [backups.md](backups.md).
 
 - **What:** the live database only, never the test-mode one. Secrets and `linked_accounts.toml` are not included; they are entered again from the owner's password manager.
 - **When:** 03:00 every night. Also when a new version starts with migrations to apply, before the first one: if that backup fails, the version does not start and the data is untouched.
@@ -271,7 +271,11 @@ Grilled 2026-12-27, no spec yet.
 - **Not set up yet:** without the R2 settings the bot runs as usual, Cài đặt says "Sao lưu: chưa bật", and the rule about migrations does not apply.
 - **Restore:** written steps, no button: download the latest file, open it on the Mac with the private key, run a check command that shows its date and row counts, copy it to the server. One real restore before the feature counts as done.
 
-**To settle in the spec:** a partly completed setup (some settings missing); a 03:00 run missed because the bot was down; whether backups before a migration follow the same 30 days.
+- **Implementation:** its own thread, so a slow R2 never holds up transaction messages. The copy is made with `VACUUM INTO`: a plain SQLite copy keeps the text of deleted rows. The bucket's listing says what exists; names carry the Vietnam date and the schema version, and only names the bot itself would give are ever deleted. State lives in `meta`, which a wipe leaves alone: the last good one (also written into each copy), a pending erase, and what Son was told. No migration.
+- **Before a migration** `App.setup` waits: one Telegram message, a retry every 5 minutes, nothing served meanwhile.
+- **Some settings missing or wrong:** backups are off and Cài đặt names the variables, never their values.
+- **Reconciliation** now reaches from 48 hours before its last success (at most 90 days), so a long outage or a restored Sao lưu leaves no gap.
+- **Key type:** classic X25519 (`age-keygen -pq=false`). The current `age` tool makes a post-quantum key by default, which the released `pyrage` 1.4.0 cannot encrypt to.
 
 ### 5.6 Web app (F11, ADR 0003)
 
@@ -393,7 +397,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 ## 8. Operations
 
 - **Deploy:** Docker Compose (app + Caddy) on the VPS; deploy is `git pull && docker compose up -d --build`, run by Son. No auto-deploy in the MVP.
-- **Backups:** section 5.10 (not built yet).
+- **Backups:** section 5.10 and [backups.md](backups.md).
 - **Health:** `/healthz` checks the database and the age of the last processed job. External uptime ping (free tier) alerts if it is down.
 - **Self-alerts to Son (Telegram, not silenced):** job failed 5 times, unknown account in a webhook, reconciliation found missed transactions, price fetcher stale for more than 48 h, LLM spend at 80% of cap.
 - **Logs:** structured JSON to stdout, rotated by Docker; never log raw payloads or account numbers.
@@ -402,11 +406,11 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 
 | Job | When |
 | --- | --- |
-| Reconcile last 48 h | hourly |
+| Reconcile since the last success, at least 48 h | hourly |
 | Gold and deposit rates | 08:30 and 14:30 daily (gold); 09:00 daily (rates) |
 | Daily / weekly summary | at the time Son sets, moved out of quiet hours |
 | Health score (F10) | 08:00 on the 1st |
-| Backup (5.10, not built yet) | 03:00; reminder to try a restore every 3 months |
+| Backup (5.10) | 03:00; reminder to try a restore every 3 months |
 
 ## 10. Mapping to the first build (feat-001)
 
