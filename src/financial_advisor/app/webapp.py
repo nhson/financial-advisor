@@ -22,6 +22,7 @@ from starlette.routing import Route
 
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
+from financial_advisor.app.investments import GONE_TEXT, offered
 from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
 from financial_advisor.app.payday import NotTaken, refusal
 from financial_advisor.app.service import (
@@ -524,6 +525,7 @@ def web_routes(app: App) -> list[Route]:
             status=400 if errors else 200,
             view=view,
             salary=app.jars.latest_salary() if view is None else None,
+            offered=offered,
             no_salary=NO_SALARY,
             note=NOT_THE_BANK,
             typed=typed or {},
@@ -538,6 +540,8 @@ def web_routes(app: App) -> list[Route]:
         here = JARS_PAGE if back == "/" else f"{JARS_PAGE}?back={quote(back, safe='')}"
         if "answer" in form:
             return answer_payday(form, back, here, session)
+        if "place" in form:
+            return place_investment(form, here)
         typed = {name: form.get(name, "").strip() for name in ("long_term", "freedom")}
         amounts = {name: read_amount(text) if text else 0 for name, text in typed.items()}
         long_term, freedom = amounts["long_term"], amounts["freedom"]
@@ -553,12 +557,21 @@ def web_routes(app: App) -> list[Route]:
             app.log_web_edit()
         return _redirect(here, START_TEXTS.get(done))
 
+    def place_investment(form: dict[str, str], here: str) -> Response:
+        """Where one investment under Chưa tính vào hũ belongs."""
+        tx_id, amount = _shown_number(form.get("tx", "")), _shown_number(form.get("amount", ""))
+        done = app.investments.answer(tx_id, form["place"], amount)
+        if done is None:
+            return _redirect(here, GONE_TEXT)
+        app.log_web_edit()
+        return _redirect(here, done)
+
     def answer_payday(form: dict[str, str], back: str, here: str, session: Session) -> Response:
         """Đã chuyển, Số khác or Bỏ qua lần này, about the amounts the page showed."""
         answer, typed = form["answer"], form.get("moved", "").strip()
         if answer not in ("done", "other", "skip"):
             return _redirect(here)
-        asked = {jar: _shown_amount(form.get(jar.value, "")) for jar in SAVING_JARS}
+        asked = {jar: _shown_number(form.get(jar.value, "")) for jar in SAVING_JARS}
         moved: int | None = sum(asked.values()) if answer == "done" else 0
         if answer == "other":
             moved = read_amount(typed)
@@ -817,8 +830,8 @@ def _back(value: str | None, default: str = "/?tab=tx") -> str:
     return default
 
 
-def _shown_amount(text: str) -> int:
-    """A hidden amount the page itself wrote; anything else counts as nothing shown."""
+def _shown_number(text: str) -> int:
+    """A hidden number the page itself wrote; anything else counts as nothing shown."""
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 15 else 0
 
 

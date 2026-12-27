@@ -19,6 +19,7 @@ from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.coach import Coach
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
+from financial_advisor.app.investments import Investments
 from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import NOTICE_PERCENT, Limits
 from financial_advisor.app.payday import Payday
@@ -305,6 +306,15 @@ class App:
         )
         self.jars = Jars(db, clock, self._owner_id, self.categories)
         self.payday = Payday(
+            db,
+            outbox,
+            clock,
+            self._owner_id,
+            self.categories,
+            self.jars,
+            self._edit_quietly,
+        )
+        self.investments = Investments(
             db,
             outbox,
             clock,
@@ -925,6 +935,7 @@ class App:
                 )
             ]
             for table in (
+                "investment_questions",
                 "transactions",
                 "categorisation_rules",
                 "budgets",
@@ -958,6 +969,7 @@ class App:
             self.budgets.on_button(action, rest, message_id)
             or self.summaries.on_button(action, rest, message_id)
             or self.payday.on_button(action, rest)
+            or self.investments.on_button(action, rest)
         ):
             return
         if action in CHOICES:
@@ -1111,12 +1123,16 @@ class App:
     def _set_kind(
         self, tx_id: int, *, kind: Kind, category: str | None, refund_category: str | None
     ) -> None:
-        """Apply Son's answer: kind and categories; the salary question counts as settled."""
+        """Apply Son's answer: kind and categories; the salary question counts as settled. What
+        he said about it as an investment goes when it leaves that Danh mục."""
         with self.db.connect() as conn:
             conn.execute(
                 """UPDATE transactions SET kind = ?, category = ?, refund_category = ?,
-                       asking_salary = 0 WHERE id = ?""",
-                (kind.value, category, refund_category, tx_id),
+                       asking_salary = 0,
+                       place = CASE WHEN category IS ? THEN place END,
+                       placed_at = CASE WHEN category IS ? THEN placed_at END
+                   WHERE id = ?""",
+                (kind.value, category, refund_category, category, category, tx_id),
             )
 
     def _learn(self, row: sqlite3.Row, outcome: RuleOutcome, category: str | None) -> bool:
@@ -1382,6 +1398,10 @@ class App:
     def run_paydays(self) -> None:
         """About once a minute: the payday message for a new Lương."""
         self.payday.tick()
+
+    def run_investments(self) -> None:
+        """About once a minute: ask where an investment belongs, when only Son knows."""
+        self.investments.tick()
 
     def reconcile(self) -> None:
         """Hourly: catch transactions from the last 48 h that never arrived by webhook."""

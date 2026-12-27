@@ -106,7 +106,7 @@ Phần Thu nhập đã chia cho hũ tiết kiệm mà người dùng chưa xác 
 _Avoid_: nợ, còn thiếu (nghe như trách móc)
 
 **Chưa tính vào hũ** *(held investment)*:
-Một giao dịch Đầu tư/Tiết kiệm có thể chính là tiền người dùng đã xác nhận đã chuyển, nên bot chưa cộng vào hũ nào để khỏi tính hai lần. Khác với Chưa chuyển, là tiền chưa để riêng ra.
+Một giao dịch Đầu tư/Tiết kiệm mà chỉ người dùng biết thuộc hũ nào: có thể chính là tiền đã xác nhận đã chuyển, hoặc là tiền gửi sổ tiết kiệm. Bot hỏi một lần và chưa cộng vào hũ nào cho đến khi có câu trả lời. Khác với Chưa chuyển, là tiền chưa để riêng ra.
 _Avoid_: đang chờ, treo
 
 **Mục tiêu** *(savings goal)*:

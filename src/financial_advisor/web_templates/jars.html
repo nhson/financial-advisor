@@ -39,11 +39,21 @@
 </section>
 {% endif %}
 {% if view.held %}
-<section class="card" style="gap:10px">
+<section class="card" style="gap:0">
 <span style="font-weight:700">Chưa tính vào hũ</span>
-<p class="hint">Có thể là tiền bạn đã xác nhận, nên bot chưa cộng vào để khỏi tính hai lần.</p>
+<p class="hint" style="margin-top:6px">Chỉ bạn biết những khoản này thuộc hũ nào. Bot chưa cộng vào đâu, để khỏi tính hai lần.</p>
 {% for x in view.held %}
-<a class="row" href="/tx/{{ x.tx_id }}?back=/jars" style="flex-wrap:nowrap;min-height:44px;color:var(--text);font-size:15px"><span>Đầu tư/Tiết kiệm · {{ x.day.strftime('%d/%m') }}</span><span class="num" style="font-weight:700;white-space:nowrap">{{ x.amount|vnd }}</span></a>
+<form method="post" action="/jars" style="display:flex;flex-direction:column;gap:10px;padding:14px 0 0;margin-top:14px;border-top:1px solid var(--line)">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="tx" value="{{ x.tx_id }}"><input type="hidden" name="amount" value="{{ x.amount }}">
+<a href="/tx/{{ x.tx_id }}?back=/jars" style="color:var(--text);font-size:15px;display:flex;flex-direction:column;gap:2px">
+<span class="row" style="flex-wrap:nowrap"><span style="font-weight:600">Đầu tư/Tiết kiệm · {{ x.day.strftime('%d/%m') }}</span><span class="num" style="font-weight:700;white-space:nowrap">{{ x.amount|vnd }}</span></span>
+{% if x.memo %}<span class="muted" style="font-size:13px;overflow-wrap:anywhere">{{ x.memo }}</span>{% endif %}
+</a>
+<div class="btn-grid">
+{% for key, label in offered(x).items() %}<button class="btn btn-soft" name="place" value="{{ key }}" style="text-align:center{{ ';grid-column:1/-1' if key == 'already' }}">{{ label }}</button>
+{% endfor %}
+</div>
+</form>
 {% endfor %}
 </section>
 {% endif %}

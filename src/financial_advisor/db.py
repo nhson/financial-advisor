@@ -264,6 +264,22 @@ MIGRATIONS: list[str] = [
     ALTER TABLE transactions ADD COLUMN known_since INTEGER;
     UPDATE transactions SET payday_told = 1 WHERE kind = 'salary';
     """,
+    # 10 (feat-021, F6.4): where Son says an investment belongs, and when he said it; on
+    # transactions, so that it goes with a deleted entry. The questions that ask him: one open
+    # per transaction, its transaction_id NULL once that is deleted. AUTOINCREMENT: an old
+    # button must never find a later question. /xoadulieu deletes them.
+    """
+    ALTER TABLE transactions ADD COLUMN place TEXT;
+    ALTER TABLE transactions ADD COLUMN placed_at TEXT;
+    CREATE TABLE investment_questions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+        text TEXT NOT NULL,
+        telegram_message_id INTEGER,
+        open INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 

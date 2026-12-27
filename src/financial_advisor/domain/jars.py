@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from financial_advisor.domain.text import contains_phrase, fold
+
 
 class Jar(StrEnum):
     ESSENTIALS = "essentials"
@@ -68,15 +70,25 @@ class Spent:
     amount: int  # negative for a Hoàn tiền
 
 
+class Place(StrEnum):
+    """Son's answer about one investment. The jars have the values of ``Jar``."""
+
+    ALREADY = "already"  # Đã tính khi xác nhận
+    LONG_TERM = Jar.LONG_TERM.value
+    FREEDOM = Jar.FREEDOM.value
+
+
 @dataclass(frozen=True)
 class PutIn:
     """An Đầu tư/Tiết kiệm transaction: into a saving jar, not spent."""
 
-    at: datetime
+    at: datetime  # when Son said its place, if he did: it fills what is Chưa chuyển then
     jar: Jar
     amount: int  # negative for a Hoàn tiền
     tx_id: int = 0
-    known_since: int | None = None  # the first ``Answer`` given when it was already recorded
+    known_since: int | None = None  # the first ``Answer`` given when it was already counted
+    savings_book: bool = False  # its memo names one: only Son knows which jar it is for
+    place: Place | None = None
 
 
 @dataclass(frozen=True)
@@ -94,10 +106,11 @@ Event = Income | Spent | PutIn | Answer
 
 @dataclass(frozen=True)
 class Held:
-    """An investment that may be money Son already confirmed: it counts nowhere yet."""
+    """An investment only Son can place: it counts nowhere until he answers."""
 
     tx_id: int
     amount: int
+    may_repeat: bool  # it may be money he already confirmed; else only its jar is unknown
 
 
 @dataclass(frozen=True)
@@ -109,6 +122,11 @@ class Balances:
 
 def jar_of(starter: str | None) -> Jar:
     return STARTER_JARS.get(starter or "", Jar.ESSENTIALS)
+
+
+def names_savings_book(memo: str) -> bool:
+    key = fold(memo)
+    return any(contains_phrase(key, phrase) for phrase in ("tiet kiem", "tien gui"))
 
 
 def split(amount: int) -> dict[Jar, int]:
@@ -154,16 +172,22 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
             case PutIn():
                 jar, amount = event.jar, event.amount
                 if amount >= 0:
-                    if any(_may_repeat(event, answer, salaries) for answer in confirmed):
-                        held.append(Held(event.tx_id, amount))
+                    if event.place is Place.ALREADY:
                         continue
+                    if event.place is not None:
+                        jar = Jar(event.place.value)
+                    else:
+                        repeats = any(_may_repeat(event, a, salaries) for a in confirmed)
+                        if repeats or event.savings_book:
+                            held.append(Held(event.tx_id, amount, repeats))
+                            continue
                     extra = max(0, amount - waiting[jar])
                 else:  # money back: first out of what is held, then Thiết yếu gets what it paid
                     while held and amount < 0:
                         last = held.pop()
                         amount += last.amount
                         if amount > 0:
-                            held.append(Held(last.tx_id, amount))
+                            held.append(Held(last.tx_id, amount, last.may_repeat))
                             amount = 0
                     extra = -min(-amount, covered[jar])
                 left[jar] += amount
