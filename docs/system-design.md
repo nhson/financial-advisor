@@ -24,7 +24,7 @@ flowchart LR
     Telegram <-->|webhook in, Bot API out| App
     App -->|classify, parse, chat| LLM[OpenRouter → Claude]
     App -->|daily fetch| Prices[SJC, PNJ, bank rate pages]
-    App -->|nightly encrypted backup| Store[(Object storage)]
+    App -->|nightly encrypted backup| Store[(Cloudflare R2)]
 ```
 
 Everything inside “App” runs as **one Python process** on one Singapore VPS, behind Caddy for HTTPS.
@@ -43,7 +43,7 @@ flowchart TB
         Web --> DB[(SQLite, WAL mode)]
         Worker --> DB
         Sched -->|enqueue jobs| DB
-        Backup[backup cron: sqlite .backup, age encrypt, upload] --> DB
+        Sched -->|03:00: copy, check, age encrypt, upload| Store[(Cloudflare R2)]
     end
 ```
 
@@ -76,7 +76,7 @@ src/financial_advisor/
     web.py                # ASGI routes, verification only
     jobs.py               # job table, worker loop, retry/backoff
     handlers/             # one module per job type / command
-    schedule.py           # summaries, reconcile, prices, monthly score, backup check
+    schedule.py           # summaries, reconcile, prices, monthly score, backup
   config.py               # env vars, linked-account config, quiet hours
 ```
 
@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -256,6 +256,22 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
 - No transaction is marked Lương in the live data yet (checked 2026-12-25). Son marks the one of 24 December before the jars start.
 - Categories Son adds later need a jar. Proposed: Thiết yếu until changed.
 - Splitting leaves a few đồng over. Proposed: they go to Thiết yếu.
+
+### 5.10 Sao lưu (feat-013, ADR 0006)
+
+Grilled 2026-12-27, no spec yet.
+
+- **What:** the live database only, never the test-mode one. Secrets and `linked_accounts.toml` are not included; they are entered again from the owner's password manager.
+- **When:** 03:00 every night. Also when a new version starts with migrations to apply, before the first one: if that backup fails, the version does not start and the data is untouched.
+- **How:** consistent SQLite copy → integrity check → encrypt to the `age` public key → upload to one private Cloudflare R2 bucket → confirm the upload is complete. The access key reads and writes that bucket only.
+- **Keys:** the owner creates the pair on the Mac. The private key lives in the password manager plus one offline copy, never on the server or in chat.
+- **Kept:** 30 days. The bot deletes old backups only after a new one succeeded, so the last good one always stays. No expiry rule in R2.
+- **`/xoadulieu`:** erases the server data at once, then every backup. If R2 cannot be reached, the bot says the backups are not deleted yet, retries hourly, makes no new backup meanwhile, and says when they are gone.
+- **Messages:** one when there has been no good backup for 2 days, one when it works again, and a reminder every 3 months to try a restore. Cài đặt shows the last good backup.
+- **Not set up yet:** without the R2 settings the bot runs as usual, Cài đặt says "Sao lưu: chưa bật", and the rule about migrations does not apply.
+- **Restore:** written steps, no button: download the latest file, open it on the Mac with the private key, run a check command that shows its date and row counts, copy it to the server. One real restore before the feature counts as done.
+
+**To settle in the spec:** a partly completed setup (some settings missing); a 03:00 run missed because the bot was down; whether backups before a migration follow the same 30 days.
 
 ### 5.6 Web app (F11, ADR 0003)
 
@@ -377,7 +393,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 ## 8. Operations
 
 - **Deploy:** Docker Compose (app + Caddy) on the VPS; deploy is `git pull && docker compose up -d --build`, run by Son. No auto-deploy in the MVP.
-- **Backups:** nightly `sqlite3 .backup` → `age` → object storage, keep 30 days; a weekly job restores the latest backup into a temp file and runs a row-count check.
+- **Backups:** section 5.10 (not built yet).
 - **Health:** `/healthz` checks the database and the age of the last processed job. External uptime ping (free tier) alerts if it is down.
 - **Self-alerts to Son (Telegram, not silenced):** job failed 5 times, unknown account in a webhook, reconciliation found missed transactions, price fetcher stale for more than 48 h, LLM spend at 80% of cap.
 - **Logs:** structured JSON to stdout, rotated by Docker; never log raw payloads or account numbers.
@@ -390,7 +406,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 | Gold and deposit rates | 08:30 and 14:30 daily (gold); 09:00 daily (rates) |
 | Daily / weekly summary | at the time Son sets, moved out of quiet hours |
 | Health score (F10) | 08:00 on the 1st |
-| Backup | 03:00; restore check Sunday 04:00 |
+| Backup (5.10, not built yet) | 03:00; reminder to try a restore every 3 months |
 
 ## 10. Mapping to the first build (feat-001)
 

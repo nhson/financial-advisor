@@ -68,6 +68,6 @@ Check what is running: `ssh crm-vps "docker ps --format '{{.Image}} {{.Status}}'
 
 ## Known gaps
 
-- The PRD asks for an encrypted disk and nightly `age`-encrypted backups (backups are a nice to have for now, feat-013): not set up yet on
+- The PRD asks for an encrypted disk and nightly `age`-encrypted backups (feat-013, `docs/system-design.md` 5.10): not set up yet on
   `crm-vps`, which is shared with the CRM.
 - Memory on `crm-vps` is tight (about 700 MB free); the bot needs about 100 MB.

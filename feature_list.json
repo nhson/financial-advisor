@@ -125,8 +125,8 @@
     },
     {
       "id": "feat-013",
-      "name": "Nightly encrypted backups (nice to have)",
-      "description": "Nice to have, not scheduled (owner, 2026-12-24). Outline in docs/system-design.md: nightly SQLite backup, age-encrypted, to object storage, kept 30 days, weekly restore check, key kept off the server. Not grilled yet, no spec: start with /grill-with-docs. Open questions: which storage, who holds the key, how /xoadulieu treats old copies.",
+      "name": "Nightly encrypted backups",
+      "description": "Grilled 2026-12-27: docs/system-design.md 5.10, ADR 0006. Nightly and before a migration, age-encrypted, to Cloudflare R2, kept 30 days, private key only with the owner, deleted by /xoadulieu. Scheduled before feat-022. No spec yet: next is /to-spec.",
       "dependencies": [],
       "status": "not-started",
       "evidence": ""
@@ -209,7 +209,7 @@
         "feat-020"
       ],
       "status": "done",
-      "evidence": "2026-12-27: all ./init.sh checks green, 908 tests (tests/test_investments.py: when it asks, each answer on Telegram and the web, a confirmation after the question, repeats, later moves, deletion, the bank's copy, money back, wipe, upgrade from schema 9; tests/test_jar_math.py: placed investments by hand); browser-checked at 390 and 320 px, light and dark. Not merged or deployed yet."
+      "evidence": "2026-12-27: all ./init.sh checks green, 908 tests (tests/test_investments.py: when it asks, each answer on Telegram and the web, a confirmation after the question, repeats, later moves, deletion, the bank's copy, money back, wipe, upgrade from schema 9; tests/test_jar_math.py: placed investments by hand); browser-checked at 390 and 320 px, light and dark. Merged #59, live 26ec0a2 (2026-12-27): image tag, schema 10, unchanged data, jar totals and logs checked over SSH; no live question sent yet."
     },
     {
       "id": "feat-022",
