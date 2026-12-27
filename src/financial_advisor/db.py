@@ -237,6 +237,33 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL
     );
     """,
+    # 9 (feat-020, F6.3 payday): Son's answers about what was Chưa chuyển, and the messages that
+    # ask (at most one open). On transactions, so that they go with a deleted entry whose id is
+    # used again: payday_told, the message for this Lương went out (those known before this
+    # upgrade never get one); known_since, the first answer given when this investment was
+    # already recorded. AUTOINCREMENT: an old button or page must never find a later answer.
+    # /xoadulieu deletes both tables.
+    """
+    CREATE TABLE jar_answers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        answered_at TEXT NOT NULL,
+        long_term_vnd INTEGER NOT NULL,
+        freedom_vnd INTEGER NOT NULL,
+        moved_vnd INTEGER NOT NULL
+    );
+    CREATE TABLE paydays (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        suggestion_id INTEGER REFERENCES suggestions(id),
+        long_term_vnd INTEGER NOT NULL,
+        freedom_vnd INTEGER NOT NULL,
+        open INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE transactions ADD COLUMN payday_told INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE transactions ADD COLUMN known_since INTEGER;
+    UPDATE transactions SET payday_told = 1 WHERE kind = 'salary';
+    """,
 ]
 
 

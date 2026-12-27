@@ -198,8 +198,8 @@
       "dependencies": [
         "feat-018"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "done",
+      "evidence": "2026-12-27: all ./init.sh checks green, 861 tests (tests/test_payday.py: each way a Lương is known, timing, each answer on Telegram and the web, repeats, replaced messages, investments before, between and after, wipe, upgrade from schema 8; tests/test_jar_math.py: answers and held investments by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
     },
     {
       "id": "feat-021",
@@ -249,7 +249,7 @@
         "feat-018"
       ],
       "status": "done",
-      "evidence": "2026-12-27: ./init.sh green, 804 passed (tests/test_web_manage.py: the page does not wait, a second tap; tests/test_main.py: the real wiring runs aside and in order). Not merged or deployed yet."
+      "evidence": "2026-12-27: ./init.sh green, 804 passed (tests/test_web_manage.py: the page does not wait, a second tap; tests/test_main.py: the real wiring runs aside and in order). Merged #57 (9dfc6de)."
     }
   ]
 }

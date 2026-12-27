@@ -105,6 +105,10 @@ _Avoid_: sổ tiết kiệm (là sản phẩm của ngân hàng)
 Phần Thu nhập đã chia cho hũ tiết kiệm mà người dùng chưa xác nhận. Bỏ qua thì phần này về hũ Thiết yếu; không trả lời thì cộng vào lần nhận lương sau.
 _Avoid_: nợ, còn thiếu (nghe như trách móc)
 
+**Chưa tính vào hũ** *(held investment)*:
+Một giao dịch Đầu tư/Tiết kiệm có thể chính là tiền người dùng đã xác nhận đã chuyển, nên bot chưa cộng vào hũ nào để khỏi tính hai lần. Khác với Chưa chuyển, là tiền chưa để riêng ra.
+_Avoid_: đang chờ, treo
+
 **Mục tiêu** *(savings goal)*:
 Một việc cần để dành tiền trong hũ Tiết kiệm dài hạn, có tên, số tiền cần và có thể có ngày cần, ví dụ quỹ khẩn cấp, chuyến đi, laptop. Tối đa 5 mục tiêu cùng lúc. Hũ Tự do tài chính không có mục tiêu.
 _Avoid_: kế hoạch, goal

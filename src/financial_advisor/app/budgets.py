@@ -62,6 +62,16 @@ class Outbox:
         self.messenger.edit_message(self.chat_id, message_id, self.with_prefix(text), keyboard)
 
 
+def wait_for(conn: sqlite3.Connection, user_id: int, action: str, until: datetime) -> None:
+    """Son's next message answers ``action``; it replaces whatever was awaited before."""
+    conn.execute(
+        """INSERT INTO pending_actions (user_id, action, expires_at) VALUES (?, ?, ?)
+           ON CONFLICT (user_id) DO UPDATE SET action = excluded.action,
+               expires_at = excluded.expires_at""",
+        (user_id, action, until.isoformat()),
+    )
+
+
 @dataclass(frozen=True)
 class CategoryBudget:
     """One Danh mục this month, as /ngansach and the web list it."""
@@ -174,16 +184,8 @@ class Budgets:
     # --- setting ----------------------------------------------------------------------------
     def _ask(self, category: str) -> None:
         with self.db.connect() as conn:
-            conn.execute(
-                """INSERT INTO pending_actions (user_id, action, expires_at) VALUES (?, ?, ?)
-                   ON CONFLICT (user_id) DO UPDATE SET action = excluded.action,
-                       expires_at = excluded.expires_at""",
-                (
-                    self.owner_id(conn),
-                    BUDGET_WAIT + category,
-                    (self.clock() + WAIT_WINDOW).isoformat(),
-                ),
-            )
+            until = self.clock() + WAIT_WINDOW
+            wait_for(conn, self.owner_id(conn), BUDGET_WAIT + category, until)
         self._send(ASK_TEXT.format(category=category))
 
     def _set(self, category: str, amount: int) -> None:
@@ -330,6 +332,7 @@ def spending_between(
 class SpendingItem:
     """One transaction's effect on Chi tiêu: a spending entry adds, a Hoàn tiền subtracts."""
 
+    id: int
     occurred_at: datetime
     category: str
     amount: int  # negative for a refund
@@ -340,7 +343,7 @@ def spending_items(conn: sqlite3.Connection, user_id: int) -> list[SpendingItem]
     """Every row that counts towards Chi tiêu: money out of kind spending, minus Hoàn tiền into
     its category; Chuyển nội bộ never counts; rows with no category yet are left out."""
     rows = conn.execute(
-        """SELECT kind, category, refund_category, amount_vnd, occurred_at FROM transactions
+        """SELECT id, kind, category, refund_category, amount_vnd, occurred_at FROM transactions
            WHERE user_id = ? AND ((kind = 'spending' AND direction = 'out') OR kind = 'refund')""",
         (user_id,),
     ).fetchall()
@@ -353,6 +356,7 @@ def spending_items(conn: sqlite3.Connection, user_id: int) -> list[SpendingItem]
         amount = int(r["amount_vnd"])
         items.append(
             SpendingItem(
+                int(r["id"]),
                 datetime.fromisoformat(r["occurred_at"]),
                 str(name),
                 -amount if refund else amount,

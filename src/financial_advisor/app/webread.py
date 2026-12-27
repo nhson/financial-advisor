@@ -33,6 +33,7 @@ SOURCE_LABELS = {
     "budget_alert": "Cảnh báo ngân sách",
     "daily_summary": "Tóm tắt hàng ngày",
     "weekly_summary": "Tóm tắt hàng tuần",
+    "payday": "Nhận lương",
 }
 KIND_FILTERS = {  # Giao dịch: the kind buttons, Thu nhập covering Lương too
     "all": ("Tất cả", ()),

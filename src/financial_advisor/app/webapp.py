@@ -23,6 +23,7 @@ from starlette.routing import Route
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
 from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
+from financial_advisor.app.payday import NotTaken, refusal
 from financial_advisor.app.service import (
     CHANGES,
     DELETE_INTRO,
@@ -36,7 +37,7 @@ from financial_advisor.app.service import (
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
 from financial_advisor.domain.budgets import month_label, month_of, read_amount
 from financial_advisor.domain.entry import at_day, bare_amount
-from financial_advisor.domain.jars import Openings
+from financial_advisor.domain.jars import SAVING_JARS, Openings
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
 from financial_advisor.domain.money import format_balance, format_signed, format_vnd
 from financial_advisor.domain.webmath import PRESETS, compact_vnd
@@ -535,6 +536,8 @@ def web_routes(app: App) -> list[Route]:
     def start_jars(request: Request, form: dict[str, str], session: Session) -> Response:
         back = _back(form.get("back"), "/")
         here = JARS_PAGE if back == "/" else f"{JARS_PAGE}?back={quote(back, safe='')}"
+        if "answer" in form:
+            return answer_payday(form, back, here, session)
         typed = {name: form.get(name, "").strip() for name in ("long_term", "freedom")}
         amounts = {name: read_amount(text) if text else 0 for name, text in typed.items()}
         long_term, freedom = amounts["long_term"], amounts["freedom"]
@@ -549,6 +552,24 @@ def web_routes(app: App) -> list[Route]:
         if done is Start.DONE:
             app.log_web_edit()
         return _redirect(here, START_TEXTS.get(done))
+
+    def answer_payday(form: dict[str, str], back: str, here: str, session: Session) -> Response:
+        """Đã chuyển, Số khác or Bỏ qua lần này, about the amounts the page showed."""
+        answer, typed = form["answer"], form.get("moved", "").strip()
+        if answer not in ("done", "other", "skip"):
+            return _redirect(here)
+        asked = {jar: _shown_amount(form.get(jar.value, "")) for jar in SAVING_JARS}
+        moved: int | None = sum(asked.values()) if answer == "done" else 0
+        if answer == "other":
+            moved = read_amount(typed)
+        if moved is None:
+            errors = {"moved": UNREADABLE_AMOUNT}
+            return jars_form(back, session, typed={"moved": typed}, errors=errors)
+        done = app.payday.answer_on_web(form.get("version", ""), asked, moved)
+        if isinstance(done, NotTaken):
+            return _redirect(here, refusal(done))
+        app.log_web_edit()
+        return _redirect(here, done)
 
     # --- S4: Danh mục -------------------------------------------------------------------------
     def categories_page(request: Request, session: Session) -> Response:
@@ -794,6 +815,11 @@ def _back(value: str | None, default: str = "/?tab=tx") -> str:
     ):
         return value
     return default
+
+
+def _shown_amount(text: str) -> int:
+    """A hidden amount the page itself wrote; anything else counts as nothing shown."""
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 15 else 0
 
 
 def _redirect(to: str, flash: str | None = None) -> Response:
