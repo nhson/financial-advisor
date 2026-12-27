@@ -93,8 +93,8 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
 
 
 def _background(app: App, test_app: App | None) -> None:
-    """Job worker every few seconds; the Tóm tắt tick, the payday message and the LLM cost check
-    every minute (main instance only; the test-mode one sends neither); reconciliation
+    """Job worker every few seconds; the Tóm tắt tick, the payday message, the investment
+    questions and the LLM cost check every minute (main instance only); reconciliation
     (backfill on first run) and clean-up every hour."""
     next_reconcile = next_summary = 0.0
     while True:
@@ -115,6 +115,10 @@ def _background(app: App, test_app: App | None) -> None:
                 app.run_paydays()
             except Exception:  # noqa: BLE001 - retried next minute
                 log.exception("payday message failed")
+            try:
+                app.run_investments()
+            except Exception:  # noqa: BLE001 - retried next minute
+                log.exception("investment question failed")
             try:
                 app.check_llm_cost()
             except Exception:  # noqa: BLE001 - retried next minute

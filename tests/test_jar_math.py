@@ -12,14 +12,17 @@ from financial_advisor.domain.categorise import STARTER_CATEGORIES
 from financial_advisor.domain.jars import (
     STARTER_JARS,
     Answer,
+    Balances,
     Event,
     Held,
     Income,
     Jar,
     Openings,
+    Place,
     PutIn,
     Spent,
     balances,
+    names_savings_book,
     share_moved,
     split,
 )
@@ -195,7 +198,7 @@ def test_an_investment_the_confirmation_did_not_know_is_held(
 ) -> None:
     invested = PutIn(day(happened), F, 500_000, tx_id=7, known_since=known_since)
     state = balances(Openings(), [SALARY, CONFIRMED, invested])
-    assert state.held == ([Held(7, 500_000)] if held else [])
+    assert state.held == ([Held(7, 500_000, may_repeat=True)] if held else [])
 
 
 def test_an_investment_after_the_next_salary_or_a_skip_counts_at_once() -> None:
@@ -213,7 +216,70 @@ def test_money_back_first_cancels_what_is_held() -> None:
     invested = PutIn(day(6), F, 500_000, tx_id=7)
     back = PutIn(day(8), F, -200_000, tx_id=8)
     state = balances(Openings(), [SALARY, CONFIRMED, invested, back])
-    assert (state.left[F], state.held) == (1_000_000, [Held(7, 300_000)])
+    assert (state.left[F], state.held) == (1_000_000, [Held(7, 300_000, may_repeat=True)])
 
     state = balances(Openings(), [SALARY, CONFIRMED, invested, PutIn(day(8), F, -600_000)])
     assert (state.left[F], state.waiting[F], state.held) == (900_000, 100_000, [])
+
+
+# --- where Son says an investment belongs ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("place", "long_term", "freedom", "essentials"),
+    [
+        (Place.ALREADY, 1_000_000, 1_000_000, 5_500_000),
+        (Place.LONG_TERM, 1_500_000, 1_000_000, 5_000_000),  # nothing waits: from Thiết yếu
+        (Place.FREEDOM, 1_000_000, 1_500_000, 5_000_000),
+    ],
+)
+def test_a_placed_investment(place: Place, long_term: int, freedom: int, essentials: int) -> None:
+    invested = PutIn(day(6), F, 500_000, tx_id=7, place=place)
+    state = balances(Openings(), [SALARY, CONFIRMED, invested])
+    assert (state.left[L], state.left[F], state.left[E]) == (long_term, freedom, essentials)
+    assert state.held == []
+
+
+def test_a_savings_book_waits_for_its_jar_and_then_fills_it() -> None:
+    book = PutIn(day(2), F, 1_200_000, tx_id=7, savings_book=True)
+    state = balances(Openings(), [SALARY, book])
+    assert (state.left[F], state.held) == (0, [Held(7, 1_200_000, may_repeat=False)])
+
+    placed = PutIn(day(2), F, 1_200_000, tx_id=7, savings_book=True, place=Place.LONG_TERM)
+    state = balances(Openings(), [SALARY, placed])
+    assert (state.left[L], state.waiting[L], state.left[E]) == (1_200_000, 0, 5_300_000)
+    assert (state.left[F], state.waiting[F], state.held) == (0, 1_000_000, [])
+
+
+@pytest.mark.parametrize(
+    ("memo", "expected"),
+    [
+        ("MO SO TIET KIEM 6 THANG", True),
+        ("Gửi tiết kiệm online", True),
+        ("TIEN GUI CO KY HAN", True),
+        ("NAP TIEN TCBS", False),
+        ("mua vang", False),
+    ],
+)
+def test_which_memos_name_a_savings_book(memo: str, expected: bool) -> None:
+    assert names_savings_book(memo) is expected
+
+
+def test_an_answer_does_not_move_a_refund_between_two_of_the_same_moment() -> None:
+    def state(place: Place | None) -> Balances:
+        book = PutIn(
+            day(2),
+            F,
+            1_000_000,
+            tx_id=2,
+            savings_book=True,
+            place=place,
+            placed_at=day(9) if place else None,
+        )
+        other = PutIn(day(2), F, 2_600_000, tx_id=4)
+        return balances(Openings(), [SALARY, book, other, PutIn(day(3), F, -2_900_000, tx_id=5)])
+
+    assert state(None).held == [Held(2, 700_000, may_repeat=False)]
+    assert state(None).left[F] == 0
+    placed = state(Place.LONG_TERM)
+    assert (placed.left[L], placed.left[F]) == (700_000, 0)

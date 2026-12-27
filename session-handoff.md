@@ -2,26 +2,25 @@
 
 ## Current Objective
 
-- Goal: F6.3, payday message, feat-020, ticket #51 (spec #48)
-- Current status: built, waiting for the owner's merge; migration 9
-- Branch: `feat/020-payday`
+- Goal: F6.4, where an investment belongs, feat-021, ticket #52 (spec #48)
+- Current status: built, waiting for the owner's merge; migration 10
+- Branch: `feat/021-investment-question`
 
 ## Completed This Session
 
-- [x] F6.1 (#56) merged and live at `de2e705`, schema 8; `/hu` is in the command menu
-- [x] feat-025 (#57) merged as `9dfc6de`; not yet checked live
-- [x] F6.3 built; two-axis review findings fixed
+- [x] F6.1 (#56), feat-025 (#57) and F6.3 (#58) merged and live at `aa3005f`, schema 9; the jars run, the first payday answer is in
+- [x] Database copies of these releases deleted from the server; there is no backup now
+- [x] F6.4 built
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | the checks of `./init.sh`, run in parallel | green | 861 tests; mypy strict 69 files |
+| Full gate | the checks of `./init.sh`, run in parallel | green | 908 tests; mypy strict 71 files |
 | Browser | local demo, made-up data | ok | 390 and 320 px, light and dark |
 
 ## Next Steps
 
-1. Owner merges; copy the live database (migration 9), then redeploy and check the image tag and schema 9
-2. Owner starts the jars on the page Hũ if not done yet; check the balances
-3. With the owner's OK, delete the older copy `/data/before-f6-1.db` on the server (real transactions)
-4. #52 (F6.4) before the payday of about 24 January 2027: until then an investment after a confirmation is only listed
+1. Owner merges; copy the live database (migration 10), then redeploy and check the image tag and schema 10
+2. Proposed: feat-013 (nightly encrypted backups) before the next slice, since jars and answers exist only on the server
+3. Then #53 (Mục tiêu), #50, #54, #55
