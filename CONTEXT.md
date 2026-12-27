@@ -113,6 +113,12 @@ _Avoid_: đang chờ, treo
 Một việc cần để dành tiền trong hũ Tiết kiệm dài hạn, có tên, số tiền cần và có thể có ngày cần, ví dụ quỹ khẩn cấp, chuyến đi, laptop. Tối đa 5 mục tiêu cùng lúc. Hũ Tự do tài chính không có mục tiêu.
 _Avoid_: kế hoạch, goal
 
+### Dữ liệu
+
+**Sao lưu** *(backup)*:
+Bản sao đã mã hoá của toàn bộ dữ liệu, tạo mỗi đêm và cất ngoài máy chủ. Chỉ người dùng có khoá riêng để mở. Xoá dữ liệu thì các Sao lưu cũng bị xoá.
+_Avoid_: xuất CSV (là tệp để người dùng đọc, không khôi phục được bot)
+
 ### Coach
 
 **Coach** *(AI money coach)*:

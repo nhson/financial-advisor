@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-27
-**Active Feature:** feat-021 F6.4 (where an investment belongs, #52) built 2026-12-27, waiting for the owner's merge; migration 10. feat-020 F6.3 (#51) is live at `aa3005f` (schema 9) since 2026-12-27; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-013 nightly backups, grilled 2026-12-27 (ADR 0006), next is the spec; then feat-022 F6.5 (#53). feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [x] feat-021 F6.4 built (2026-12-27): one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
+- [x] feat-021 F6.4 merged (#59), live `26ec0a2`; built 2026-12-27: one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
 - [x] feat-020 F6.3 merged (#58), live `aa3005f`; built 2026-12-27: one message per Lương with Đã chuyển, Số khác, Bỏ qua lần này, also on the page Hũ; an investment that may repeat a confirmation is held and listed; migration 9
 - [x] feat-025 (2026-12-27): merged (#57) and live: the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
 - [x] feat-018 F6.1 merged (#56), live `de2e705`; built 2026-12-25: page Hũ (start from the latest Lương, opening amounts, six balances, Chưa chuyển), `/hu`; balances computed, never stored; migration 8; review findings fixed (a returned investment now repays Thiết yếu)
@@ -41,8 +41,8 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: after #49, build #51 (payday message) and #52 before the payday of about 24 January 2027; #50, #53, #54, #55 follow. The owner starts the jars on the page Hũ (a Lương is recorded)
-7. Nice to have, not scheduled: nightly encrypted backups (feat-013). Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
+6. F6: #53 (Mục tiêu) after the backups, then #50, #54, #55. Watch the first live investment question
+7. Next: nightly encrypted backups (feat-013), before #53. Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
 
@@ -86,6 +86,7 @@
 - 2026-12-24 (F1 grill, ADR 0004): read-only coach on Telegram; the app does all arithmetic and checks amounts before sending; questions with numbers are no longer saved as entries; Haiku or Sonnet by blind comparison; 100.000đ a month LLM limit, 30 questions a day; answers are not Gợi ý
 - 2026-12-24 (F11 S4 grill): add, rename and hide categories on the web only; hide instead of delete; a rename covers past months; keywords follow the category; Khác is fixed; /xoadulieu returns to the 12 starters ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 - 2026-12-25 (F6 grill, [ADR 0005](docs/adr/0005-hu-la-con-so-tinh-tu-giao-dich.md)): the 6-jar method instead of goals alone; six fixed Hũ with changeable percentages, fed by all Thu nhập, carried over, computed from transactions; saving jars grow only on confirmation or an Đầu tư/Tiết kiệm transaction; Mục tiêu live in Tiết kiệm dài hạn; Ngân sách unchanged
+- 2026-12-27 (feat-013 grill): backups encrypted on the server, private key only with the owner, Cloudflare R2, 30 days, deleted by /xoadulieu, required before a migration once set up; built before F6.5 (ADR 0006)
 
 ## Evidence of Completion (last known)
 

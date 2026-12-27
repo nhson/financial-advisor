@@ -14,10 +14,10 @@ What the product does, grouped by area, with where each item stands today. Evide
 | F1 | AI money coach | ✅ all four slices live `40a1965` (checked over SSH 2026-12-25): question or Nhập tay, answers with checked amounts, every lookup and follow-ups, Sonnet picked in a blind comparison. Voice is P1 | feat-014 to feat-017, #38 |
 | F3 | Manual and receipt entry | 🟡 slice 1 (typed entries, +/- signs) live; photos later | feat-005, feat-006, #10 |
 | F4 | Budgets and alerts | 🟡 slice 1 (budgets, alerts, /chi) live at `78c8366`; slice 2 (daily/weekly Tóm tắt, /tomtat) live at `4775d0c` | feat-007, #16; feat-008, #19 |
-| F6 | Six jars (Hũ), savings goals and payday message | 🟡 grilled 2026-12-25 (`docs/system-design.md` 5.9, ADR 0005), seven tickets; F6.1 (jars with balances on the web and `/hu`) and F6.3 (payday message) live; F6.4 (where an investment belongs) built, not merged | feat-018 to feat-024, #48 |
+| F6 | Six jars (Hũ), savings goals and payday message | 🟡 grilled 2026-12-25 (`docs/system-design.md` 5.9, ADR 0005), seven tickets; F6.1 (jars with balances on the web and `/hu`) and F6.3 (payday message) live; F6.4 (where an investment belongs) live | feat-018 to feat-024, #48 |
 | F7 | Deposit rates and gold | ⛔ | |
 | F8 | Tax helper | ⛔ | |
 | F9 | Scam check | ⛔ | |
 | F10 | Monthly health score | ⛔ | |
 | F11 | Web app beside Telegram (ADR 0003) | 🟡 S1 (look only: /web login, Tổng quan, Giao dịch, Gợi ý, Cài đặt) live `577905f`; S2 manage transactions (page per transaction, Đổi danh mục, kind, Lương question, Xoá, + Thêm Nhập tay) live `e6ae499`; S3 settings (Ngân sách, Tóm tắt, CSV, delete) live `fee794b`; S4 categories (add, rename, icon, hide, show) live `9467d6b` | feat-002, #22; feat-009, #25; feat-010, #29; feat-012, #33 |
-| — | Nightly encrypted backups | ⏸ nice to have (owner, 2026-12-24); until then, copy the live database by hand before a release with a migration | feat-013 |
+| — | Nightly encrypted backups | 🟡 next: grilled 2026-12-27 (`docs/system-design.md` 5.10, ADR 0006), no spec yet; until then, copy the live database by hand before a release with a migration | feat-013 |
