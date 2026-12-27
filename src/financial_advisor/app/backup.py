@@ -8,10 +8,12 @@ so an erase that could not be finished is still known afterwards.
 
 import hashlib
 import logging
+import os
 import re
 import sqlite3
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
@@ -21,7 +23,14 @@ from pathlib import Path
 import pyrage
 
 from financial_advisor.app.budgets import Outbox
-from financial_advisor.db import MIGRATIONS, Database, get_meta, set_meta
+from financial_advisor.db import (
+    MIGRATIONS,
+    Database,
+    delete_meta,
+    get_meta,
+    open_read_only,
+    set_meta,
+)
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.ports import BackupStore, BackupStoreError
 
@@ -32,26 +41,35 @@ KEPT = timedelta(days=30)
 RETRY = timedelta(hours=1)
 ALERT_AFTER = timedelta(days=2)
 REMIND_EVERY = timedelta(days=91)
-RETRY_BEFORE_CHANGE_SECONDS = 300.0
+# Several tries before Coolify gives up on a version that does not get healthy (~2 minutes).
+RETRY_BEFORE_CHANGE_SECONDS = 30.0
 WAIT_FOR_UPLOAD_SECONDS = 20.0  # how long an XOÁ waits for a Sao lưu under way
 
-PREFIX = "financial-advisor/"  # the adapter lists nothing else
-_NAME = re.compile(re.escape(PREFIX) + r"(\d{4}-\d{2}-\d{2})-v\d+(-before-update)?\.db\.age")
+PREFIX = "financial-advisor/"  # of every Sao lưu in the store
+_NAME = re.compile(
+    re.escape(PREFIX) + r"(\d{4}-\d{2}-\d{2})(T\d{6})?-v\d+(-before-update)?\.db\.age"
+)
 
 # meta keys; times are ISO-8601 UTC
 LAST = "backup_last"  # the last good one; also written into each copy, so a file knows its age
-_SINCE = "backup_since"  # when backups were first on, or last started afresh after an erase
-_MADE = "backup_made"  # the store may hold something, even if no upload was ever confirmed
+_SINCE = "backup_since"  # when backups were first on
+_PLACES = "backup_places"  # where Sao lưu may be, one a line, even if none was ever confirmed
 _ERASE = "backup_erase"  # PENDING, then TELL once the store is empty
+_ERASED = "backup_erased"  # when they were last erased
 _ALERTED = "backup_alerted"
 _REMINDED = "backup_reminded"
+_WAITING = "backup_waiting"  # the schema version whose wait for a Sao lưu Son was told about
 PENDING, TELL = "pending", "tell"
 
 ERASED_TEXT = "Các bản Sao lưu cũ đã được xoá hết."
 ERASED_WITH_DATA_TEXT = "Tất cả các bản Sao lưu cũng đã xoá."
 NOT_ERASED_TEXT = (
-    "Nhưng mình chưa xoá được các bản Sao lưu vì không kết nối được với nơi lưu. "
+    "Nhưng mình chưa xoá được các bản Sao lưu ở nơi lưu. "
     "Mình sẽ thử lại mỗi giờ, và báo bạn khi đã xoá hết."
+)
+LEFT_BEHIND_TEXT = (
+    "Các bản Sao lưu ở nơi đang dùng đã xoá. Nhưng nơi lưu cũ {places} có thể vẫn còn bản cũ: "
+    "mình không vào được đó, bạn cần tự xoá."
 )
 OUT_OF_REACH_TEXT = (
     "Nhưng mình chưa xoá được các bản Sao lưu vì cài đặt sao lưu không còn đủ. "
@@ -67,8 +85,9 @@ REMINDER_TEXT = (
     "Các bước nằm trong docs/backups.md."
 )
 WAITING_TEXT = (
-    "⚠️ Phiên bản mới cần đổi cấu trúc dữ liệu, nhưng chưa tạo được Sao lưu nên mình chưa đổi gì "
-    "và tạm ngừng chạy. Dữ liệu vẫn nguyên. Mình tự thử lại vài phút một lần, xong là chạy tiếp."
+    "⚠️ Phiên bản mới cần đổi cấu trúc dữ liệu nhưng chưa tạo được Sao lưu, nên nó chưa chạy và "
+    "chưa đổi gì. Dữ liệu vẫn nguyên. Mình đang tự thử lại; nếu Coolify báo deploy lỗi, "
+    "hãy bấm Redeploy khi nơi lưu hoạt động lại."
 )
 
 
@@ -78,6 +97,7 @@ class BackupSetup:
 
     store: BackupStore | None = None
     public_key: str = ""
+    place: str = ""  # the store's name, as Son knows it
     problems: tuple[str, ...] = ()  # names of the settings missing or wrong
     wait: Callable[[float], None] = time.sleep
 
@@ -97,20 +117,29 @@ class Backups:
     def before_migrations(self) -> None:
         """Return once it is safe to change the database. Without a Sao lưu it is not: Son is
         told once, and this waits, so nothing is served and nothing is changed."""
-        self._clear_temporary()  # a readable copy left by a crash
+        for left in self._temporaries("*"):  # readable copies left by a crash
+            left.unlink(missing_ok=True)
         schema = self.db.schema()
-        if self.setup.store is None or schema in (0, len(MIGRATIONS)):
+        if self.setup.store is None or schema == 0 or schema >= len(MIGRATIONS):
             return
-        told = False
-        while not self._attempt("-before-update"):
-            if not told:
-                try:
-                    self.outbox.send(WAITING_TEXT)
-                    told = True
-                except Exception as exc:  # noqa: BLE001 - tried again with the backup
-                    log.warning("backup message not sent: %s", type(exc).__name__)
+        while not self._attempt(before_update=True):
+            try:
+                self._tell_waiting()
+            except Exception as exc:  # noqa: BLE001 - tried again with the backup
+                log.warning("backup message not sent: %s", type(exc).__name__)
             self.setup.wait(RETRY_BEFORE_CHANGE_SECONDS)
-        self._tried = None
+        with self.db.connect() as conn:
+            delete_meta(conn, _WAITING)
+
+    def _tell_waiting(self) -> None:
+        """Once for each version, however often it is restarted."""
+        version = str(len(MIGRATIONS))
+        with self.db.connect() as conn:
+            if get_meta(conn, _WAITING) == version:
+                return
+        self.outbox.send(WAITING_TEXT)
+        with self.db.connect() as conn:
+            set_meta(conn, _WAITING, version)
 
     # --- every minute -------------------------------------------------------------------------
     def tick(self) -> None:
@@ -132,22 +161,21 @@ class Backups:
         if slot > local:
             slot -= timedelta(days=1)
         with self.db.connect() as conn:
-            last = _time(conn, LAST)
-            if last is None and get_meta(conn, _MADE) == "erased":
-                last = _time(conn, _SINCE)
+            last = _latest(_time(conn, LAST), _time(conn, _ERASED))
         return last is None or last < slot
 
     def _tell(self, now: datetime) -> None:
         """At most what changed: a message that fails to send is sent the next minute."""
         with self.db.connect() as conn:
-            last, since = _time(conn, LAST), _time(conn, _SINCE)
+            last = _time(conn, LAST)
+            good = _latest(last, _time(conn, _SINCE), _time(conn, _ERASED))
             alerted, reminded = _time(conn, _ALERTED), _time(conn, _REMINDED)
             erased = get_meta(conn, _ERASE) == TELL
+            elsewhere = _places(conn)
         if erased:
-            self.outbox.send(ERASED_TEXT)
+            self.outbox.send(_erased_text(ERASED_TEXT, elsewhere - {self.setup.place}))
             with self.db.connect() as conn:
                 conn.execute("DELETE FROM meta WHERE key = ? AND value = ?", (_ERASE, TELL))
-        good = max((t for t in (last, since) if t is not None), default=None)
         if good is None:
             return
         if alerted is None and now - good >= ALERT_AFTER:
@@ -156,7 +184,7 @@ class Backups:
         elif alerted is not None and last is not None and last > alerted:
             self.outbox.send(WORKS_AGAIN_TEXT)
             with self.db.connect() as conn:
-                conn.execute("DELETE FROM meta WHERE key = ?", (_ALERTED,))
+                delete_meta(conn, _ALERTED)
         if self.setup.store is None or last is None:
             return
         if reminded is None:
@@ -170,45 +198,55 @@ class Backups:
             set_meta(conn, key, at.isoformat())
 
     # --- making one ---------------------------------------------------------------------------
-    def _attempt(self, suffix: str = "") -> bool:
-        """Finish a pending erase, else make a Sao lưu; before a change, both. False if it failed,
-        which is logged and tried again."""
+    def _attempt(self, *, before_update: bool = False) -> bool:
+        """Finish a pending erase, else make a Sao lưu; before an update, both. False if it
+        failed, which is logged and tried again."""
         with self._busy:
             try:
                 with self.db.connect() as conn:
                     pending = get_meta(conn, _ERASE) == PENDING
                 if pending:
                     self._erase(TELL)
-                if suffix or not pending:
-                    self._make(suffix)
+                if before_update or not pending:
+                    self._make(before_update)
             except Exception as exc:  # noqa: BLE001 - disk, database or store: all retried
-                reason = str(exc) if isinstance(exc, BackupStoreError) else type(exc).__name__
-                log.warning("backup failed: %s", reason)
+                log.warning("backup failed: %s", _reason(exc))
                 self._tried = self.clock()
                 return False
             self._tried = None
             return True
 
-    def _make(self, suffix: str) -> None:
+    def _make(self, before_update: bool) -> None:
         store, now = self._store(), self.clock()
-        today = now.astimezone(VIETNAM).date()
-        name = f"{PREFIX}{today}-v{self.db.schema()}{suffix}.db.age"
-        content = self._locked_copy(now)
+        local, schema = now.astimezone(VIETNAM), self.db.schema()
+        # A name of its own, so that no other database ever replaces a good one. Before an
+        # update one a day is enough: a version that keeps restarting must not pile them up.
+        name = f"{PREFIX}{local:%Y-%m-%dT%H%M%S}-v{schema}.db.age"
+        if before_update:
+            name = f"{PREFIX}{local:%Y-%m-%d}-v{schema}-before-update.db.age"
         with self.db.connect() as conn:
-            set_meta(conn, _MADE, "yes")
+            erased = get_meta(conn, _ERASED)
+            set_meta(conn, _PLACES, "\n".join(sorted(_places(conn) | {self.setup.place})))
+        content = self._locked_copy(now)
         store.put(name, content)
-        stored = {s.name: s for s in store.stored()}
-        found = stored.get(name)
-        if (
-            found is None
-            or found.size != len(content)
-            or found.md5 != hashlib.md5(content, usedforsecurity=False).hexdigest()
-        ):
-            raise BackupStoreError("the upload is not complete")
-        self._remember(LAST, now)
+        try:
+            stored = {s.name: s for s in store.stored()}
+            found = stored.get(name)
+            md5 = hashlib.md5(content, usedforsecurity=False).hexdigest()
+            if found is None or (found.size, found.md5) != (len(content), md5):
+                raise BackupStoreError("the upload is not complete")
+            with self.db.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                # Another process may serve the same database while a new version starts.
+                if get_meta(conn, _ERASE) == PENDING or get_meta(conn, _ERASED) != erased:
+                    raise BackupStoreError("the data was wiped meanwhile")
+                set_meta(conn, LAST, now.isoformat())
+        except Exception:
+            store.delete(name)
+            raise
         for other in stored:
             made = _day(other)
-            if made is not None and today - made > KEPT:
+            if made is not None and local.date() - made > KEPT:
                 try:
                     store.delete(other)
                 except BackupStoreError as exc:  # the new one is good; the next night tries again
@@ -216,9 +254,10 @@ class Backups:
 
     def _locked_copy(self, now: datetime) -> bytes:
         """The database, encrypted. A compacted copy: a plain one keeps deleted text."""
-        copy = self._temporary()
-        self._clear_temporary()
+        tag = uuid.uuid4().hex  # another process may be making one too
+        copy = Path(f"{self.db.path}.backup-tmp-{tag}")
         try:
+            os.close(os.open(copy, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             with self.db.connect() as conn:
                 conn.execute("VACUUM INTO ?", (str(copy),))
             with closing(sqlite3.connect(copy)) as conn, conn:
@@ -228,14 +267,13 @@ class Backups:
             recipient = pyrage.x25519.Recipient.from_str(self.setup.public_key)
             return pyrage.encrypt(copy.read_bytes(), [recipient])
         finally:
-            self._clear_temporary()
+            for path in self._temporaries(tag):
+                path.unlink(missing_ok=True)
 
-    def _temporary(self) -> Path:
-        return Path(self.db.path + ".backup-tmp")
-
-    def _clear_temporary(self) -> None:
-        for path in (self._temporary(), Path(f"{self._temporary()}-journal")):
-            path.unlink(missing_ok=True)
+    def _temporaries(self, tag: str) -> list[Path]:
+        """The readable copies, with their journals."""
+        database = Path(self.db.path)
+        return list(database.parent.glob(f"{database.name}.backup-tmp-{tag}*"))
 
     def _store(self) -> BackupStore:
         if self.setup.store is None:
@@ -245,7 +283,7 @@ class Backups:
     # --- erasing them all ---------------------------------------------------------------------
     def data_wiped(self, conn: sqlite3.Connection) -> None:
         """Inside the wipe's transaction: from here on every Sao lưu has to go."""
-        if self.setup.store is not None or get_meta(conn, _MADE) == "yes":
+        if self.setup.store is not None or _places(conn):
             set_meta(conn, _ERASE, PENDING)
 
     def erase_after_wipe(self) -> str | None:
@@ -259,13 +297,14 @@ class Backups:
             return NOT_ERASED_TEXT
         try:
             self._erase(None)
-        except BackupStoreError as exc:
-            log.warning("backups not erased: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - the data is gone, and Son must hear that
+            log.warning("backups not erased: %s", _reason(exc))
             self._tried = self.clock()
             return NOT_ERASED_TEXT
         finally:
             self._busy.release()
-        return ERASED_WITH_DATA_TEXT
+        with self.db.connect() as conn:
+            return _erased_text(ERASED_WITH_DATA_TEXT, _places(conn))
 
     def _erase(self, then: str | None) -> None:
         """Delete every Sao lưu and start afresh; ``then`` TELL leaves a message for Son."""
@@ -276,9 +315,10 @@ class Backups:
         if any(_day(s.name) is not None for s in store.stored()):
             raise BackupStoreError("some backups are still there")
         with self.db.connect() as conn:
-            conn.execute("DELETE FROM meta WHERE key IN (?, ?)", (_ERASE, LAST))
-            set_meta(conn, _MADE, "erased")
-            set_meta(conn, _SINCE, self.clock().isoformat())
+            delete_meta(conn, _ERASE)
+            delete_meta(conn, LAST)
+            set_meta(conn, _PLACES, "\n".join(sorted(_places(conn) - {self.setup.place})))
+            set_meta(conn, _ERASED, self.clock().isoformat())
             if then is not None:
                 set_meta(conn, _ERASE, then)
 
@@ -300,7 +340,7 @@ class Backups:
 def integrity_problem(path: Path) -> str | None:
     """What SQLite finds wrong with a database file, which it only reads; None when it is whole."""
     try:
-        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(open_read_only(path)) as conn:
             result = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
     except sqlite3.Error as exc:
         return str(exc)
@@ -316,3 +356,23 @@ def _day(name: str) -> date | None:
 def _time(conn: sqlite3.Connection, key: str) -> datetime | None:
     value = get_meta(conn, key)
     return None if value is None else datetime.fromisoformat(value)
+
+
+def _latest(*times: datetime | None) -> datetime | None:
+    return max((t for t in times if t is not None), default=None)
+
+
+def _places(conn: sqlite3.Connection) -> set[str]:
+    return set((get_meta(conn, _PLACES) or "").split("\n")) - {""}
+
+
+def _erased_text(text: str, elsewhere: set[str]) -> str:
+    """``text``, unless an earlier store may still hold some."""
+    if not elsewhere:
+        return text
+    return LEFT_BEHIND_TEXT.format(places=", ".join(sorted(elsewhere)))
+
+
+def _reason(exc: Exception) -> str:
+    """For the log: only the store's own errors are known to hold nothing private."""
+    return str(exc) if isinstance(exc, BackupStoreError) else type(exc).__name__

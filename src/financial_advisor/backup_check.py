@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from financial_advisor.app.backup import LAST, integrity_problem
-from financial_advisor.db import MIGRATIONS, get_meta
+from financial_advisor.db import MIGRATIONS, get_meta, open_read_only
 from financial_advisor.domain.ledger import VIETNAM
 
 
@@ -24,8 +24,7 @@ def check_backup(path: Path) -> tuple[bool, str]:
     if (problem := integrity_problem(path)) is not None:
         return False, f"NOT usable: {problem}"
     try:
-        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as conn:
-            conn.row_factory = sqlite3.Row
+        with closing(open_read_only(path)) as conn:
             schema = int(conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0])
             made = get_meta(conn, LAST)
             tables = [

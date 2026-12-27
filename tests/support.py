@@ -409,9 +409,12 @@ def old_database(path: Path) -> None:
 
 
 def make_harness(
-    tmp_path: Path, backup: BackupSetup | None = None, clock: Clock | None = None
+    tmp_path: Path,
+    backup: BackupSetup | None = None,
+    clock: Clock | None = None,
+    messenger: FakeMessenger | None = None,
 ) -> Harness:
-    messenger = FakeMessenger()
+    messenger = messenger or FakeMessenger()
     api = FakeSepayApi()
     classifier = FakeClassifier()
     parser = FakeEntryParser()

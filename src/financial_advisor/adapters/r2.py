@@ -10,7 +10,6 @@ from xml.etree import ElementTree
 
 import httpx
 
-from financial_advisor.app.backup import PREFIX
 from financial_advisor.ports import BackupStoreError, StoredBackup
 
 REGION = "auto"  # R2's only region
@@ -57,6 +56,7 @@ class R2Store:
         bucket: str,
         key_id: str,
         secret: str,
+        prefix: str,
         *,
         http: httpx.Client | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -65,6 +65,7 @@ class R2Store:
         self._bucket = bucket
         self._key_id = key_id
         self._secret = secret
+        self._prefix = prefix
         self._http = http or httpx.Client(timeout=30)
         self._now = now
 
@@ -74,7 +75,7 @@ class R2Store:
 
     def stored(self) -> list[StoredBackup]:
         found: list[StoredBackup] = []
-        params = {"list-type": "2", "prefix": PREFIX}
+        params = {"list-type": "2", "prefix": self._prefix}
         while True:
             response = self._send("GET", "", params)
             try:

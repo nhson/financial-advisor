@@ -41,7 +41,7 @@ Redeploy. Within a few minutes Cài đặt on the web shows the first Sao lưu. 
 
 - A Sao lưu every night at 03:00, kept 30 days. A missed one is made up; a failed one is tried again every hour.
 - One Telegram message after 2 days without a good one, and one when it works again.
-- Before a release that changes the database it makes one first (`…-before-update.db.age`). If that fails, the bot changes nothing, serves nothing, says so in Telegram and tries again every 5 minutes. To skip the backup on purpose, remove the five settings in Coolify and redeploy.
+- Before a release that changes the database it makes one first (`…-before-update.db.age`). If that fails, the new version changes nothing, tells you once in Telegram and tries again every 30 seconds. After about 2 minutes Coolify may give up on the new version; the old one then keeps running if Coolify had not stopped it yet. Click Redeploy once R2 works again. To skip the backup on purpose, remove the five settings in Coolify first.
 - `/xoadulieu` erases them all.
 
 ## Try a restore (now, then every 3 months)
@@ -67,19 +67,35 @@ Redeploy. Within a few minutes Cài đặt on the web shows the first Sao lưu. 
 ## Restore for real
 
 1. Do steps 1 to 3 above. Keep `~/restored.db`.
-2. **If the server is lost:** set the bot up again with [deploy.md](deploy.md), but do not start it yet. These are not in a Sao lưu and must be entered again: all environment variables and `linked_accounts.toml`.
-3. Stop the app in Coolify. Nothing may write to the database while it is replaced.
-4. Copy the file to the server and put it in the data volume. The old database is kept beside it:
+2. **If the server is lost:** set the bot up again with [deploy.md](deploy.md). These are not in a Sao lưu and must be entered again: all environment variables and `linked_accounts.toml`. On the new server the app and the volume have other names: replace `uvtbo9rsz0mzimvkuwhazvly` below (`docker volume ls` shows the new one).
+3. **If you are undoing a bad release:** first choose the previous version in Coolify, so that it is the one that starts in step 6. The bad version would change the restored database again.
+4. Stop the app in Coolify. Nothing may write to the database while it is replaced.
+5. On the Mac, copy the file to a private folder on the server, then replace the database. The commands stop at the first problem, and refuse while the app runs. The old database is kept in the volume, in a folder named `replaced-` and a number.
 
    ```sh
-   scp ~/restored.db crm-vps:/tmp/restored.db
-   ssh crm-vps
-   V=$(docker volume inspect -f '{{.Mountpoint}}' uvtbo9rsz0mzimvkuwhazvly-financial-advisor-data)
-   mkdir "$V/replaced" && mv "$V"/financial-advisor.db* "$V/replaced/"
-   install -o 10001 -g 999 -m 600 /tmp/restored.db "$V/financial-advisor.db"
-   rm /tmp/restored.db
+   ssh crm-vps 'mkdir -p -m 700 ~/restore'
+   scp ~/restored.db crm-vps:restore/restored.db
+   ssh crm-vps 'bash -s' <<'EOF'
+   set -eu
+   APP=uvtbo9rsz0mzimvkuwhazvly
+   NEW="$HOME/restore/restored.db"
+   test -s "$NEW"
+   RUNNING=$(docker ps -q -f "name=$APP")
+   test -z "$RUNNING"
+   V=$(docker volume inspect -f '{{.Mountpoint}}' "$APP-financial-advisor-data")
+   test -n "$V" && test -d "$V"
+   OLD=$(mktemp -d "$V/replaced-XXXXXXXX")
+   for f in "$V"/financial-advisor.db "$V"/financial-advisor.db-wal "$V"/financial-advisor.db-shm; do
+     if [ -e "$f" ]; then mv "$f" "$OLD/"; fi
+   done
+   cp "$NEW" "$V/financial-advisor.db"
+   chmod 600 "$V/financial-advisor.db"
+   chown 10001:999 "$V/financial-advisor.db"
+   rm "$NEW"
+   echo "Restored. The old database is in $OLD"
+   EOF
    ```
 
-   On a new server the volume has another name: `docker volume ls`. If there is no old database, skip the `mkdir` line.
-5. Start the app. Within an hour it fetches every bank transaction since the Sao lưu (up to 90 days) and reports them. Nhập tay, corrections and answers made after the Sao lưu are lost.
-6. Check `/hu` and Giao dịch, then delete `$V/replaced` on the server and `~/restored.db` and `~/backup-key.txt` on the Mac.
+   If it does not end with `Restored`, do not start the app: ask for help first.
+6. Start the app. Within an hour it fetches every bank transaction since the Sao lưu (up to 90 days) and reports them. Nhập tay, corrections and answers made after the Sao lưu are lost.
+7. Check `/hu` and Giao dịch. Then delete the `replaced-…` folder on the server, and `~/restored.db` and `~/backup-key.txt` on the Mac.

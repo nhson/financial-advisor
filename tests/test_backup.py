@@ -6,6 +6,8 @@ backup loop.
 
 import hashlib
 import sqlite3
+import subprocess
+import textwrap
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -15,7 +17,7 @@ from pathlib import Path
 import pyrage
 import pytest
 from pyrage import x25519
-from support import Harness, make_harness, old_database
+from support import FakeMessenger, Harness, make_harness, old_database
 
 from financial_advisor.app.backup import BackupSetup
 from financial_advisor.backup_check import check_backup
@@ -90,6 +92,7 @@ class Backed:
 
 
 def setup_with(store: FakeStore, key: x25519.Identity, **more: object) -> BackupSetup:
+    more = {"place": "old-bucket"} | more
     return BackupSetup(store=store, public_key=str(key.to_public()), **more)  # type: ignore[arg-type]
 
 
@@ -176,20 +179,56 @@ def test_a_cut_off_upload_does_not_count(b: Backed) -> None:
     assert "11:00 19/12/2026" in b.status()
 
 
-def test_a_damaged_database_is_not_stored(b: Backed, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("financial_advisor.app.backup.integrity_problem", lambda path: "damaged")
+def test_a_damaged_database_is_not_stored(b: Backed) -> None:
+    for i in range(60):
+        b.h.say(f"bún bò số {i} ngon 60k")
+    with sqlite3.connect(b.path / "app.db") as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+        page = conn.execute(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'transactions'"
+        ).fetchone()[0]
+    conn.close()
+    with (b.path / "app.db").open("r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(b"\x00" * size)
     b.night()
     assert b.store.backups() == []
     assert not list(b.path.glob("*backup*"))
 
 
 def test_a_copy_left_by_a_crash_is_removed_at_the_next_start(b: Backed) -> None:
-    left = b.path / "app.db.backup-tmp"
+    left = b.path / "app.db.backup-tmp-1"
     left.write_bytes(b"readable")
-    journal = b.path / "app.db.backup-tmp-journal"
+    journal = b.path / "app.db.backup-tmp-1-journal"
     journal.write_bytes(b"readable")
     b.h.app.setup()
     assert not left.exists() and not journal.exists()
+
+
+def test_the_copy_is_private_while_it_exists(b: Backed) -> None:
+    modes: list[int] = []
+    real = sqlite3.connect
+
+    def spy(path: object, *args: object, **more: object) -> sqlite3.Connection:
+        modes.extend(p.stat().st_mode & 0o777 for p in b.path.glob("*backup-tmp*"))
+        return real(path, *args, **more)  # type: ignore[call-overload,no-any-return]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sqlite3, "connect", spy)
+        b.night()
+    assert modes and set(modes) == {0o600}
+
+
+def test_another_database_never_replaces_a_good_one(b: Backed, tmp_path: Path) -> None:
+    b.h.bank()
+    b.night()
+    (first,) = b.store.backups()
+    good = b.store.objects[first]
+    (tmp_path / "empty").mkdir()
+    b.h.clock.advance(hours=1)
+    make_harness(tmp_path / "empty", setup_with(b.store, b.key), b.h.clock).app.run_backup()
+    assert len(b.store.backups()) == 2 and b.store.objects[first] == good
 
 
 # --- keeping ------------------------------------------------------------------------------------
@@ -268,6 +307,56 @@ def test_a_backup_under_way_during_a_wipe_does_not_survive(b: Backed) -> None:
     wiping.join(10)
     b.night(minutes=1)
     assert b.store.backups() == []
+
+
+def test_a_wipe_by_another_process_during_an_upload(b: Backed) -> None:
+    """While a new version starts, the old one may still be running on the same database."""
+    b.night()
+    other = make_harness(b.path, setup_with(b.store, b.key), b.h.clock)
+    other._update_id = 100
+
+    def wipe_there() -> None:
+        b.store.on_put = lambda: None
+        other.say("/xoadulieu")
+        other.say("XOÁ")
+
+    b.store.on_put = wipe_there
+    b.night(days=1)
+    assert "các bản Sao lưu cũng đã xoá" in other.messenger.last().text
+    assert b.store.backups() == []
+
+
+def test_a_wipe_names_an_earlier_place_it_cannot_reach(b: Backed) -> None:
+    b.night()
+    moved = make_harness(b.path, setup_with(FakeStore(), b.key, place="new-bucket"), b.h.clock)
+    moved._update_id = 100
+    moved.clock.advance(days=1)
+    moved.app.run_backup()
+    moved.say("/xoadulieu")
+    moved.say("XOÁ")
+    answer = moved.messenger.last().text
+    assert "Tất cả" not in answer and "old-bucket" in answer
+
+
+def test_a_wipe_is_answered_whatever_goes_wrong(b: Backed) -> None:
+    b.night()
+
+    def broken() -> list[StoredBackup]:
+        raise OSError("disk")
+
+    b.store.stored = broken  # type: ignore[method-assign]
+    assert "chưa xoá được các bản Sao lưu" in b.wipe()
+
+
+def test_a_restored_first_one_knows_that_backups_exist(b: Backed, tmp_path: Path) -> None:
+    b.night()
+    (tmp_path / "new").mkdir()
+    b.opened(tmp_path / "new" / "app.db")
+    restored = make_harness(tmp_path / "new", clock=b.h.clock)
+    restored._update_id = 100
+    restored.say("/xoadulieu")
+    restored.say("XOÁ")
+    assert "chưa xoá được các bản Sao lưu" in restored.messenger.last().text
 
 
 def test_a_wipe_after_the_settings_are_gone_says_they_are_out_of_reach(
@@ -386,7 +475,7 @@ def test_no_change_and_one_message_until_the_backup_succeeds(tmp_path: Path) -> 
         conn = sqlite3.connect(tmp_path / "app.db")
         schemas.append(conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0])
         conn.close()
-        assert 60 <= seconds <= 600
+        assert seconds <= 60  # several tries before a deployment gives up
         store.down = len(schemas) < 3
 
     h, _ = upgrade(tmp_path, store, wait=wait)
@@ -405,6 +494,36 @@ def test_starting_again_and_again_does_not_pile_up_copies(tmp_path: Path) -> Non
         folder.mkdir()
         upgrade(folder, store)
     assert store.puts == 3 and len(store.backups()) == 1
+
+
+def test_restarts_while_waiting_do_not_repeat_the_message(tmp_path: Path) -> None:
+    class Stopped(Exception):
+        pass
+
+    def killed(seconds: float) -> None:
+        raise Stopped
+
+    store = FakeStore()
+    store.down = True
+    old_database(tmp_path / "app.db")
+    setup = setup_with(store, x25519.Identity.generate(), wait=killed)
+    told: list[str] = []
+    for _ in range(3):
+        messenger = FakeMessenger()
+        with pytest.raises(Stopped):
+            make_harness(tmp_path, setup, messenger=messenger)
+        told += messenger.texts()
+    assert len(told) == 1
+
+
+def test_an_older_version_starts_on_a_newer_database(b: Backed) -> None:
+    b.night()
+    with sqlite3.connect(b.path / "app.db") as conn:
+        conn.execute("INSERT INTO schema_version (version) VALUES (99)")
+    conn.close()
+    puts, b.store.down = b.store.puts, True
+    make_harness(b.path, setup_with(b.store, b.key), b.h.clock)
+    assert b.store.puts == puts
 
 
 def test_a_pending_erase_comes_before_the_backup(b: Backed, tmp_path: Path) -> None:
@@ -473,12 +592,16 @@ def bank_tx(at: datetime, name: str) -> BankTransaction:
     )
 
 
+@pytest.mark.parametrize("before_any_reconciliation", [False, True])
 def test_a_restored_older_one_fetches_every_bank_transaction_since(
-    b: Backed, tmp_path: Path
+    b: Backed, tmp_path: Path, before_any_reconciliation: bool
 ) -> None:
     h = b.h
-    h.app.reconcile()  # the first one is the 90-day backfill
-    h.app.reconcile()
+    h.app.reconcile()  # the 90-day backfill
+    if before_any_reconciliation:  # as the release before this one leaves the database
+        with sqlite3.connect(b.path / "app.db") as conn:
+            conn.execute("DELETE FROM meta WHERE key = 'reconciled_at'")
+        conn.close()
     b.night()
     made = h.clock.now
     (tmp_path / "new").mkdir()
@@ -514,3 +637,42 @@ def test_a_failed_reconciliation_does_not_move_the_mark(h: Harness) -> None:
     h.app.reconcile()
     since, until = h.api.calls[-1]
     assert until - since == timedelta(days=90)
+
+
+@pytest.mark.parametrize("earlier_restore", [False, True])
+def test_the_restore_commands_in_the_guide(tmp_path: Path, earlier_restore: bool) -> None:
+    """Run as written, but for the volume's place, the running app and the file's owner."""
+    guide = (Path(__file__).parents[1] / "docs" / "backups.md").read_text()
+    block = textwrap.dedent(guide.split("<<'EOF'\n", 1)[1].split("   EOF\n", 1)[0])
+    home, volume, tools = tmp_path / "home", tmp_path / "volume", tmp_path / "bin"
+    for folder in (home / "restore", volume, tools):
+        folder.mkdir(parents=True)
+    (tools / "docker").write_text(f'#!/bin/sh\n[ "$1" = volume ] && echo "{volume}"; true\n')
+    (tools / "chown").write_text("#!/bin/sh\ntrue\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    names = ("financial-advisor.db", "financial-advisor.db-wal", "financial-advisor.db-shm")
+    for name in names:
+        (volume / name).write_text("old " + name)
+    (volume / "test-mode.db").write_text("test")
+    if earlier_restore:
+        (volume / "replaced").mkdir()
+    (home / "restore" / "restored.db").write_text("new")
+
+    def run() -> int:
+        env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(home)}
+        return subprocess.run(["bash", "-s"], input=block, text=True, env=env).returncode
+
+    assert run() == 0
+    assert (volume / names[0]).read_text() == "new"
+    assert (volume / names[0]).stat().st_mode & 0o777 == 0o600
+    assert not (volume / names[1]).exists() and not (volume / names[2]).exists()
+    (kept,) = volume.glob("replaced-*")
+    assert {p.name: p.read_text() for p in kept.iterdir()} == {n: "old " + n for n in names}
+    assert not (home / "restore" / "restored.db").exists()
+    assert run() != 0  # nothing to restore any more: the database stays as it is
+    assert (volume / names[0]).read_text() == "new"
+    (home / "restore" / "restored.db").write_text("newer")
+    (tools / "docker").write_text("#!/bin/sh\necho running\n")
+    assert run() != 0  # the app still runs
+    assert (volume / names[0]).read_text() == "new"

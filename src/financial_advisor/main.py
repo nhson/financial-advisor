@@ -21,7 +21,7 @@ from financial_advisor.adapters.openrouter import (
 from financial_advisor.adapters.r2 import R2Store
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import BOT_COMMANDS, TelegramMessenger
-from financial_advisor.app.backup import BackupSetup
+from financial_advisor.app.backup import PREFIX, BackupSetup
 from financial_advisor.app.service import App
 from financial_advisor.app.web import build_asgi
 from financial_advisor.backup_check import check_backup
@@ -44,9 +44,14 @@ def _backup_setup(settings: BackupSettings) -> BackupSetup:
     if not settings.complete:
         return BackupSetup(problems=settings.problems)
     store = R2Store(
-        settings.endpoint, settings.bucket, settings.access_key_id, settings.secret_access_key
+        settings.endpoint,
+        settings.bucket,
+        settings.access_key_id,
+        settings.secret_access_key,
+        PREFIX,
     )
-    return BackupSetup(store, settings.public_key)
+    place = f"{settings.bucket} ({settings.endpoint.removeprefix('https://')})"
+    return BackupSetup(store, settings.public_key, place)
 
 
 def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:

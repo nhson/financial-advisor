@@ -271,8 +271,10 @@ Grilled 2026-12-27, spec #61. Built: `app/backup.py` (`Backups`), `adapters/r2.p
 - **Not set up yet:** without the R2 settings the bot runs as usual, Cài đặt says "Sao lưu: chưa bật", and the rule about migrations does not apply.
 - **Restore:** written steps, no button: download the latest file, open it on the Mac with the private key, run a check command that shows its date and row counts, copy it to the server. One real restore before the feature counts as done.
 
-- **Implementation:** its own thread, so a slow R2 never holds up transaction messages. The copy is made with `VACUUM INTO`: a plain SQLite copy keeps the text of deleted rows. The bucket's listing says what exists; names carry the Vietnam date and the schema version, and only names the bot itself would give are ever deleted. State lives in `meta`, which a wipe leaves alone: the last good one (also written into each copy), a pending erase, and what Son was told. No migration.
-- **Before a migration** `App.setup` waits: one Telegram message, a retry every 5 minutes, nothing served meanwhile.
+- **Implementation:** its own thread, so a slow R2 never holds up transaction messages. The copy is made with `VACUUM INTO`: a plain SQLite copy keeps the text of deleted rows. The bucket's listing says what exists; names carry the Vietnam time and the schema version, so no other database replaces a good one, and only names the bot itself would give are ever deleted. State lives in `meta`, which a wipe leaves alone: the last good one (also written into each copy), a pending erase, and what Son was told. No migration.
+- **Before a migration** `App.setup` waits: one Telegram message for that version, a retry every 30 seconds, nothing served meanwhile. The health check stays red, so Coolify may drop the new version after about 2 minutes and keep the old one (from its documentation, not tried live); then a Redeploy is needed.
+- **Two processes on one database** (a deploy's overlap): each makes its own temporary copy, and an upload is deleted again if the data was wiped meanwhile.
+- **Another bucket later:** the bot remembers where Sao lưu were put, and a wipe names a place it can no longer reach.
 - **Some settings missing or wrong:** backups are off and Cài đặt names the variables, never their values.
 - **Reconciliation** now reaches from 48 hours before its last success (at most 90 days), so a long outage or a restored Sao lưu leaves no gap.
 - **Key type:** classic X25519 (`age-keygen -pq=false`). The current `age` tool makes a post-quantum key by default, which the released `pyrage` 1.4.0 cannot encrypt to.
@@ -399,7 +401,7 @@ Migrations: numbered SQL files applied at start-up, recorded in a `schema_versio
 - **Deploy:** Docker Compose (app + Caddy) on the VPS; deploy is `git pull && docker compose up -d --build`, run by Son. No auto-deploy in the MVP.
 - **Backups:** section 5.10 and [backups.md](backups.md).
 - **Health:** `/healthz` checks the database and the age of the last processed job. External uptime ping (free tier) alerts if it is down.
-- **Self-alerts to Son (Telegram, not silenced):** job failed 5 times, unknown account in a webhook, reconciliation found missed transactions, price fetcher stale for more than 48 h, LLM spend at 80% of cap.
+- **Self-alerts to Son (Telegram, not silenced):** job failed 5 times, unknown account in a webhook, reconciliation found missed transactions, price fetcher stale for more than 48 h, LLM spend at 80% of cap, no good Sao lưu for 2 days, a new version waiting for its Sao lưu.
 - **Logs:** structured JSON to stdout, rotated by Docker; never log raw payloads or account numbers.
 
 ## 9. Schedules (Vietnam time)

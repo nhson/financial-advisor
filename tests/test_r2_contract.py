@@ -65,6 +65,7 @@ def store(server: Server) -> R2Store:
         "backups",
         "key-id",
         "very-secret",
+        "financial-advisor/",
         http=httpx.Client(transport=httpx.MockTransport(server)),
         now=lambda: NOW,
     )
@@ -142,7 +143,14 @@ def test_a_network_error_is_an_error() -> None:
     def broken(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("slow")
 
-    r2 = R2Store(ENDPOINT, "b", "k", "s", http=httpx.Client(transport=httpx.MockTransport(broken)))
+    r2 = R2Store(
+        ENDPOINT,
+        "b",
+        "k",
+        "s",
+        "financial-advisor/",
+        http=httpx.Client(transport=httpx.MockTransport(broken)),
+    )
     with pytest.raises(BackupStoreError, match="ConnectTimeout"):
         r2.delete("financial-advisor/a")
 
@@ -190,6 +198,9 @@ def test_a_missing_one_is_named(good: dict[str, str], name: str) -> None:
         ("BACKUP_AGE_PUBLIC_KEY", "age1pq1" + "q" * 1900),  # what age-keygen makes by default
         ("BACKUP_R2_ENDPOINT", "http://account.r2.cloudflarestorage.com"),
         ("BACKUP_R2_ENDPOINT", ENDPOINT + "/other"),
+        ("BACKUP_R2_ENDPOINT", "https://[abc"),
+        ("BACKUP_R2_ENDPOINT", "https://a.com:xx"),
+        ("BACKUP_R2_ENDPOINT", "https://me:pass@a.com"),
     ],
 )
 def test_a_wrong_one_is_named_by_name_only(good: dict[str, str], name: str, value: str) -> None:

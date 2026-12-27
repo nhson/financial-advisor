@@ -1424,7 +1424,8 @@ class App:
             return
         now = self.clock()
         with self.db.connect() as conn:
-            last = get_meta(conn, RECONCILED)
+            # A database from before RECONCILED was kept still knows when its history began.
+            last = get_meta(conn, RECONCILED) or get_meta(conn, "backfill_done")
         window = RECONCILE_WINDOW
         if last is not None:
             window += max(timedelta(0), now - datetime.fromisoformat(last))

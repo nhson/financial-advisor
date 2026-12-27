@@ -1,11 +1,11 @@
 """Settings from environment variables, and linked accounts from a TOML file."""
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pyrage
 
@@ -99,11 +99,12 @@ def load_backup_settings(env: Mapping[str, str]) -> BackupSettings:
         return BackupSettings()
     problems = {name for name, value in zip(names, values, strict=True) if not value}
     if endpoint:
-        url = urlsplit(endpoint)
         # Cloudflare also shows the address with the bucket behind it.
-        if url.scheme != "https" or not url.netloc or url.path.strip("/") not in ("", bucket):
+        address = endpoint.rstrip("/").removesuffix(f"/{bucket}" if bucket else "")
+        if re.fullmatch(r"https://[A-Za-z0-9.-]+", address):
+            endpoint = address
+        else:
             problems.add("BACKUP_R2_ENDPOINT")
-        endpoint = f"https://{url.netloc}"
     if public_key:
         try:
             pyrage.x25519.Recipient.from_str(public_key)
