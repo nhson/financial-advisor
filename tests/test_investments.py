@@ -352,6 +352,117 @@ def test_money_back_that_cancels_it_ends_the_question(started: Harness) -> None:
     adds_up(h)
 
 
+def refund(h: Harness, amount: int) -> None:
+    h.clock.advance(minutes=1)
+    back = h.bank(transferType="in", transferAmount=amount, content="HOAN LAI")
+    h.tap(back, "Hoàn tiền")
+    h.tap(back, "Đầu tư/Tiết kiệm")
+
+
+@pytest.mark.parametrize(
+    ("label", "long_term", "freedom"),
+    [(ALREADY, 2_000_000, 2_000_000), (LONG_TERM, 2_300_000, 2_000_000)],
+)
+def test_an_answer_after_some_money_back_is_about_the_rest(
+    started: Harness, label: str, long_term: int, freedom: int
+) -> None:
+    h = started
+    confirmed(h)
+    invest(h, 500_000)
+    refund(h, 200_000)
+    (question,) = tick(h)
+    assert "300.000đ" in question.text
+    h.tap(question, label)
+    assert (left(h)[LONG_TERM], left(h)[FREEDOM]) == (long_term, freedom)
+    assert waiting(h) == NOTHING
+    adds_up(h)
+
+
+def test_answering_one_leaves_what_the_other_question_asks(started: Harness) -> None:
+    h = started
+    confirmed(h)
+    invest(h, 300_000)
+    h.clock.advance(minutes=1)
+    invest(h, 500_000)
+    refund(h, 200_000)
+    first, second = tick(h)
+    assert "300.000đ" in first.text and "300.000đ" in second.text
+    h.tap(second, ALREADY)
+    tick(h)
+    assert shown(h, first) == first
+    adds_up(h)
+
+
+def test_money_back_leaves_the_jar_it_was_put_in(started: Harness) -> None:
+    h = started
+    invest(h, 700_000)
+    h.clock.advance(minutes=1)
+    book(h, 1_000_000)
+    (question,) = tick(h)
+    h.tap(question, LONG_TERM)
+    refund(h, 400_000)  # the latest one
+    assert (left(h)[LONG_TERM], left(h)[FREEDOM]) == (600_000, 700_000)
+    refund(h, 700_000)  # exactly the other one
+    assert (left(h)[LONG_TERM], left(h)[FREEDOM]) == (600_000, 0)
+    assert waiting(h) == {LONG_TERM: 1_400_000, FREEDOM: 2_000_000}
+    adds_up(h)
+
+
+@pytest.mark.parametrize(
+    ("typed_place", "copy_place", "long_term", "freedom"),
+    [
+        (ALREADY, FREEDOM, 2_000_000, 2_500_000),  # what he said about the copy stands
+        (LONG_TERM, ALREADY, 2_500_000, 2_000_000),  # counted already: by the typed one
+        (LONG_TERM, FREEDOM, 2_000_000, 2_500_000),
+    ],
+)
+def test_deleting_the_typed_one_when_both_were_answered(
+    started: Harness, typed_place: str, copy_place: str, long_term: int, freedom: int
+) -> None:
+    h = started
+    confirmed(h)
+    h.classifier.answer = "Đầu tư/Tiết kiệm"
+    say(h, "nap TCBS 500k")
+    (question,) = tick(h)
+    h.tap(question, typed_place)
+    h.clock.advance(minutes=1)
+    copy = invest(h, 500_000)
+    (question,) = tick(h)
+    h.tap(question, copy_place)
+
+    h.tap(copy, "Xoá khoản nhập tay")
+
+    assert (left(h)[LONG_TERM], left(h)[FREEDOM]) == (long_term, freedom)
+    assert held(h) == ""
+    adds_up(h)
+
+
+def test_a_confirmation_that_is_used_up_asks_no_more(started: Harness) -> None:
+    h = started
+    confirmed(h)  # 4 triệu
+    invest(h, 3_500_000)
+    (first,) = tick(h)
+    h.clock.advance(minutes=1)
+    invest(h, 700_000)
+    (second,) = tick(h)
+    h.tap(first, ALREADY)
+    assert tick(h) == []  # 500.000đ of it is still unmatched
+    assert labels(shown(h, second)) == [ALREADY, LONG_TERM, FREEDOM]
+    h.clock.advance(minutes=1)
+    invest(h, 500_000)
+    (third,) = tick(h)
+    h.tap(third, ALREADY)
+
+    assert tick(h) == []  # nothing left to repeat: 700.000đ counts by itself
+    assert not shown(h, second).keyboard
+    assert "đã tính vào hũ Tự do tài chính" in shown(h, second).text
+    assert left(h)[FREEDOM] == 2_700_000 and held(h) == ""
+    adds_up(h)
+    invest(h, 100_000)
+    assert tick(h) == []
+    assert left(h)[FREEDOM] == 2_800_000
+
+
 # --- the wipe and the upgrade -------------------------------------------------------------------
 
 

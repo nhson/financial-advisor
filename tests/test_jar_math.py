@@ -12,6 +12,7 @@ from financial_advisor.domain.categorise import STARTER_CATEGORIES
 from financial_advisor.domain.jars import (
     STARTER_JARS,
     Answer,
+    Balances,
     Event,
     Held,
     Income,
@@ -262,3 +263,23 @@ def test_a_savings_book_waits_for_its_jar_and_then_fills_it() -> None:
 )
 def test_which_memos_name_a_savings_book(memo: str, expected: bool) -> None:
     assert names_savings_book(memo) is expected
+
+
+def test_an_answer_does_not_move_a_refund_between_two_of_the_same_moment() -> None:
+    def state(place: Place | None) -> Balances:
+        book = PutIn(
+            day(2),
+            F,
+            1_000_000,
+            tx_id=2,
+            savings_book=True,
+            place=place,
+            placed_at=day(9) if place else None,
+        )
+        other = PutIn(day(2), F, 2_600_000, tx_id=4)
+        return balances(Openings(), [SALARY, book, other, PutIn(day(3), F, -2_900_000, tx_id=5)])
+
+    assert state(None).held == [Held(2, 700_000, may_repeat=False)]
+    assert state(None).left[F] == 0
+    placed = state(Place.LONG_TERM)
+    assert (placed.left[L], placed.left[F]) == (700_000, 0)

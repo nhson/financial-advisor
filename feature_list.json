@@ -209,7 +209,7 @@
         "feat-020"
       ],
       "status": "done",
-      "evidence": "2026-12-27: all ./init.sh checks green, 899 tests (tests/test_investments.py: when it asks, each answer on Telegram and the web, a confirmation after the question, repeats, later moves, deletion, the bank's copy, money back, wipe, upgrade from schema 9; tests/test_jar_math.py: placed investments by hand); browser-checked at 390 and 320 px, light and dark. Not merged or deployed yet."
+      "evidence": "2026-12-27: all ./init.sh checks green, 908 tests (tests/test_investments.py: when it asks, each answer on Telegram and the web, a confirmation after the question, repeats, later moves, deletion, the bank's copy, money back, wipe, upgrade from schema 9; tests/test_jar_math.py: placed investments by hand); browser-checked at 390 and 320 px, light and dark. Not merged or deployed yet."
     },
     {
       "id": "feat-022",

@@ -16,7 +16,7 @@
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | the checks of `./init.sh`, run in parallel | green | 899 tests; mypy strict 71 files |
+| Full gate | the checks of `./init.sh`, run in parallel | green | 908 tests; mypy strict 71 files |
 | Browser | local demo, made-up data | ok | 390 and 320 px, light and dark |
 
 ## Next Steps

@@ -77,18 +77,28 @@ class Place(StrEnum):
     LONG_TERM = Jar.LONG_TERM.value
     FREEDOM = Jar.FREEDOM.value
 
+    @property
+    def jar(self) -> Jar | None:
+        return None if self is Place.ALREADY else Jar(self.value)
+
 
 @dataclass(frozen=True)
 class PutIn:
     """An Đầu tư/Tiết kiệm transaction: into a saving jar, not spent."""
 
-    at: datetime  # when Son said its place, if he did: it fills what is Chưa chuyển then
+    at: datetime
     jar: Jar
     amount: int  # negative for a Hoàn tiền
     tx_id: int = 0
     known_since: int | None = None  # the first ``Answer`` given when it was already counted
     savings_book: bool = False  # its memo names one: only Son knows which jar it is for
     place: Place | None = None
+    placed_at: datetime | None = None
+
+    @property
+    def counts_from(self) -> datetime:
+        """An answer fills what is Chưa chuyển when it is given."""
+        return self.placed_at or self.at
 
 
 @dataclass(frozen=True)
@@ -118,6 +128,7 @@ class Balances:
     left: dict[Jar, int]
     waiting: dict[Jar, int]  # Chưa chuyển, per saving jar
     held: list[Held]
+    counted: set[int]  # the other investments, those already in a confirmation too
 
 
 def jar_of(starter: str | None) -> Jar:
@@ -150,10 +161,28 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
     waiting = dict.fromkeys(SAVING_JARS, 0)
     covered = dict.fromkeys(SAVING_JARS, 0)  # put in beyond Chưa chuyển, paid by Thiết yếu
     held: list[Held] = []
+    counted: set[int] = set()
     # What came in at the same moment counts before what went out.
-    ordered = sorted(events, key=lambda e: (e.at, not isinstance(e, Income)))
+    ordered = sorted(events, key=lambda e: (_counts_from(e), not isinstance(e, Income)))
+    investments = [e for e in ordered if isinstance(e, PutIn)]
+    returned = _match_refunds(investments)
     salaries = [e.at for e in ordered if isinstance(e, Income) and e.salary]
-    confirmed = [e for e in ordered if isinstance(e, Answer) and e.moved]
+    unmatched = _unmatched([e for e in ordered if isinstance(e, Answer)], investments, salaries)
+
+    def put_in(jar: Jar, amount: int) -> None:
+        extra = max(0, amount - waiting[jar])
+        left[jar] += amount
+        waiting[jar] -= amount - extra
+        covered[jar] += extra
+        left[Jar.ESSENTIALS] -= extra
+
+    def take_out(jar: Jar, amount: int) -> None:
+        repaid = min(amount, covered[jar])  # Thiết yếu first gets back what it paid
+        left[jar] -= amount
+        waiting[jar] += amount - repaid
+        covered[jar] -= repaid
+        left[Jar.ESSENTIALS] += repaid
+
     for event in ordered:
         match event:
             case Income():
@@ -169,32 +198,80 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
                     left[jar] += amount
                     left[Jar.ESSENTIALS] += settled - amount
                     covered[jar] += max(0, amount - settled)
+            case PutIn() if event.amount < 0:
+                rest = -event.amount
+                for back in returned:
+                    if back.refund is event:
+                        rest -= back.amount
+                        source = back.investment
+                        # Otherwise it is taken off where the investment itself is counted.
+                        if source.tx_id in counted and event.at > source.counts_from:
+                            take_out((source.place and source.place.jar) or source.jar, back.amount)
+                take_out(event.jar, rest)
             case PutIn():
-                jar, amount = event.jar, event.amount
-                if amount >= 0:
-                    if event.place is Place.ALREADY:
-                        continue
-                    if event.place is not None:
-                        jar = Jar(event.place.value)
-                    else:
-                        repeats = any(_may_repeat(event, a, salaries) for a in confirmed)
-                        if repeats or event.savings_book:
+                mine = [back for back in returned if back.investment is event]
+                if event.place is None:
+                    repeats = any(_may_repeat(event, a, salaries) for a in unmatched)
+                    if repeats or event.savings_book:
+                        if amount := event.amount - sum(back.amount for back in mine):
                             held.append(Held(event.tx_id, amount, repeats))
-                            continue
-                    extra = max(0, amount - waiting[jar])
-                else:  # money back: first out of what is held, then Thiết yếu gets what it paid
-                    while held and amount < 0:
-                        last = held.pop()
-                        amount += last.amount
-                        if amount > 0:
-                            held.append(Held(last.tx_id, amount, last.may_repeat))
-                            amount = 0
-                    extra = -min(-amount, covered[jar])
-                left[jar] += amount
-                waiting[jar] -= amount - extra
-                covered[jar] += extra
-                left[Jar.ESSENTIALS] -= extra
-    return Balances(left, waiting, held)
+                        continue
+                counted.add(event.tx_id)
+                if event.place is not Place.ALREADY:
+                    before = sum(b.amount for b in mine if b.refund.at <= event.counts_from)
+                    jar = (event.place and event.place.jar) or event.jar
+                    put_in(jar, event.amount - before)
+    return Balances(left, waiting, held, counted)
+
+
+def _counts_from(event: Event) -> datetime:
+    return event.counts_from if isinstance(event, PutIn) else event.at
+
+
+@dataclass(frozen=True)
+class _Returned:
+    """The part of a Hoàn tiền that gives back one investment."""
+
+    refund: PutIn
+    investment: PutIn
+    amount: int
+
+
+def _match_refunds(events: list[PutIn]) -> list[_Returned]:
+    """Which investments each Hoàn tiền gives back: one of exactly that amount, else the latest
+    before it. Son's answers play no part, so answering never moves a refund to another one."""
+    found: list[_Returned] = []
+    remaining: list[tuple[PutIn, int]] = []  # oldest first
+    for event in sorted(events, key=lambda e: (e.at, e.amount < 0, e.tx_id)):
+        if event.amount >= 0:
+            remaining.append((event, event.amount))
+            continue
+        back = -event.amount
+        remaining.sort(key=lambda pair: (pair[1] == back, pair[0].at, pair[0].tx_id))
+        while back and remaining:
+            investment, amount = remaining.pop()
+            part = min(back, amount)
+            found.append(_Returned(event, investment, part))
+            back -= part
+            if amount > part:
+                remaining.append((investment, amount - part))
+    return found
+
+
+def _unmatched(
+    answers: list[Answer], investments: list[PutIn], salaries: list[datetime]
+) -> list[Answer]:
+    """The confirmations not yet used up by investments Son said were already in them."""
+    rest = {answer.id: answer.moved for answer in answers}
+    for invested in investments:
+        if invested.place is Place.ALREADY:
+            amount = invested.amount
+            for answer in answers:
+                if answer.at <= invested.counts_from and _may_repeat(invested, answer, salaries):
+                    part = min(amount, rest[answer.id])
+                    rest[answer.id] -= part
+                    amount -= part
+    return [answer for answer in answers if rest[answer.id]]
 
 
 def _may_repeat(invested: PutIn, answer: Answer, salaries: list[datetime]) -> bool:

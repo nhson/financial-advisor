@@ -25,6 +25,7 @@ PLACE_LABELS = {
     Place.FREEDOM: JAR_LABELS[Jar.FREEDOM],
 }
 GONE_TEXT = "Khoản này không còn chờ trả lời."
+BY_ITSELF_TEXT = f"Không cần trả lời nữa: đã tính vào hũ {JAR_LABELS[Jar.FREEDOM]}."
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,8 @@ class Investments:
             for question in questions:
                 line = held.pop(question.tx_id, None) if question.tx_id is not None else None
                 if line is None:
-                    self._close(question, GONE_TEXT)
+                    by_itself = reading is not None and question.tx_id in reading.by_itself
+                    self._close(question, BY_ITSELF_TEXT if by_itself else GONE_TEXT)
                 elif (text := self._text(line)) != question.text:
                     self._rewrite(question, text, line)
             for line in held.values():
@@ -179,9 +181,8 @@ def _keyboard(question_id: int, line: HeldLine) -> Keyboard:
 
 
 def _answer_text(line: HeldLine, place: Place, waiting: dict[Jar, int]) -> str:
-    if place is Place.ALREADY:
+    if (jar := place.jar) is None:
         return f"{format_vnd(line.amount)} đã tính khi xác nhận, mình không cộng thêm."
-    jar = Jar(place.value)
     text = f"Đã tính {format_vnd(line.amount)} vào hũ {JAR_LABELS[jar]}."
     if (extra := line.amount - waiting[jar]) > 0:
         text += f" {format_vnd(extra)} lấy từ hũ Thiết yếu vì nhiều hơn phần Chưa chuyển."

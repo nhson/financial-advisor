@@ -78,7 +78,7 @@ class Reading:
     since: datetime
     balances: Balances
     held: list[HeldLine]  # in the order they occurred
-    counted: set[int]  # the Đầu tư/Tiết kiệm transactions that are not held
+    by_itself: set[int]  # investments in Tự do tài chính without an answer
     last_event: datetime
     version: str  # changes with every answer and every payday message that can be answered
 
@@ -179,7 +179,6 @@ class Jars:
         answers = _answers(conn, user_id)
         state = balances(Openings(row["long_term_vnd"], row["freedom_vnd"]), [*events, *answers])
         held = [_held_line(h, rows[h.tx_id]) for h in state.held]
-        invested = {e.tx_id for e in events if isinstance(e, PutIn)}
         asking = conn.execute(
             "SELECT id FROM paydays WHERE user_id = ? AND open = 1", (user_id,)
         ).fetchone()
@@ -187,8 +186,10 @@ class Jars:
             since=since,
             balances=state,
             held=held,
-            counted=invested - {h.tx_id for h in held},
-            last_event=max((e.at for e in events), default=since),
+            by_itself={tx_id for tx_id in state.counted if rows[tx_id]["place"] is None},
+            last_event=max(
+                (e.counts_from if isinstance(e, PutIn) else e.at for e in events), default=since
+            ),
             version=f"{answers[-1].id if answers else 0}-{asking['id'] if asking else 0}",
         )
 
@@ -215,23 +216,25 @@ class Jars:
                 moved,
             ),
         ).lastrowid
-        known = _known(conn, user_id)
+        known, counted = _known(conn, user_id), reading.balances.counted
         conn.executemany(
             "UPDATE transactions SET known_since = ? WHERE id = ?",
-            [(None, tx_id) for tx_id in known.keys() - reading.counted]
-            + [(answer_id, tx_id) for tx_id in reading.counted - known.keys()],
+            [(None, tx_id) for tx_id in known.keys() - counted]
+            + [(answer_id, tx_id) for tx_id in counted - known.keys()],
         )
 
     def pass_on_known(self, conn: sqlite3.Connection, deleted: int, copy: int) -> None:
         """A Nhập tay gives way to the bank's copy of the same money: what Son answered about
-        the one stands for the other."""
+        the one stands for the other, unless he gave the copy a jar of its own. "Already counted"
+        about the copy gives way too: it can mean the Nhập tay itself."""
         conn.execute(
             """UPDATE transactions SET known_since = old.known_since, place = old.place,
                    placed_at = old.placed_at
                FROM (SELECT * FROM transactions WHERE id = ?) AS old
                WHERE transactions.id = ? AND transactions.category = old.category
+                   AND (transactions.place IS NULL OR transactions.place = ?)
                    AND (old.known_since IS NOT NULL OR old.place IS NOT NULL)""",
-            (deleted, copy),
+            (deleted, copy, Place.ALREADY.value),
         )
 
     def view(self) -> JarView | None:
@@ -313,13 +316,14 @@ def _events(
                 place = Place(row["place"]) if row["place"] else None
                 events.append(
                     PutIn(
-                        datetime.fromisoformat(row["placed_at"]) if place else at,
+                        at,
                         jar,
                         item.amount,
                         tx_id=item.id,
                         known_since=row["known_since"],
                         savings_book=names_savings_book(str(row["content"])),
                         place=place,
+                        placed_at=datetime.fromisoformat(row["placed_at"]) if place else None,
                     )
                 )
             else:
