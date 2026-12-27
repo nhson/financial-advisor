@@ -13,13 +13,14 @@ from enum import Enum, auto
 
 from financial_advisor.app.budgets import WAIT_WINDOW, Outbox, wait_for
 from financial_advisor.app.categories import Categories
-from financial_advisor.app.jars import Jars
+from financial_advisor.app.jars import Jars, saving_amounts
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_of, read_amount
 from financial_advisor.domain.jars import JAR_LABELS, SAVING_JARS, Jar, share_moved, split
-from financial_advisor.domain.ledger import VIETNAM
+from financial_advisor.domain.ledger import VIETNAM, Kind
 from financial_advisor.domain.money import format_vnd
+from financial_advisor.domain.summary import STEP_PREFIX
 from financial_advisor.ports import Button, Keyboard
 
 SOURCE = "payday"  # suggestions.source
@@ -48,6 +49,7 @@ class Message:
     asked: dict[Jar, int]
     telegram_id: int
     text: str
+    suggestion_id: int
 
 
 class Payday:
@@ -87,9 +89,9 @@ class Payday:
                 return []
             rows = conn.execute(
                 """SELECT id, amount_vnd, occurred_at FROM transactions
-                   WHERE user_id = ? AND kind = 'salary' AND payday_told = 0 AND notified = 1
+                   WHERE user_id = ? AND kind = ? AND payday_told = 0 AND notified = 1
                        AND source != 'backfill'""",
-                (user_id,),
+                (user_id, Kind.SALARY.value),
             ).fetchall()
         first = max(since, self.clock() - MAX_AGE)
         found = [
@@ -182,16 +184,18 @@ class Payday:
         return True
 
     # --- answers on the web -------------------------------------------------------------------
-    def answer_on_web(self, seen: str, asked: dict[Jar, int], moved: int) -> str | NotTaken:
-        """The page's answer about the amounts it showed. ``seen`` is ``JarView.seen`` from when
-        it was shown: an answer or a payday message since then makes the page out of date."""
+    def answer_on_web(self, version: str, asked: dict[Jar, int], moved: int) -> str | NotTaken:
+        """The page's answer about the amounts it showed. ``version`` is ``JarView.version``
+        from then: an answer or a payday message since makes the page out of date."""
         if not any(asked.values()):
             return NotTaken.CHANGED
         with self.categories.steady:
-            return self._settle(asked, moved, seen)
+            return self._settle(asked, moved, version)
 
     # --- one way to settle --------------------------------------------------------------------
-    def _settle(self, asked: dict[Jar, int], moved: int, seen: str | None = None) -> str | NotTaken:
+    def _settle(
+        self, asked: dict[Jar, int], moved: int, version: str | None = None
+    ) -> str | NotTaken:
         """Save the answer and close the message; the line that confirms it. When less is Chưa
         chuyển than ``asked`` (an investment arrived, an income was corrected) nothing is saved:
         the money could count twice, so Son is shown the new amounts first."""
@@ -200,11 +204,15 @@ class Payday:
             user_id = self.owner_id(conn)
             message = _open_message(conn, user_id)
             reading = self.jars.read(conn, user_id)
-            if reading is None or (seen is not None and seen != reading.seen):
+            if reading is None or (version is not None and version != reading.version):
                 return NotTaken.CHANGED
             now_waiting = reading.balances.waiting
             changed = any(now_waiting[jar] < amount for jar, amount in asked.items())
             if changed and message is not None:
+                shown = _with_step(message.text, now_waiting)
+                conn.execute(  # the web shows the same next step as Telegram
+                    "UPDATE suggestions SET text = ? WHERE id = ?", (shown, message.suggestion_id)
+                )
                 conn.execute(
                     """UPDATE paydays SET long_term_vnd = ?, freedom_vnd = ?, open = ?
                        WHERE id = ?""",
@@ -220,9 +228,10 @@ class Payday:
                 conn.execute("UPDATE paydays SET open = 0 WHERE user_id = ?", (user_id,))
         if changed:
             if message is not None:
-                self._show_change(message, now_waiting)
+                keyboard = _keyboard(message.id) if any(now_waiting.values()) else None
+                self.edit(message.telegram_id, shown, keyboard)
             return NotTaken.CHANGED
-        text = _answer_text(asked, moved)
+        text = _answer_text(asked, moved, now_waiting)
         if message is not None:
             self._close(message, text)
         return text
@@ -234,15 +243,6 @@ class Payday:
     def _close(self, message: Message, note: str) -> None:
         self.edit(message.telegram_id, f"{message.text}\n\n{note}", None)
 
-    def _show_change(self, message: Message, asked: dict[Jar, int]) -> None:
-        if not any(asked.values()):
-            self._close(message, NOTHING_LEFT_NOTE)
-            return
-        note = (
-            f"Số vừa thay đổi: giờ cần chuyển {format_vnd(sum(asked.values()))} {_per_jar(asked)}."
-        )
-        self.edit(message.telegram_id, f"{message.text}\n\n{note}", _keyboard(message.id))
-
 
 def refusal(why: NotTaken) -> str:
     return SETTLED_TEXT if why is NotTaken.SETTLED else CHANGED_TEXT
@@ -250,15 +250,21 @@ def refusal(why: NotTaken) -> str:
 
 def _open_message(conn: sqlite3.Connection, user_id: int) -> Message | None:
     row = conn.execute(
-        """SELECT p.id, p.long_term_vnd, p.freedom_vnd, s.telegram_message_id, s.text
+        """SELECT p.id, p.long_term_vnd, p.freedom_vnd, p.suggestion_id,
+                  s.telegram_message_id, s.text
            FROM paydays p JOIN suggestions s ON s.id = p.suggestion_id
            WHERE p.user_id = ? AND p.open = 1""",
         (user_id,),
     ).fetchone()
     if row is None:
         return None
-    asked = {Jar.LONG_TERM: int(row["long_term_vnd"]), Jar.FREEDOM: int(row["freedom_vnd"])}
-    return Message(int(row["id"]), asked, int(row["telegram_message_id"]), str(row["text"]))
+    return Message(
+        id=int(row["id"]),
+        asked=saving_amounts(row),
+        telegram_id=int(row["telegram_message_id"]),
+        text=str(row["text"]),
+        suggestion_id=int(row["suggestion_id"]),
+    )
 
 
 def _keyboard(payday_id: int) -> Keyboard:
@@ -284,17 +290,29 @@ def _message_text(amount: int, occurred_at: datetime, asked: dict[Jar, int]) -> 
         return "\n".join([*lines, "Phần để dành đã đủ, không cần chuyển thêm."])
     earlier = total - sum(shares[jar] for jar in SAVING_JARS)
     more = f", gồm cả {format_vnd(earlier)} chưa chuyển từ trước" if earlier > 0 else ""
-    step = f"Bước tiếp: chuyển {format_vnd(total)} để dành {_per_jar(asked)}{more}."
+    step = f"{STEP_PREFIX} chuyển {format_vnd(total)} để dành {_per_jar(asked)}{more}."
     return "\n".join([*lines, step])
 
 
-def _answer_text(asked: dict[Jar, int], moved: int) -> str:
+def _with_step(text: str, asked: dict[Jar, int]) -> str:
+    """The message with its next step rewritten: less is Chưa chuyển than it said."""
+    step = NOTHING_LEFT_NOTE
+    if total := sum(asked.values()):
+        step = (
+            f"{STEP_PREFIX} số vừa thay đổi, giờ cần chuyển {format_vnd(total)} {_per_jar(asked)}."
+        )
+    return "\n".join(step if ln.startswith(STEP_PREFIX) else ln for ln in text.splitlines())
+
+
+def _answer_text(asked: dict[Jar, int], moved: int, waiting: dict[Jar, int]) -> str:
+    """``waiting``: what was Chưa chuyển just before the answer, at least what was asked."""
     total = sum(asked.values())
     if not moved:
         return f"Đã bỏ qua lần này: {format_vnd(total)} về hũ Thiết yếu."
-    text = f"Đã ghi để dành {format_vnd(moved)} {_per_jar(share_moved(asked, moved))}."
+    shares = share_moved(asked, moved)
+    text = f"Đã ghi để dành {format_vnd(moved)} {_per_jar(shares)}."
     if moved < total:
         text += f" {format_vnd(total - moved)} còn lại về hũ Thiết yếu."
-    elif moved > total:
-        text += f" {format_vnd(moved - total)} nhiều hơn lấy từ hũ Thiết yếu."
+    elif extra := sum(max(0, amount - waiting[jar]) for jar, amount in shares.items()):
+        text += f" {format_vnd(extra)} nhiều hơn lấy từ hũ Thiết yếu."
     return text

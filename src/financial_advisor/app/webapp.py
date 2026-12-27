@@ -565,7 +565,7 @@ def web_routes(app: App) -> list[Route]:
         if moved is None:
             errors = {"moved": UNREADABLE_AMOUNT}
             return jars_form(back, session, typed={"moved": typed}, errors=errors)
-        done = app.payday.answer_on_web(form.get("seen", ""), asked, moved)
+        done = app.payday.answer_on_web(form.get("version", ""), asked, moved)
         if isinstance(done, NotTaken):
             return _redirect(here, refusal(done))
         app.log_web_edit()

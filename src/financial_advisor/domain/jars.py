@@ -145,7 +145,8 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
                 left[event.jar] -= event.amount
             case Answer():
                 for jar, amount in share_moved(event.asked, event.moved).items():
-                    settled = min(event.asked[jar], waiting[jar])
+                    # More than was asked first uses what came in since, then Thiết yếu.
+                    settled = min(max(event.asked[jar], amount), waiting[jar])
                     waiting[jar] -= settled
                     left[jar] += amount
                     left[Jar.ESSENTIALS] += settled - amount

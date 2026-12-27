@@ -18,7 +18,7 @@
 <div class="row" style="flex-wrap:nowrap"><span style="font-weight:700">Tổng chưa chuyển:</span><span class="num" style="font-size:17px;font-weight:800;white-space:nowrap">{{ view.waiting|vnd }}</span></div>
 <p class="hint">Phần của hũ tiết kiệm mà bot chưa thấy bạn để riêng ra. Bạn tự chuyển ở ngân hàng, rồi cho bot biết:</p>
 {% macro shown() %}
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="seen" value="{{ view.seen }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="version" value="{{ view.version }}">
 {% for jar in view.jars if jar.saving %}<input type="hidden" name="{{ jar.jar }}" value="{{ jar.waiting }}">{% endfor %}
 {% endmacro %}
 <form method="post" action="/jars" class="btn-grid">

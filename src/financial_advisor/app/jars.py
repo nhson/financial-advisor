@@ -62,7 +62,8 @@ class Reading:
     since: datetime
     balances: Balances
     invested: dict[int, datetime]  # Đầu tư/Tiết kiệm transactions, and when they occurred
-    seen: str  # changes with every answer and every payday message that can be answered
+    last_event: datetime
+    version: str  # changes with every answer and every payday message that can be answered
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,7 @@ class JarView:
     since: date
     jars: list[JarLine]
     held: list[HeldLine]
-    seen: str
+    version: str
 
     @property
     def waiting(self) -> int:
@@ -173,7 +174,8 @@ class Jars:
                 Openings(row["long_term_vnd"], row["freedom_vnd"]), [*events, *answers]
             ),
             invested={e.tx_id: e.at for e in events if isinstance(e, PutIn)},
-            seen=f"{answers[-1].id if answers else 0}-{asking['id'] if asking else 0}",
+            last_event=max((e.at for e in events), default=since),
+            version=f"{answers[-1].id if answers else 0}-{asking['id'] if asking else 0}",
         )
 
     def save_answer(
@@ -185,21 +187,36 @@ class Jars:
         moved: int,
     ) -> None:
         """Inside the write transaction that made ``reading``: the investments it holds are the
-        ones known when Son answered."""
+        ones known when Son answered; one that is not an investment now is not known by it, should
+        it become one again. An answer never comes before what it is about, whatever the bank's
+        clock says."""
         answer_id = conn.execute(
             """INSERT INTO jar_answers (user_id, answered_at, long_term_vnd, freedom_vnd, moved_vnd)
                VALUES (?, ?, ?, ?, ?)""",
             (
                 user_id,
-                self.clock().isoformat(),
+                max(self.clock(), reading.last_event).isoformat(),
                 asked[Jar.LONG_TERM],
                 asked[Jar.FREEDOM],
                 moved,
             ),
         ).lastrowid
+        known = _known(conn, user_id)
         conn.executemany(
-            "UPDATE transactions SET known_since = ? WHERE id = ? AND known_since IS NULL",
-            [(answer_id, tx_id) for tx_id in reading.invested],
+            "UPDATE transactions SET known_since = ? WHERE id = ?",
+            [(None, tx_id) for tx_id in known.keys() - reading.invested.keys()]
+            + [(answer_id, tx_id) for tx_id in reading.invested.keys() - known.keys()],
+        )
+
+    def pass_on_known(self, conn: sqlite3.Connection, deleted: int, copy: int) -> None:
+        """A Nhập tay gives way to the bank's copy of the same money: what Son answered about
+        the one stands for the other."""
+        conn.execute(
+            """UPDATE transactions SET known_since = old.known_since
+               FROM (SELECT known_since, category FROM transactions WHERE id = ?) AS old
+               WHERE id = ? AND old.known_since IS NOT NULL
+                   AND transactions.category = old.category""",
+            (deleted, copy),
         )
 
     def view(self) -> JarView | None:
@@ -222,7 +239,7 @@ class Jars:
             since=reading.since.astimezone(VIETNAM).date(),
             jars=_lines(reading.balances, names),
             held=held,
-            seen=reading.seen,
+            version=reading.version,
         )
 
     def text(self) -> str:
@@ -272,13 +289,7 @@ def _events(
         for i in income_items(conn, user_id)
         if i.occurred_at >= since
     ]
-    known = {
-        int(r["id"]): int(r["known_since"])
-        for r in conn.execute(
-            "SELECT id, known_since FROM transactions WHERE user_id = ? AND known_since > 0",
-            (user_id,),
-        )
-    }
+    known = _known(conn, user_id)
     for item in spending_items(conn, user_id):
         if item.occurred_at >= since:
             starter = starters.get(item.category)
@@ -288,6 +299,20 @@ def _events(
             else:
                 events.append(Spent(at, jar, item.amount))
     return events
+
+
+def _known(conn: sqlite3.Connection, user_id: int) -> dict[int, int]:
+    """Transactions that were investments when Son answered: the first answer that knew each."""
+    rows = conn.execute(
+        "SELECT id, known_since FROM transactions WHERE user_id = ? AND known_since IS NOT NULL",
+        (user_id,),
+    )
+    return {int(r["id"]): int(r["known_since"]) for r in rows}
+
+
+def saving_amounts(row: sqlite3.Row) -> dict[Jar, int]:
+    """The long_term_vnd and freedom_vnd columns of a row."""
+    return {Jar.LONG_TERM: int(row["long_term_vnd"]), Jar.FREEDOM: int(row["freedom_vnd"])}
 
 
 def _answers(conn: sqlite3.Connection, user_id: int) -> list[Answer]:
@@ -301,7 +326,7 @@ def _answers(conn: sqlite3.Connection, user_id: int) -> list[Answer]:
         Answer(
             int(r["id"]),
             datetime.fromisoformat(r["answered_at"]),
-            {Jar.LONG_TERM: int(r["long_term_vnd"]), Jar.FREEDOM: int(r["freedom_vnd"])},
+            saving_amounts(r),
             int(r["moved_vnd"]),
         )
         for r in rows

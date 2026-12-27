@@ -54,9 +54,9 @@ def shown(h: Harness, message: Sent) -> Sent:
 def web_form(h: Harness) -> dict[str, str]:
     """The hidden fields the page Hũ offers for an answer."""
     page = h.page(JARS).text
-    form = page.split('name="seen"', 1)
+    form = page.split('name="version"', 1)
     assert len(form) == 2, text_of(page)
-    names = ("seen", "long_term", "freedom")
+    names = ("version", "long_term", "freedom")
     found = {n: re.search(f'name="{n}" value="([^"]*)"', page) for n in names}
     return {n: m.group(1) for n, m in found.items() if m}
 
@@ -378,7 +378,7 @@ def test_an_unreadable_amount_changes_nothing(started: Harness, typed: str) -> N
 @pytest.mark.parametrize(
     "form",
     [
-        {"seen": "x", "long_term": "1", "freedom": "1"},
+        {"version": "x", "long_term": "1", "freedom": "1"},
         {"long_term": "-5", "freedom": "9999999999999999999999"},
         {"long_term": "0", "freedom": "0"},
         {},
@@ -386,7 +386,7 @@ def test_an_unreadable_amount_changes_nothing(started: Harness, typed: str) -> N
 )
 def test_a_forged_form_changes_nothing(started: Harness, form: dict[str, str]) -> None:
     h = started
-    fields = form if "seen" in form else {"seen": web_form(h)["seen"], **form}
+    fields = form if "version" in form else {"version": web_form(h)["version"], **form}
     web_answer(h, "done", form=fields)
     assert waiting(h) == {LONG_TERM: 2_000_000, FREEDOM: 2_000_000}
     assert h.web_post(JARS, {**web_form(h), "answer": "x"}).status_code == 303
@@ -417,7 +417,8 @@ def test_an_investment_between_the_message_and_the_tap_is_shown_first(started: H
 
     now = shown(h, message)
     assert labels(now) == BUTTONS
-    assert "giờ cần chuyển 5.000.000đ" in now.text
+    assert "giờ cần chuyển 5.000.000đ" in now.text and "8.000.000đ" not in now.text
+    assert ("payday", now.text) in h.app.suggestion_log()  # the web shows the same step
     assert left(h)[FREEDOM] == 3_000_000  # nothing confirmed yet
     adds_up(h)
     h.tap(message, "Đã chuyển")
@@ -480,6 +481,80 @@ def test_one_already_counted_stays_counted_after_the_confirmation(started: Harne
     web_answer(h, "done")
     assert left(h)[FREEDOM] == 2_000_000
     assert "Chưa tính vào hũ" not in read(h)
+    adds_up(h)
+
+
+def test_so_khac_first_uses_what_came_in_after_the_message(started: Harness) -> None:
+    h = started
+    message = payday(h)
+    income(h, 10_000_000)  # 2 triệu more is Chưa chuyển
+    essentials = left(h)["Thiết yếu"]
+    h.tap(message, "Số khác")
+
+    reply = say(h, "10tr")
+
+    assert "lấy từ hũ" not in reply.text and "còn lại" not in reply.text
+    assert waiting(h) == {LONG_TERM: 0, FREEDOM: 0}
+    assert left(h)["Thiết yếu"] == essentials
+    adds_up(h)
+
+
+def test_deleting_the_typed_copy_of_a_known_investment_keeps_its_place(started: Harness) -> None:
+    h = started
+    h.classifier.answer = "Đầu tư/Tiết kiệm"
+    say(h, "nap TCBS 1tr")
+    h.clock.advance(minutes=1)
+    web_answer(h, "done")
+    jars = left(h)
+    h.clock.advance(minutes=1)
+    copy = invest(h, 1_000_000)
+    assert left(h) == jars
+
+    h.tap(copy, "Xoá khoản nhập tay")
+
+    assert (left(h), waiting(h)) == (jars, {LONG_TERM: 0, FREEDOM: 0})
+    assert "Chưa tính vào hũ" not in read(h)
+    adds_up(h)
+
+
+def test_one_moved_away_and_back_is_held_only_if_an_answer_came_between(started: Harness) -> None:
+    h = started
+    invested = invest(h, 1_000_000)
+
+    def move(category: str) -> None:
+        h.tap(invested, "Đổi danh mục")
+        h.tap(invested, category)
+        h.clock.advance(minutes=1)
+
+    web_answer(h, "done")
+    jars = left(h)
+    move("Cà phê")
+    move("Đầu tư/Tiết kiệm")
+    assert left(h) == jars  # a slip of the finger changes nothing
+
+    move("Cà phê")
+    web_answer(h, "done")  # the 1 triệu that was Chưa chuyển again
+    move("Đầu tư/Tiết kiệm")
+    assert left(h)[FREEDOM] == 2_000_000
+    assert "Chưa tính vào hũ" in read(h)
+    adds_up(h)
+
+
+def test_a_bank_clock_ahead_of_ours_changes_nothing(started: Harness) -> None:
+    h = started
+    web_answer(h, "skip")
+    h.clock.advance(days=1)
+    h.bank(
+        transferType="in",
+        transferAmount=20_000_000,
+        content="CTY ABC TRA LUONG",
+        transactionDate="2026-12-20 10:04:00",  # it is 10:01
+    )
+    (message,) = tick(h)
+    essentials = left(h)["Thiết yếu"]
+    h.tap(message, "Đã chuyển")
+    assert waiting(h) == {LONG_TERM: 0, FREEDOM: 0}
+    assert left(h)["Thiết yếu"] == essentials
     adds_up(h)
 
 

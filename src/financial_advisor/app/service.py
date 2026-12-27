@@ -798,6 +798,8 @@ class App:
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         noting = self._bank_rows_noting(row)
         with self.db.connect() as conn:
+            if noting:
+                self.jars.pass_on_known(conn, int(row["id"]), int(noting[0]["id"]))
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
         if row["kind"] == Kind.REFUND.value and row["refund_category"]:
             refunded = str(row["refund_category"])  # without the refund, spending goes back up

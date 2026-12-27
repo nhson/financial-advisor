@@ -10,13 +10,13 @@
 
 - [x] F6.1 (#56) merged and live at `de2e705`, schema 8; `/hu` is in the command menu
 - [x] feat-025 (#57) merged as `9dfc6de`; not yet checked live
-- [x] F6.3 built
+- [x] F6.3 built; two-axis review findings fixed
 
 ## Verification Evidence
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Full gate | the checks of `./init.sh`, run in parallel | green | 857 tests; mypy strict 69 files |
+| Full gate | the checks of `./init.sh`, run in parallel | green | 861 tests; mypy strict 69 files |
 | Browser | local demo, made-up data | ok | 390 and 320 px, light and dark |
 
 ## Next Steps

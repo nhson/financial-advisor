@@ -199,7 +199,7 @@
         "feat-018"
       ],
       "status": "done",
-      "evidence": "2026-12-27: all ./init.sh checks green, 857 tests (tests/test_payday.py: each way a Lương is known, timing, each answer on Telegram and the web, repeats, replaced messages, investments before, between and after, wipe, upgrade from schema 8; tests/test_jar_math.py: answers and held investments by hand); browser-checked at 390 and 320 px, light and dark. Not merged or deployed yet."
+      "evidence": "2026-12-27: all ./init.sh checks green, 861 tests (tests/test_payday.py: each way a Lương is known, timing, each answer on Telegram and the web, repeats, replaced messages, investments before, between and after, wipe, upgrade from schema 8; tests/test_jar_math.py: answers and held investments by hand); browser-checked at 390 and 320 px, light and dark; standards and spec review findings fixed. Not merged or deployed yet."
     },
     {
       "id": "feat-021",
