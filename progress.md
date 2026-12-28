@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-28
-**Active Feature:** feat-024 (#55, coach lookups) is built, in review. feat-023 F6.6 (#54) is live at `b62f023` (schema 13) since 2026-12-28. The app moved to a new server on 2026-12-28, data included. feat-019 F6.2 (#50) is live at `dac40b7` (schema 12) since 2026-12-28. feat-022 F6.5 (#53) is live at `cb80b68` (schema 11) since 2026-12-28. feat-013 nightly backups (#61) merged (#62) and live 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-013 (backups): only the setup is left. feat-024 F6.7 (#55) is live at `5e2356e` (schema 13) since 2026-12-28, so all of F6 is live. feat-023 F6.6 (#54) is live at `b62f023` (schema 13) since 2026-12-28. The app moved to a new server on 2026-12-28, data included. feat-019 F6.2 (#50) is live at `dac40b7` (schema 12) since 2026-12-28. feat-022 F6.5 (#53) is live at `cb80b68` (schema 11) since 2026-12-28. feat-013 nightly backups (#61) merged (#62) and live 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [ ] feat-024 F6.7 built 2026-12-28: the coach answers about Hũ (with a planned amount) and Mục tiêu, the figures of the page Hũ; a request about a jar or a goal with an amount is no longer saved as a Nhập tay; no migration
+- [x] feat-024 F6.7 merged (#72), live `5e2356e`; built 2026-12-28: the coach answers about Hũ (with a planned amount) and Mục tiêu, the figures of the page Hũ; a request about a jar or a goal with an amount is no longer saved as a Nhập tay; no migration
 - [x] feat-023 F6.6 merged (#70), live `b62f023`; built 2026-12-28: on the page of a Chi tiêu or Hoàn tiền, another jar or a Mục tiêu pays; Danh mục and Ngân sách unchanged; migration 13; review findings fixed (sharing after a payment, pace after a Hoàn tiền, a bank copy that came first)
 - [x] feat-019 F6.2 merged (#66), live `dac40b7`; built 2026-12-28: on the page Hũ, new percentages for later income, another jar for a Danh mục with the balances before and after, money moved between jars; migration 12
 - [x] feat-022 F6.5 merged (#64), live `cb80b68`; built 2026-12-28: up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11
@@ -46,7 +46,7 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: #55 is the last slice. Try Mục tiêu on the phone. Watch the first live investment question
+6. F6: all seven slices are live. Try Mục tiêu on the phone. Watch the first live investment question
 7. Last: set up the nightly backups (feat-013, `docs/backups.md`). Until then copy the live database by hand before a release with a migration, and a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
