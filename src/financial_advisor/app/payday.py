@@ -13,6 +13,7 @@ from enum import Enum, auto
 
 from financial_advisor.app.budgets import WAIT_WINDOW, Outbox, wait_for
 from financial_advisor.app.categories import Categories
+from financial_advisor.app.goals import Goals, Settled
 from financial_advisor.app.jars import Jars, saving_amounts
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
@@ -61,6 +62,7 @@ class Payday:
         owner_id: Callable[[sqlite3.Connection], int],
         categories: Categories,
         jars: Jars,
+        goals: Goals,
         edit: Callable[[int, str, Keyboard | None], None],
     ) -> None:
         self.db = db
@@ -69,6 +71,7 @@ class Payday:
         self.owner_id = owner_id
         self.categories = categories
         self.jars = jars
+        self.goals = goals
         self.edit = edit  # quietly: an answer stands whatever Telegram says
 
     # --- the message --------------------------------------------------------------------------
@@ -177,14 +180,14 @@ class Payday:
         with self.categories.steady:
             message = self._open()
             if message is None or str(message.id) != waiting.removeprefix(WAIT):
-                done: str | NotTaken = NotTaken.SETTLED
+                done: Settled | NotTaken = NotTaken.SETTLED
             else:
                 done = self._settle(message.asked, moved)
-        self.outbox.send(refusal(done) if isinstance(done, NotTaken) else done)
+        self.outbox.send(refusal(done) if isinstance(done, NotTaken) else done.text)
         return True
 
     # --- answers on the web -------------------------------------------------------------------
-    def answer_on_web(self, version: str, asked: dict[Jar, int], moved: int) -> str | NotTaken:
+    def answer_on_web(self, version: str, asked: dict[Jar, int], moved: int) -> Settled | NotTaken:
         """The page's answer about the amounts it showed. ``version`` is ``JarView.version``
         from then: an answer or a payday message since makes the page out of date."""
         if not any(asked.values()):
@@ -195,8 +198,8 @@ class Payday:
     # --- one way to settle --------------------------------------------------------------------
     def _settle(
         self, asked: dict[Jar, int], moved: int, version: str | None = None
-    ) -> str | NotTaken:
-        """Save the answer and close the message; the line that confirms it. When less is Chưa
+    ) -> Settled | NotTaken:
+        """Save the answer and close the message; what confirms it. When less is Chưa
         chuyển than ``asked`` (an investment arrived, an income was corrected) nothing is saved:
         the money could count twice, so Son is shown the new amounts first."""
         with self.db.connect() as conn:
@@ -225,16 +228,18 @@ class Payday:
                 )
             elif not changed:
                 self.jars.save_answer(conn, user_id, reading, asked, moved)
+                entered = share_moved(asked, moved)[Jar.LONG_TERM]
+                shared = self.goals.share_entered(conn, user_id, entered)
                 conn.execute("UPDATE paydays SET open = 0 WHERE user_id = ?", (user_id,))
         if changed:
             if message is not None:
                 keyboard = _keyboard(message.id) if any(now_waiting.values()) else None
                 self.edit(message.telegram_id, shown, keyboard)
             return NotTaken.CHANGED
-        text = _answer_text(asked, moved, now_waiting)
+        settled = Settled(_answer_text(asked, moved, now_waiting), shared)
         if message is not None:
-            self._close(message, text)
-        return text
+            self._close(message, settled.text)
+        return settled
 
     def _open(self) -> Message | None:
         with self.db.connect() as conn:

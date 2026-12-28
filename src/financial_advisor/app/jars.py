@@ -105,6 +105,9 @@ class JarView:
     def waiting(self) -> int:
         return sum(jar.waiting for jar in self.jars)
 
+    def left(self, jar: Jar) -> int:
+        return next(line.left for line in self.jars if line.jar is jar)
+
 
 class Jars:
     def __init__(
@@ -226,7 +229,11 @@ class Jars:
     def pass_on_known(self, conn: sqlite3.Connection, deleted: int, copy: int) -> None:
         """A Nhập tay gives way to the bank's copy of the same money: what Son answered about
         the one stands for the other, unless he gave the copy a jar of its own. "Already counted"
-        about the copy gives way too: it can mean the Nhập tay itself."""
+        about the copy gives way too: it can mean the Nhập tay itself. What it brought the Mục
+        tiêu came with the copy from now on."""
+        conn.execute(
+            "UPDATE goal_moves SET transaction_id = ? WHERE transaction_id = ?", (copy, deleted)
+        )
         conn.execute(
             """UPDATE transactions SET known_since = old.known_since, place = old.place,
                    placed_at = old.placed_at
@@ -237,12 +244,14 @@ class Jars:
             (deleted, copy, Place.ALREADY.value),
         )
 
-    def view(self) -> JarView | None:
-        """The six jars now; None before the start."""
-        with self.db.connect() as conn:
-            conn.execute("BEGIN")  # one moment: names and transactions change together in a rename
-            reading = self.read(conn, self.owner_id(conn))
-            categories = self.categories.all(conn)
+    def view(self, conn: sqlite3.Connection | None = None) -> JarView | None:
+        """The six jars now; None before the start. ``conn``: inside the caller's transaction."""
+        if conn is None:
+            with self.db.connect() as own:
+                own.execute("BEGIN")  # one moment: a rename changes names and transactions
+                return self.view(own)
+        reading = self.read(conn, self.owner_id(conn))
+        categories = self.categories.all(conn)
         if reading is None:
             return None
         names: dict[Jar, list[str]] = {jar: [] for jar in Jar}

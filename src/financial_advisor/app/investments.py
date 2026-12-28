@@ -13,6 +13,7 @@ from datetime import datetime
 
 from financial_advisor.app.budgets import Outbox
 from financial_advisor.app.categories import Categories
+from financial_advisor.app.goals import Goals, Settled
 from financial_advisor.app.jars import HeldLine, Jars
 from financial_advisor.db import Database
 from financial_advisor.domain.jars import JAR_LABELS, Jar, Place
@@ -47,6 +48,7 @@ class Investments:
         owner_id: Callable[[sqlite3.Connection], int],
         categories: Categories,
         jars: Jars,
+        goals: Goals,
         edit: Callable[[int, str, Keyboard | None], None],
     ) -> None:
         self.db = db
@@ -55,6 +57,7 @@ class Investments:
         self.owner_id = owner_id
         self.categories = categories
         self.jars = jars
+        self.goals = goals
         self.edit = edit  # quietly: an answer stands whatever Telegram says
 
     # --- the questions ------------------------------------------------------------------------
@@ -143,8 +146,8 @@ class Investments:
                 self.answer(question.tx_id, choice)
         return True
 
-    def answer(self, tx_id: int, choice: str, amount: int | None = None) -> str | None:
-        """Put the investment where Son says; the line that confirms it. None, and nothing
+    def answer(self, tx_id: int, choice: str, amount: int | None = None) -> Settled | None:
+        """Put the investment where Son says; what confirms it. None, and nothing
         changes, when it waits for no answer, this one was not offered, or ``amount`` (what the
         page showed) is not what is held."""
         with self.categories.steady:
@@ -163,11 +166,13 @@ class Investments:
                     "UPDATE transactions SET place = ?, placed_at = ? WHERE id = ?",
                     (place.value, max(self.clock(), reading.last_event).isoformat(), tx_id),
                 )
+                entered = line.amount if place is Place.LONG_TERM else 0
+                shared = self.goals.share_entered(conn, user_id, entered, tx_id)
                 asked = [q for q in _open_questions(conn, user_id) if q.tx_id == tx_id]
-            text = _answer_text(line, place, reading.balances.waiting)
+            settled = Settled(_answer_text(line, place, reading.balances.waiting), shared)
             for question in asked:
-                self._close(question, text)
-            return text
+                self._close(question, settled.text)
+            return settled
 
 
 def offered(line: HeldLine) -> dict[str, str]:

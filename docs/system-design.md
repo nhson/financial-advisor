@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -246,6 +246,12 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
 - **Not counted twice:** an Đầu tư/Tiết kiệm transaction that arrives before the confirmation fills the Chưa chuyển part of Tự do tài chính. One that arrives after it makes the bot ask "Đây có phải tiền bạn đã xác nhận không?", and it does not count until answered. Anything extra is added to the jar and taken from Thiết yếu.
 - **Trả từ hũ khác:** on the web, a spending transaction can be paid from another jar or a Mục tiêu (a laptop saved for). Its category and Ngân sách do not change.
 - **Mục tiêu:** at most 5 active, each with a name, a target and an optional date. Dated goals first, nearest date first, each getting what it needs per month; the rest is shared equally by goals without a date; what no goal needs stays "Chưa gán". If a date cannot be met, the bot says so with the new expected month. Quỹ khẩn cấp is offered with a target of 3 months of Thiết yếu spending, saying how much data that rests on.
+- **Implementation (feat-022):** `domain/goals.py` shares an amount and works out when a goal is full; `app/goals.py` (`Goals`) keeps the goals and shares money inside the transaction that puts it in the jar: an answer about Chưa chuyển, or an investment placed in Tiết kiệm dài hạn. Migration 11 makes the unused `goals` table again without its saved amount and adds `goal_moves`, the only record of what a goal holds. Chưa gán is the jar minus the goals, never stored, so opening amounts and corrections land there (it can be negative).
+  - *Needed this month:* what was missing when the month began, divided by the months from now to the month of the date (at least 1), less what it got this month. With pay around the 24th this fills a goal before the month it is needed in.
+  - *Late or not:* the pace is what the goal got by sharing in the 28 days up to the last time money came in (one payday and the small amounts after it), or its whole need for that month if that was met. Money comes again a month after the last time. Without a pace nothing is called late, the page shows what the goal takes each month: a goal added, or given another target or date, since money last came in; or one that was never short of money.
+  - *Never shared twice:* a move remembers its investment, so one that is corrected and later placed there again only undoes the correction. The proposed Quỹ khẩn cấp is part of the page, not a Gợi ý.
+  - *Quỹ khẩn cấp:* a month is complete when the bank's transactions reach back to before it began; a Nhập tay does not count for that. Offered until there is a goal of that name.
+  - A move is refused above what its source holds, and a form sent twice moves once.
 - **Later changes:** new percentages apply to later income only, so each income keeps the percentages it was split by. Moving a category to another jar recounts from the start, after showing the new balances. Correcting or deleting a transaction updates its jar.
 - **Where:** a web page Hũ (balances, percentages, categories, goals); `/hu` and `/muctieu` on Telegram, both with a link to the web. No low-jar alerts: Cảnh báo ngân sách stays. The coach reads jars and goals through new lookups and changes nothing (ADR 0004).
 - **`/xoadulieu`** deletes goals, confirmations, opening amounts and the start, and returns percentages and category jars to the defaults.
