@@ -272,6 +272,41 @@ def invest_book(h: Harness, amount: int, memo: str = "GUI TIET KIEM ONLINE") -> 
     return h.bank(content=memo, transferAmount=amount)
 
 
+def test_an_investment_corrected_and_placed_again_is_shared_once(started: Harness) -> None:
+    h = started
+    added(h, "Laptop", "12tr")
+    sent = invest_book(h, 1_500_000)
+    h.app.run_investments()
+    h.tap(h.messenger.last(), LONG_TERM)
+    h.tap(sent, "Đổi danh mục")
+    h.tap(sent, "Ăn uống")
+    h.tap(sent, "Đổi danh mục")
+    h.tap(sent, "Đầu tư/Tiết kiệm")
+    h.app.run_investments()
+    question = h.messenger.last()
+    h.tap(question, LONG_TERM)
+    assert goals(h) == {"Laptop": 1_500_000, FREE: 0}
+    assert "Vào mục tiêu" not in shown(h, question).text
+
+
+def test_the_same_when_the_bank_copy_took_over_from_a_typed_entry(started: Harness) -> None:
+    h = started
+    added(h, "Laptop", "12tr")
+    h.classifier.answer = "Đầu tư/Tiết kiệm"
+    typed = say(h, "gui tiet kiem 1tr5")
+    h.app.run_investments()
+    h.tap(h.messenger.last(), LONG_TERM)
+    copy = invest_book(h, 1_500_000)
+    h.tap(typed, "Xoá")
+    assert goals(h) == {"Laptop": 1_500_000, FREE: 0}
+    for category in ("Ăn uống", "Đầu tư/Tiết kiệm"):
+        h.tap(copy, "Đổi danh mục")
+        h.tap(copy, category)
+    h.app.run_investments()
+    h.tap(h.messenger.last(), LONG_TERM)
+    assert goals(h) == {"Laptop": 1_500_000, FREE: 0}
+
+
 # --- moving money ---------------------------------------------------------------------------------
 
 
@@ -322,7 +357,7 @@ def test_a_move_sent_twice_moves_once(h: Harness) -> None:
     form = {"version": found.group(1)}
     assert move(h, FREE, "Laptop", "1tr", form).status_code == 303
     again = move(h, FREE, "Laptop", "1tr", form)
-    assert again.status_code == 400 and "vừa thay đổi" in text_of(again.text)
+    assert again.status_code == 303 and "vừa thay đổi" in read(h)
     assert goals(h) == {"Laptop": 1_000_000, FREE: 4_000_000}
 
 
@@ -338,6 +373,19 @@ def test_a_goal_that_will_be_late_says_when(started: Harness) -> None:
     late = "Sẽ không kịp ngày cần: với mức hiện tại, dự kiến đủ vào tháng 11/2027."
     assert f"Laptop: {late}" in shown(h, message).text
     assert late in read(h) and late in say(h, "/muctieu").text
+
+
+def test_a_changed_goal_is_not_called_late_before_money_comes_again(started: Harness) -> None:
+    h = started
+    url = added(h, "Laptop", "6tr", "2027-06-19")
+    web_answer(h, "done")  # it needed 1tr of the 2tr
+    form = {"name": "Laptop", "target": "11tr", "due": "2027-06-19"}
+    h.web_post(url, form)
+    assert "Sẽ không kịp" not in read(h) and "Cần 1.833.334đ mỗi tháng" in read(h)
+    h.tap(payday(h), "Đã chuyển")
+    assert "Đang kịp ngày cần" in read(h)
+    h.web_post(url, {**form, "name": "Macbook"})  # a new name changes nothing else
+    assert "Đang kịp ngày cần" in read(h)
 
 
 def test_a_goal_with_enough_gets_no_more(started: Harness) -> None:
@@ -362,21 +410,21 @@ def spend(h: Harness, amount: int, day: str, category: str) -> None:
 
 def test_the_emergency_fund_is_three_months_of_thiet_yeu(started: Harness) -> None:
     h = started
-    assert "Quỹ khẩn cấp: chưa gợi ý được số tiền vì chưa có tháng nào đủ dữ liệu" in read(h)
-    spend(h, 900_000, "2026-09-20", "Ăn uống")  # September is not complete
+    assert "Quỹ khẩn cấp: chưa đề xuất được số tiền vì chưa có tháng nào đủ dữ liệu" in read(h)
+    spend(h, 900_000, "2026-09-01", "Ăn uống")  # September is not known to be complete
     spend(h, 4_000_001, "2026-10-05", "Ăn uống")
     spend(h, 2_000_001, "2026-11-05", "Di chuyển")
     spend(h, 5_000_000, "2026-11-06", "Mua sắm")  # Hưởng thụ
     spend(h, 7_000_000, "2026-12-05", "Ăn uống")  # nor is December
 
     page = read(h)
-    assert "Quỹ khẩn cấp: gợi ý 9.000.003đ" in page  # 6.000.002 / 2 = 3.000.001, times 3
+    assert "Quỹ khẩn cấp: đề xuất 9.000.003đ" in page  # 6.000.002 / 2 = 3.000.001, times 3
     assert "trung bình 3.000.001đ mỗi tháng, tính từ 2 tháng đủ dữ liệu: 10/2026, 11/2026" in page
     form = h.page(f"{GOALS}/new", emergency="1").text
     assert 'value="Quỹ khẩn cấp"' in form and 'value="9.000.003"' in form
 
     assert add(h, "Quỹ khẩn cấp", "9.000.003").status_code == 303
-    assert "gợi ý 9.000.003đ" not in read(h)
+    assert "đề xuất 9.000.003đ" not in read(h)
 
 
 def test_a_typed_entry_does_not_make_a_month_complete(started: Harness) -> None:

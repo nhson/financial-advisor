@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from financial_advisor.domain.goals import Goal, Move, expected, on_time, per_month, share
+from financial_advisor.domain.goals import Goal, Move, Outlook, outlook, per_month, share
 
 NOW = date(2026, 12, 24)
 M = 1_000_000
@@ -53,8 +53,12 @@ def test_a_goal_given_what_it_needs_each_month_is_ready_in_time() -> None:
     g = goal(1, 10 * M, JUNE)
     for month in (date(2026, 12, 24), *(date(2027, n, 24) for n in range(1, 6))):
         g = g.with_move(Move(month, share(50 * M, [g], month)[1], True))
-        assert g.missing == 0 or on_time(g, month)
+        ready = outlook(g, month).ready
+        assert g.missing == 0 or (ready is not None and ready <= JUNE)
     assert g.missing == 0
+
+
+LATE_JANUARY = date(2027, 1, 19)
 
 
 @pytest.mark.parametrize(
@@ -62,26 +66,49 @@ def test_a_goal_given_what_it_needs_each_month_is_ready_in_time() -> None:
     [
         # 1tr a month, 11tr missing: 11 more, the first on 24/1
         (goal(1, 12 * M, JUNE, (NOW, M, True)), NOW, date(2027, 11, 24)),
-        # nothing came in January: what is missing starts now
-        (goal(1, 12 * M, JUNE, (NOW, M, True)), date(2027, 2, 10), date(2027, 12, 10)),
-        # a small amount ten days after a payday does not lower the pace: 1,1tr, 10,9tr missing
+        # nothing came in January: what is missing starts tomorrow at the earliest
+        (goal(1, 12 * M, JUNE, (NOW, M, True)), date(2027, 2, 10), date(2027, 12, 11)),
+        # so not in time on the day itself: 2tr of 4tr, due 25/1, the last money on 19/12
         (
-            goal(1, 12 * M, JUNE, (NOW, M, True), (date(2027, 1, 3), 100_000, True)),
-            date(2027, 1, 3),
-            date(2027, 11, 3),
+            goal(1, 4 * M, date(2027, 1, 25), (date(2026, 12, 19), 2 * M, True)),
+            date(2027, 1, 25),
+            date(2027, 1, 26),
+        ),
+        # a small amount before the next payday does not lower the pace: 2,1tr, 9,9tr missing
+        (
+            goal(1, 12 * M, JUNE, (NOW, 2 * M, True), (LATE_JANUARY, 100_000, True)),
+            LATE_JANUARY,
+            date(2027, 6, 19),
+        ),
+        # the next payday does: 2tr then 1tr, 9tr missing
+        (
+            goal(1, 12 * M, JUNE, (NOW, 2 * M, True), (date(2027, 1, 24), M, True)),
+            date(2027, 1, 24),
+            date(2027, 10, 24),
         ),
         # money Son moved in himself is not a pace, but less is missing
         (goal(1, 12 * M, JUNE, (NOW, M, True), (NOW, 5 * M, False)), NOW, date(2027, 6, 24)),
         # he had moved in more than this month's 2tr: nothing more was needed, so it is on time
         (goal(1, 12 * M, JUNE, (NOW, 4 * M, False), (NOW, 0, True)), NOW, date(2027, 4, 24)),
-        # nearer goals took everything, or no money has come in since it was added
+        # nearer goals took everything
         (goal(1, 12 * M, JUNE, (NOW, 0, True)), NOW, None),
-        (goal(1, 12 * M, JUNE), NOW, None),
         (goal(1, 1_000_000 * M, JUNE, (NOW, 1, True)), NOW, None),  # not in a lifetime
     ],
 )
 def test_when_it_will_be_ready(g: Goal, today: date, ready: date | None) -> None:
-    assert expected(g, today) == ready
+    assert outlook(g, today) == Outlook(True, ready)
+
+
+@pytest.mark.parametrize(
+    "g",
+    [
+        goal(1, 12 * M, JUNE),  # no money has come in since it was added
+        # it got all it needed, then Son took some out: more could have come, so nobody knows
+        goal(1, 12 * M, JUNE, (NOW, 2 * M, True), (NOW, -2 * M, False)),
+    ],
+)
+def test_when_nothing_is_known_yet(g: Goal) -> None:
+    assert not outlook(g, NOW).known
 
 
 def test_what_it_takes_each_month() -> None:

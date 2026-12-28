@@ -229,7 +229,11 @@ class Jars:
     def pass_on_known(self, conn: sqlite3.Connection, deleted: int, copy: int) -> None:
         """A Nhập tay gives way to the bank's copy of the same money: what Son answered about
         the one stands for the other, unless he gave the copy a jar of its own. "Already counted"
-        about the copy gives way too: it can mean the Nhập tay itself."""
+        about the copy gives way too: it can mean the Nhập tay itself. What it brought the Mục
+        tiêu came with the copy from now on."""
+        conn.execute(
+            "UPDATE goal_moves SET transaction_id = ? WHERE transaction_id = ?", (copy, deleted)
+        )
         conn.execute(
             """UPDATE transactions SET known_since = old.known_since, place = old.place,
                    placed_at = old.placed_at

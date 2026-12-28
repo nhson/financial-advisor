@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-PACE_DAYS = 25  # one payday and the small amounts after it, never two paydays
+PACE_DAYS = 28  # one payday and the small amounts after it: the next comes no sooner
 FAR = 1200  # months: later than this is no answer
 
 
@@ -16,7 +16,7 @@ class Move:
 
     day: date
     amount: int  # 0: money was shared, and none was left for this goal
-    shared: bool  # by ``share``; else Son moved it himself
+    shared: bool  # by ``share``, for its present target and date; else it says nothing of pace
 
 
 @dataclass(frozen=True)
@@ -68,24 +68,34 @@ def per_month(goal: Goal, today: date) -> int:
     return _up(max(0, goal.target - before), max(1, months))
 
 
-def expected(goal: Goal, today: date) -> date | None:
-    """About when it is full if money keeps coming as it does now; None when that is not known."""
+@dataclass(frozen=True)
+class Outlook:
+    known: bool  # False: no money has shown yet how fast it fills
+    ready: date | None = None  # about when it is full; None though known: not in sight
+
+
+def outlook(goal: Goal, today: date) -> Outlook:
+    """When a goal with a date is full, if money keeps coming as it does now: the next about a
+    month after the last."""
+    assert goal.due is not None
     last = next((n for n in range(len(goal.moves), 0, -1) if goal.moves[n - 1].shared), 0)
-    if not last or not goal.missing:
-        return None
+    if not last:
+        return Outlook(False)
     then = replace(goal, moves=goal.moves[:last])
     day = then.moves[-1].day
     pace = sum(m.amount for m in then.moves if m.shared and m.day > day - timedelta(days=PACE_DAYS))
-    if goal.due is not None and not _needed(then, day):
-        pace = max(pace, per_month(then, day))  # it got all it needed, from whatever source
-    if not pace or (months := _up(goal.missing, pace)) > FAR:
-        return None
-    return _later(max(_later(day, 1), today), months - 1)
-
-
-def on_time(goal: Goal, today: date) -> bool:
-    ready = expected(goal, today)
-    return goal.due is not None and ready is not None and ready <= goal.due
+    got_all = not _needed(then, day)
+    if got_all:  # from whatever source
+        pace = max(pace, per_month(then, day))
+    ready = None
+    if pace and (months := _up(goal.missing, pace)) <= FAR:
+        following = _later(day, 1)
+        if following < today:  # it is late itself
+            following = today + timedelta(days=1)
+        ready = _later(following, months - 1)
+    if got_all and (ready is None or ready > goal.due):
+        return Outlook(False)  # it was never short of money, so its pace could be higher
+    return Outlook(True, ready)
 
 
 def _needed(goal: Goal, today: date) -> int:

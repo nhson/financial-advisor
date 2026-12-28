@@ -73,10 +73,10 @@
 {% if goals.emergency %}
 <div class="note" style="margin-bottom:14px">
 {% if goals.emergency.target %}
-<span><strong>Quỹ khẩn cấp:</strong> gợi ý {{ goals.emergency.target|vnd }}, bằng {{ goals.emergency.basis }}.</span>
+<span><strong>Quỹ khẩn cấp:</strong> đề xuất {{ goals.emergency.target|vnd }}, bằng {{ goals.emergency.basis }}.</span>
 <a style="min-height:44px;display:flex;align-items:center;font-weight:700" href="/jars/goals/new?emergency=1&amp;back={{ here|urlq }}">Thêm Quỹ khẩn cấp</a>
 {% else %}
-<span><strong>Quỹ khẩn cấp:</strong> chưa gợi ý được số tiền vì {{ goals.emergency.basis }}.</span>
+<span><strong>Quỹ khẩn cấp:</strong> chưa đề xuất được số tiền vì {{ goals.emergency.basis }}.</span>
 {% endif %}
 </div>
 {% endif %}

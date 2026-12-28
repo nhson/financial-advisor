@@ -6,7 +6,7 @@ beyond the goals, so a correction of the jar lands there by itself.
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -16,8 +16,7 @@ from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.jars import NOT_THE_BANK, Jars, JarView
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_label, month_of, previous_month
-from financial_advisor.domain.goals import Goal, Move, expected, per_month
-from financial_advisor.domain.goals import share as share_between
+from financial_advisor.domain.goals import Goal, Move, outlook, per_month, share
 from financial_advisor.domain.jars import JAR_LABELS, Jar, jar_of
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_balance, format_vnd
@@ -41,6 +40,18 @@ class Wrong:
 
     text: str
     field: Literal["name", "due", "from", "to", "amount", ""] = ""
+
+
+@dataclass(frozen=True)
+class Settled:
+    """An answer that took effect, and what it brought the Mục tiêu."""
+
+    line: str
+    goals: str  # "": nothing
+
+    @property
+    def text(self) -> str:
+        return f"{self.line}\n{self.goals}" if self.goals else self.line
 
 
 @dataclass(frozen=True)
@@ -126,12 +137,12 @@ class Goals:
             emergency = None
             if len(goals) < MAX_GOALS and not _named(goals, EMERGENCY):
                 emergency = self._emergency(conn, user_id)
-            version = _version(conn, user_id)
+            version = str(_last_move(conn, user_id))
         today = self._today()
         return GoalView(
             jars=jars,
             goals=[_line(g, today) for g in goals],
-            free=jars.left(Jar.LONG_TERM) - sum(g.held for g in goals),
+            free=_free(jars, goals),
             emergency=emergency,
             version=version,
         )
@@ -172,7 +183,7 @@ class Goals:
         month = month_of(self.clock())
         for _ in range(EMERGENCY_MONTHS):
             month = previous_month(month)
-            if started <= date.fromisoformat(f"{month}-01"):
+            if started < date.fromisoformat(f"{month}-01"):
                 months.insert(0, month)
         essentials = {c.name for c in self.categories.all(conn) if _essential(c)}
         spent = sum(
@@ -184,16 +195,23 @@ class Goals:
         return Emergency(max(0, spent), months)
 
     # --- money entering the jar ---------------------------------------------------------------
-    def share(self, conn: sqlite3.Connection, user_id: int, amount: int) -> str:
+    def share_entered(
+        self, conn: sqlite3.Connection, user_id: int, amount: int, tx_id: int | None = None
+    ) -> str:
         """Share what just entered Tiết kiệm dài hạn, inside the write transaction that put it
-        there; the lines that tell Son, "" when he has no goal or nothing entered."""
+        there; the lines that tell Son, "" when he has no goal or nothing entered. ``tx_id``: the
+        investment it is. One that was shared before, then corrected, only undoes the correction,
+        which was taken from Chưa gán."""
         goals = _active(conn, user_id)
         if not goals or amount <= 0:
             return ""
+        before = conn.execute("SELECT 1 FROM goal_moves WHERE transaction_id = ?", (tx_id,))
+        if before.fetchone() is not None:
+            return ""
         today = self._today()
-        parts = share_between(amount, goals, today)
+        parts = share(amount, goals, today)
         # A goal that got nothing has a row too: money came in, and none was left for it.
-        self._save_moves(conn, user_id, parts, shared=True)
+        self._save_moves(conn, user_id, parts, shared=True, tx_id=tx_id)
         named = [f"{g.name} {format_vnd(parts[g.id])}" for g in goals if parts[g.id]]
         if over := amount - sum(parts.values()):
             named.append(f"{FREE} {format_vnd(over)}")
@@ -233,6 +251,11 @@ class Goals:
                 return Wrong("Chọn một ngày từ hôm nay trở đi.", "due")
             values = (name, target, None if due is None else due.isoformat())
             if old is not None:
+                if (target, due) != (old.target, old.due):  # its pace was for the old ones
+                    conn.execute(
+                        "UPDATE goals SET changed_after = ? WHERE id = ?",
+                        (_last_move(conn, user_id), old.id),
+                    )
                 conn.execute(
                     "UPDATE goals SET name = ?, target_vnd = ?, due_date = ? WHERE id = ?",
                     (*values, old.id),
@@ -259,18 +282,17 @@ class Goals:
         text = f"Đã kết thúc mục tiêu {goal.name}."
         return text + (f" {format_vnd(goal.held)} về {FREE}." if goal.held else "")
 
-    def move(self, version: str, source: int, to: int, amount: int) -> str | Wrong:
-        """Move money between two goals, or a goal and Chưa gán (``FREE_ID``). ``version`` is
-        ``GoalView.version`` from the page he saw: sent twice, it moves once."""
+    def move(self, version: str, source: int, to: int, amount: int) -> str | Wrong | None:
+        """Move money between two goals, or a goal and Chưa gán (``FREE_ID``). None when money
+        moved since ``version``, the ``GoalView.version`` he saw: sent twice, it moves once."""
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             user_id = self.owner_id(conn)
             jars = self.jars.view(conn)
-            if jars is None or version != _version(conn, user_id):
-                return Wrong(MOVED_SINCE_TEXT)
+            if jars is None or version != str(_last_move(conn, user_id)):
+                return None
             goals = {g.id: g for g in _active(conn, user_id)}
-            free = jars.left(Jar.LONG_TERM) - sum(g.held for g in goals.values())
-            held = {FREE_ID: free, **{g.id: g.held for g in goals.values()}}
+            held = {FREE_ID: _free(jars, goals.values()), **{g.id: g.held for g in goals.values()}}
             names = {FREE_ID: FREE, **{g.id: g.name for g in goals.values()}}
             if source not in held:
                 return Wrong("Chọn nơi lấy tiền.", "from")
@@ -287,13 +309,20 @@ class Goals:
         return f"Đã chuyển {format_vnd(amount)} từ {names[source]} sang {names[to]}."
 
     def _save_moves(
-        self, conn: sqlite3.Connection, user_id: int, moves: dict[int, int], *, shared: bool
+        self,
+        conn: sqlite3.Connection,
+        user_id: int,
+        moves: dict[int, int],
+        *,
+        shared: bool,
+        tx_id: int | None = None,
     ) -> None:
         conn.executemany(
-            """INSERT INTO goal_moves (user_id, goal_id, moved_at, amount_vnd, shared)
-               VALUES (?, ?, ?, ?, ?)""",
+            """INSERT INTO goal_moves (user_id, goal_id, moved_at, amount_vnd, shared,
+                   transaction_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
             [
-                (user_id, goal_id, self.clock().isoformat(), amount, int(shared))
+                (user_id, goal_id, self.clock().isoformat(), amount, int(shared), tx_id)
                 for goal_id, amount in moves.items()
             ],
         )
@@ -304,28 +333,37 @@ class Goals:
 
 def _active(conn: sqlite3.Connection, user_id: int) -> list[Goal]:
     """The goals not ended, in the order they were added."""
-    moves: dict[int, list[Move]] = {}
-    for r in conn.execute("SELECT * FROM goal_moves WHERE user_id = ? ORDER BY id", (user_id,)):
-        day = datetime.fromisoformat(r["moved_at"]).astimezone(VIETNAM).date()
-        move = Move(day, int(r["amount_vnd"]), bool(r["shared"]))
-        moves.setdefault(int(r["goal_id"]), []).append(move)
-    return [
-        Goal(
+    goals = {
+        int(r["id"]): Goal(
             int(r["id"]),
             str(r["name"]),
             int(r["target_vnd"]),
             date.fromisoformat(r["due_date"]) if r["due_date"] else None,
-            tuple(moves.get(int(r["id"]), ())),
         )
         for r in conn.execute(
             "SELECT * FROM goals WHERE user_id = ? AND ended = 0 ORDER BY id", (user_id,)
         )
-    ]
+    }
+    for r in conn.execute(
+        """SELECT m.*, m.shared AND m.id > g.changed_after AS shows_pace
+           FROM goal_moves m JOIN goals g ON g.id = m.goal_id
+           WHERE g.user_id = ? AND g.ended = 0 ORDER BY m.id""",
+        (user_id,),
+    ):
+        day = datetime.fromisoformat(r["moved_at"]).astimezone(VIETNAM).date()
+        move = Move(day, int(r["amount_vnd"]), bool(r["shows_pace"]))
+        goals[int(r["goal_id"])] = goals[int(r["goal_id"])].with_move(move)
+    return list(goals.values())
 
 
-def _version(conn: sqlite3.Connection, user_id: int) -> str:
+def _free(jars: JarView, goals: Iterable[Goal]) -> int:
+    """Chưa gán."""
+    return jars.left(Jar.LONG_TERM) - sum(g.held for g in goals)
+
+
+def _last_move(conn: sqlite3.Connection, user_id: int) -> int:
     row = conn.execute("SELECT MAX(id) FROM goal_moves WHERE user_id = ?", (user_id,)).fetchone()
-    return str(row[0] or 0)
+    return int(row[0] or 0)
 
 
 def _named(goals: list[Goal], name: str) -> Goal | None:
@@ -349,15 +387,15 @@ def _status(goal: Goal, today: date) -> tuple[str, Literal["good", "warn", "mute
     if goal.due is None:
         return "", "muted"
     passed = goal.due < today
-    ready = expected(goal, today)
-    if ready is not None and ready <= goal.due:
+    seen = outlook(goal, today)
+    if not seen.known:
+        if passed:
+            return "Đã quá ngày cần.", "warn"
+        return f"Cần {format_vnd(per_month(goal, today))} mỗi tháng để kịp ngày.", "muted"
+    if seen.ready is not None and seen.ready <= goal.due:
         return "Đang kịp ngày cần.", "good"
     late = "Đã quá ngày cần" if passed else "Sẽ không kịp ngày cần"
-    if ready is not None:
-        month = month_label(f"{ready:%Y-%m}")
-        return f"{late}: với mức hiện tại, dự kiến đủ vào tháng {month}.", "warn"
-    if any(m.shared for m in goal.moves):
+    if seen.ready is None:
         return f"{late}: tiền vào mục tiêu này chưa đủ để đoán tháng nào xong.", "warn"
-    if passed:
-        return f"{late}.", "warn"
-    return f"Cần {format_vnd(per_month(goal, today))} mỗi tháng để kịp ngày.", "muted"
+    month = month_label(f"{seen.ready:%Y-%m}")
+    return f"{late}: với mức hiện tại, dự kiến đủ vào tháng {month}.", "warn"

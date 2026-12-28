@@ -14,7 +14,7 @@
 <label for="target">Số tiền cần</label>
 <input id="target" name="target" value="{{ typed.target }}" placeholder="Ví dụ 20tr" autocomplete="off" required{% if errors.target %} aria-invalid="true" aria-describedby="target-err"{% endif %}>
 {% if errors.target %}<p class="err" id="target-err">{{ errors.target }}</p>{% endif %}
-{% if basis %}<p class="hint">{{ 'Gợi ý bằng ' if typed.target else 'Chưa gợi ý được số tiền vì ' }}{{ basis }}. Bạn sửa được.</p>{% endif %}
+{% if basis %}<p class="hint">{{ 'Đề xuất bằng ' if typed.target else 'Chưa đề xuất được số tiền vì ' }}{{ basis }}. Bạn sửa được.</p>{% endif %}
 </div>
 <div class="field"{% if errors.due %} data-error{% endif %}>
 <label for="due">Cần trước ngày (không bắt buộc)</label>

@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
-from financial_advisor.app.goals import EMERGENCY, FREE, FREE_ID, Wrong
+from financial_advisor.app.goals import EMERGENCY, FREE, FREE_ID, MOVED_SINCE_TEXT, Wrong
 from financial_advisor.app.goals import NAME_LIMIT as GOAL_NAME_LIMIT
 from financial_advisor.app.investments import GONE_TEXT, offered
 from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
@@ -572,7 +572,7 @@ def web_routes(app: App) -> list[Route]:
         if done is None:
             return _redirect(here, GONE_TEXT)
         app.log_web_edit()
-        return _redirect(here, done.splitlines()[0])
+        return _redirect(here, done.line)
 
     def answer_payday(form: dict[str, str], back: str, here: str, session: Session) -> Response:
         """Đã chuyển, Số khác or Bỏ qua lần này, about the amounts the page showed."""
@@ -590,7 +590,7 @@ def web_routes(app: App) -> list[Route]:
         if isinstance(done, NotTaken):
             return _redirect(here, refusal(done))
         app.log_web_edit()
-        return _redirect(here, done.splitlines()[0])  # the page itself shows the Mục tiêu
+        return _redirect(here, done.line)  # the page itself shows the Mục tiêu
 
     # --- F6: Mục tiêu -------------------------------------------------------------------------
     def goal_form(
@@ -696,6 +696,8 @@ def web_routes(app: App) -> list[Route]:
             return move_form(back, session, typed, {"amount": UNREADABLE_AMOUNT})
         source, to = (int(v) if v.isdecimal() else -1 for v in (typed["from"], typed["to"]))
         done = app.goals.move(form.get("version", ""), source, to, amount)
+        if done is None:  # sent twice, or money came in since: look again first
+            return _redirect(back, MOVED_SINCE_TEXT)
         if isinstance(done, Wrong):
             return move_form(back, session, typed, {done.field: done.text})
         app.log_web_edit()
