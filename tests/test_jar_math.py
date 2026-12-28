@@ -17,6 +17,7 @@ from financial_advisor.domain.jars import (
     Held,
     Income,
     Jar,
+    Moved,
     Openings,
     Place,
     PutIn,
@@ -54,6 +55,21 @@ def test_an_income_is_split_to_the_last_dong(income: int, expected: tuple[int, .
     shares = split(income)
     assert tuple(shares[jar] for jar in (E, L, F, D, P, G)) == expected
     assert sum(shares.values()) == income
+
+
+def test_an_income_is_split_by_its_own_percentages() -> None:
+    percents = {E: 34, L: 33, F: 33, D: 0, P: 0, G: 0}
+    assert split(101, percents) == {E: 35, L: 33, F: 33, D: 0, P: 0, G: 0}
+    state = balances(Openings(), [Income(day(1), 101, percents=percents), Income(day(2), 100)])
+    assert state.left == {E: 90, L: 0, F: 0, D: 10, P: 10, G: 5}
+    assert state.waiting == {L: 43, F: 43}
+
+
+def test_moving_money_changes_two_jars_and_nothing_else() -> None:
+    events: list[Event] = [Income(day(1), 1_000), Moved(day(2), P, L, 60), Moved(day(3), L, G, 10)]
+    state = balances(Openings(), events)
+    assert state.left == {E: 550, L: 50, F: 0, D: 100, P: 40, G: 60}
+    assert state.waiting == {L: 100, F: 100}
 
 
 def test_the_saving_part_waits_and_the_rest_is_there_to_spend() -> None:

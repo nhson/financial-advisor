@@ -12,12 +12,12 @@ from datetime import date, datetime
 from typing import Literal
 
 from financial_advisor.app.budgets import spending_by_category
-from financial_advisor.app.categories import Categories, Category
+from financial_advisor.app.categories import Categories
 from financial_advisor.app.jars import NOT_THE_BANK, Jars, JarView
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_label, month_of, previous_month
 from financial_advisor.domain.goals import Goal, Move, outlook, per_month, share
-from financial_advisor.domain.jars import JAR_LABELS, Jar, jar_of
+from financial_advisor.domain.jars import JAR_LABELS, Jar
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_balance, format_vnd
 from financial_advisor.domain.text import name_key
@@ -185,7 +185,7 @@ class Goals:
             month = previous_month(month)
             if started < date.fromisoformat(f"{month}-01"):
                 months.insert(0, month)
-        essentials = {c.name for c in self.categories.all(conn) if _essential(c)}
+        essentials = {c.name for c in self.categories.all(conn) if c.uses is Jar.ESSENTIALS}
         spent = sum(
             amount
             for m in months
@@ -193,6 +193,10 @@ class Goals:
             if name in essentials
         )
         return Emergency(max(0, spent), months)
+
+    def free(self, conn: sqlite3.Connection, user_id: int, left: int) -> int:
+        """Chưa gán, when the jar holds ``left``."""
+        return left - sum(g.held for g in _active(conn, user_id))
 
     # --- money entering the jar ---------------------------------------------------------------
     def share_entered(
@@ -368,10 +372,6 @@ def _last_move(conn: sqlite3.Connection, user_id: int) -> int:
 
 def _named(goals: list[Goal], name: str) -> Goal | None:
     return next((g for g in goals if name_key(g.name) == name_key(name)), None)
-
-
-def _essential(category: Category) -> bool:
-    return jar_of(category.starter) is Jar.ESSENTIALS
 
 
 def _line(goal: Goal, today: date) -> GoalLine:

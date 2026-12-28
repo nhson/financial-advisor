@@ -1,9 +1,9 @@
 {% extends "sub.html" %}
-{% block heading %}Chuyển tiền giữa các mục tiêu{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
 {% block content %}
 {% if errors[''] %}<p class="note" role="alert">{{ errors[''] }}</p>{% endif %}
-<p class="hint">Chỉ đổi cách bot chia tiền trong hũ Tiết kiệm dài hạn, không chuyển tiền ở ngân hàng.</p>
-<form method="post" action="/jars/goals/move" class="card" style="gap:16px" novalidate>
+<p class="hint">{{ hint }}</p>
+<form method="post" action="{{ action }}" class="card" style="gap:16px" novalidate>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="version" value="{{ version }}">
 {% for key, label in (('from', 'Lấy từ'), ('to', 'Chuyển sang')) %}
 <div class="field"{% if errors[key] %} data-error{% endif %}>

@@ -14,7 +14,7 @@ from enum import Enum, auto
 from financial_advisor.app.budgets import WAIT_WINDOW, Outbox, wait_for
 from financial_advisor.app.categories import Categories
 from financial_advisor.app.goals import Goals, Settled
-from financial_advisor.app.jars import Jars, saving_amounts
+from financial_advisor.app.jars import Jars, percents_at, saving_amounts
 from financial_advisor.app.suggestions import save_and_send
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_of, read_amount
@@ -110,6 +110,7 @@ class Payday:
             reading = self.jars.read(conn, user_id)
             assert reading is not None
             asked = reading.balances.waiting
+            shares = split(amount, percents_at(conn, user_id, occurred_at))
             payday_id = int(
                 conn.execute(
                     """INSERT INTO paydays (user_id, long_term_vnd, freedom_vnd)
@@ -126,7 +127,7 @@ class Payday:
                 user_id=user_id,
                 chat_id=self.outbox.chat_id,
                 source=SOURCE,
-                text=self.outbox.with_prefix(_message_text(amount, occurred_at, asked)),
+                text=self.outbox.with_prefix(_message_text(amount, occurred_at, shares, asked)),
                 month=month_of(now),
                 now=now,
                 keyboard=_keyboard(payday_id) if total else None,
@@ -285,8 +286,9 @@ def _per_jar(amounts: dict[Jar, int]) -> str:
     return f"({', '.join(parts)})"
 
 
-def _message_text(amount: int, occurred_at: datetime, asked: dict[Jar, int]) -> str:
-    shares = split(amount)
+def _message_text(
+    amount: int, occurred_at: datetime, shares: dict[Jar, int], asked: dict[Jar, int]
+) -> str:
     day = occurred_at.astimezone(VIETNAM).date()
     lines = [f"Lương {format_vnd(amount)} ngày {day:%d/%m} được chia vào 6 hũ:"]
     lines += [f"• {JAR_LABELS[jar]}: {format_vnd(share)}" for jar, share in shares.items()]

@@ -12,11 +12,10 @@ from datetime import date, datetime
 from enum import Enum, auto
 
 from financial_advisor.app.budgets import spending_items
-from financial_advisor.app.categories import Categories
+from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.webread import income_items
 from financial_advisor.db import Database
 from financial_advisor.domain.jars import (
-    INVESTING,
     JAR_LABELS,
     PERCENTS,
     SAVING_JARS,
@@ -26,12 +25,12 @@ from financial_advisor.domain.jars import (
     Held,
     Income,
     Jar,
+    Moved,
     Openings,
     Place,
     PutIn,
     Spent,
     balances,
-    jar_of,
     names_savings_book,
 )
 from financial_advisor.domain.ledger import VIETNAM, Kind
@@ -78,6 +77,7 @@ class Reading:
     since: datetime
     balances: Balances
     held: list[HeldLine]  # in the order they occurred
+    percents: dict[Jar, int]  # in force now
     by_itself: set[int]  # investments in Tự do tài chính without an answer
     last_event: datetime
     version: str  # changes with every answer and every payday message that can be answered
@@ -165,22 +165,30 @@ class Jars:
         ).fetchone()
         return None if row is None else datetime.fromisoformat(row["started_at"])
 
-    def read(self, conn: sqlite3.Connection, user_id: int) -> Reading | None:
-        """The balances now, inside the caller's transaction; None before the start."""
+    def read(
+        self, conn: sqlite3.Connection, user_id: int, trying: Category | None = None
+    ) -> Reading | None:
+        """The balances now, inside the caller's transaction; None before the start. ``trying``:
+        as if that Danh mục were like this."""
         since = self.since(conn, user_id)
         if since is None:
             return None
         row = conn.execute(
             "SELECT long_term_vnd, freedom_vnd FROM jar_starts WHERE user_id = ?", (user_id,)
         ).fetchone()
-        starters = {c.name: c.starter for c in self.categories.all(conn)}
+        categories = {c.name: c for c in self.categories.all(conn)}
+        if trying is not None:
+            categories[trying.name] = trying
         rows = {
             int(r["id"]): r
             for r in conn.execute("SELECT * FROM transactions WHERE user_id = ?", (user_id,))
         }
-        events = _events(conn, user_id, since, starters, rows)
+        events = _events(conn, user_id, since, categories, rows)
         answers = _answers(conn, user_id)
-        state = balances(Openings(row["long_term_vnd"], row["freedom_vnd"]), [*events, *answers])
+        state = balances(
+            Openings(row["long_term_vnd"], row["freedom_vnd"]),
+            [*events, *answers, *_moves(conn, user_id)],
+        )
         held = [_held_line(h, rows[h.tx_id]) for h in state.held]
         asking = conn.execute(
             "SELECT id FROM paydays WHERE user_id = ? AND open = 1", (user_id,)
@@ -189,6 +197,7 @@ class Jars:
             since=since,
             balances=state,
             held=held,
+            percents=percents_at(conn, user_id, self.clock()),
             by_itself={tx_id for tx_id in state.counted if rows[tx_id]["place"] is None},
             last_event=max(
                 (e.counts_from if isinstance(e, PutIn) else e.at for e in events), default=since
@@ -257,10 +266,10 @@ class Jars:
         names: dict[Jar, list[str]] = {jar: [] for jar in Jar}
         for c in categories:
             if not c.hidden:
-                names[jar_of(c.starter)].append(c.name)
+                names[c.uses].append(c.name)
         return JarView(
             since=reading.since.astimezone(VIETNAM).date(),
-            jars=_lines(reading.balances, names),
+            jars=_lines(reading, names),
             held=reading.held,
             version=reading.version,
         )
@@ -287,12 +296,13 @@ class Jars:
         return "\n".join([*lines, f"\n{NOT_THE_BANK}"])
 
 
-def _lines(state: Balances, names: dict[Jar, list[str]]) -> list[JarLine]:
+def _lines(reading: Reading, names: dict[Jar, list[str]]) -> list[JarLine]:
+    state = reading.balances
     return [
         JarLine(
             jar=jar,
             label=JAR_LABELS[jar],
-            percent=PERCENTS[jar],
+            percent=reading.percents[jar],
             left=state.left[jar],
             saving=jar in SAVING_JARS,
             waiting=state.waiting.get(jar, 0),
@@ -306,21 +316,22 @@ def _events(
     conn: sqlite3.Connection,
     user_id: int,
     since: datetime,
-    starters: dict[str, str | None],
+    categories: dict[str, Category],
     rows: dict[int, sqlite3.Row],
 ) -> list[Event]:
     """What moved money in or out of the jars since the start, from the one Thu nhập and the one
     Chi tiêu query; ``rows`` are the transactions themselves."""
+    history = _percents(conn, user_id)
     events: list[Event] = [
-        Income(i.occurred_at, i.amount, salary=i.kind is Kind.SALARY)
+        Income(i.occurred_at, i.amount, i.kind is Kind.SALARY, _in_force(history, i.occurred_at))
         for i in income_items(conn, user_id)
         if i.occurred_at >= since
     ]
     for item in spending_items(conn, user_id):
         if item.occurred_at >= since:
-            starter = starters.get(item.category)
-            at, jar = item.occurred_at, jar_of(starter)
-            if starter == INVESTING:
+            category = categories.get(item.category)
+            at, jar = item.occurred_at, category.uses if category else Jar.ESSENTIALS
+            if category and category.invests:
                 row = rows[item.id]
                 place = Place(row["place"]) if row["place"] else None
                 events.append(
@@ -338,6 +349,38 @@ def _events(
             else:
                 events.append(Spent(at, jar, item.amount))
     return events
+
+
+def _percents(conn: sqlite3.Connection, user_id: int) -> list[tuple[datetime, dict[Jar, int]]]:
+    """Each set of percentages Son chose with the time it took effect, the oldest first."""
+    return [
+        (datetime.fromisoformat(r["since"]), {jar: int(r[jar.value]) for jar in Jar})
+        for r in conn.execute(
+            "SELECT * FROM jar_percents WHERE user_id = ? ORDER BY id", (user_id,)
+        )
+    ]
+
+
+def _in_force(history: list[tuple[datetime, dict[Jar, int]]], at: datetime) -> dict[Jar, int]:
+    return next((percents for since, percents in reversed(history) if since <= at), PERCENTS)
+
+
+def percents_at(conn: sqlite3.Connection, user_id: int, at: datetime) -> dict[Jar, int]:
+    """The percentages an income of that moment is split by."""
+    return _in_force(_percents(conn, user_id), at)
+
+
+def _moves(conn: sqlite3.Connection, user_id: int) -> list[Moved]:
+    """What Son moved between jars."""
+    return [
+        Moved(
+            datetime.fromisoformat(r["moved_at"]),
+            Jar(r["from_jar"]),
+            Jar(r["to_jar"]),
+            int(r["amount_vnd"]),
+        )
+        for r in conn.execute("SELECT * FROM jar_moves WHERE user_id = ? ORDER BY id", (user_id,))
+    ]
 
 
 def _held_line(held: Held, row: sqlite3.Row) -> HeldLine:

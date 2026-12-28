@@ -1,8 +1,8 @@
 """Hũ arithmetic (F6, ADR 0005): pure, no I/O. What is in each jar is worked out here and nowhere
 else, from what happened since the start; it is never stored."""
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
@@ -28,7 +28,7 @@ JAR_LABELS = {
 }
 # Hũ tiết kiệm: their share of an income is Chưa chuyển until money is really set aside.
 SAVING_JARS = (Jar.LONG_TERM, Jar.FREEDOM)
-PERCENTS = {
+PERCENTS = {  # until Son sets others
     Jar.ESSENTIALS: 55,
     Jar.LONG_TERM: 10,
     Jar.FREEDOM: 10,
@@ -61,6 +61,7 @@ class Income:
     at: datetime
     amount: int
     salary: bool = False
+    percents: Mapping[Jar, int] = field(default_factory=lambda: PERCENTS)  # in force at ``at``
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,17 @@ class Answer:
     moved: int
 
 
-Event = Income | Spent | PutIn | Answer
+@dataclass(frozen=True)
+class Moved:
+    """Money Son moved between two jars. What is Chưa chuyển stays so."""
+
+    at: datetime
+    source: Jar
+    to: Jar
+    amount: int
+
+
+Event = Income | Spent | PutIn | Answer | Moved
 
 
 @dataclass(frozen=True)
@@ -140,9 +151,9 @@ def names_savings_book(memo: str) -> bool:
     return any(contains_phrase(key, phrase) for phrase in ("tiet kiem", "tien gui"))
 
 
-def split(amount: int) -> dict[Jar, int]:
+def split(amount: int, percents: Mapping[Jar, int] = PERCENTS) -> dict[Jar, int]:
     """An income's share for each jar, in whole đồng; what rounding leaves is Thiết yếu's."""
-    shares = {jar: amount * percent // 100 for jar, percent in PERCENTS.items()}
+    shares = {jar: amount * percent // 100 for jar, percent in percents.items()}
     shares[Jar.ESSENTIALS] += amount - sum(shares.values())
     return shares
 
@@ -186,10 +197,13 @@ def balances(openings: Openings, events: Iterable[Event]) -> Balances:
     for event in ordered:
         match event:
             case Income():
-                for jar, share in split(event.amount).items():
+                for jar, share in split(event.amount, event.percents).items():
                     (waiting if jar in SAVING_JARS else left)[jar] += share
             case Spent():
                 left[event.jar] -= event.amount
+            case Moved():
+                left[event.source] -= event.amount
+                left[event.to] += event.amount
             case Answer():
                 for jar, amount in share_moved(event.asked, event.moved).items():
                     # More than was asked first uses what came in since, then Thiết yếu.

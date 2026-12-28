@@ -57,6 +57,14 @@
 {% endfor %}
 </section>
 {% endif %}
+<section class="card">
+<span style="font-weight:700">Thay đổi</span>
+<div style="display:grid;gap:8px">
+{% for path, label in (('move', 'Chuyển tiền giữa các hũ'), ('categories', 'Đổi hũ của danh mục'), ('percents', 'Đổi tỷ lệ')) %}
+<a class="btn btn-soft" style="display:flex;align-items:center;justify-content:center;text-align:center" href="/jars/{{ path }}?back={{ here|urlq }}">{{ label }}</a>
+{% endfor %}
+</div>
+</section>
 <section class="card" style="gap:0">
 <div class="row" style="flex-wrap:nowrap"><span style="font-weight:700">Mục tiêu trong hũ Tiết kiệm dài hạn</span></div>
 {% if not goals.goals %}<p class="hint" style="margin-top:6px">Chưa có mục tiêu nào. Khi có, tiền vào hũ này được tự chia cho từng mục tiêu.</p>{% endif %}

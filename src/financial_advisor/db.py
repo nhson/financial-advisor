@@ -307,6 +307,32 @@ MIGRATIONS: list[str] = [
         transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL
     );
     """,
+    # 12 (feat-019, F6.2): what Son changes about the jars. The percentages he set, each from the
+    # moment it took effect (none: the defaults); the jar he chose for a Danh mục (NULL: its
+    # default); and the money he moved between jars. AUTOINCREMENT: an old page must never match
+    # a later move. /xoadulieu deletes both tables and clears the column.
+    """
+    ALTER TABLE categories ADD COLUMN jar TEXT;
+    CREATE TABLE jar_percents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        since TEXT NOT NULL,
+        essentials INTEGER NOT NULL,
+        long_term INTEGER NOT NULL,
+        freedom INTEGER NOT NULL,
+        education INTEGER NOT NULL,
+        play INTEGER NOT NULL,
+        giving INTEGER NOT NULL
+    );
+    CREATE TABLE jar_moves (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        moved_at TEXT NOT NULL,
+        from_jar TEXT NOT NULL,
+        to_jar TEXT NOT NULL,
+        amount_vnd INTEGER NOT NULL
+    );
+    """,
 ]
 
 

@@ -1,0 +1,17 @@
+{% extends "sub.html" %}
+{% block heading %}Đổi tỷ lệ{% endblock %}
+{% block content %}
+<p class="hint">Áp dụng cho Thu nhập từ lúc bạn lưu. Các khoản trước đó giữ tỷ lệ cũ.</p>
+<form method="post" action="/jars/percents" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+{% if error %}<p class="err" id="total-err" role="alert">{{ error }}</p>{% endif %}
+{% for key, label in labels.items() %}
+<div class="field"{% if key in wrong %} data-error{% endif %} style="flex-direction:row;align-items:center;justify-content:space-between;gap:12px">
+<label for="{{ key }}" style="flex:1">{{ label }}</label>
+<span style="display:flex;align-items:center;gap:8px"><input id="{{ key }}" name="{{ key }}" value="{{ typed[key] }}" inputmode="numeric" autocomplete="off" required style="width:84px;text-align:right"{% if error %} aria-describedby="total-err"{% endif %}{% if key in wrong %} aria-invalid="true"{% endif %}><span class="muted">%</span></span>
+</div>
+{% endfor %}
+<p class="hint">Sáu tỷ lệ là số nguyên, cộng lại đúng 100%.</p>
+<button class="btn btn-main" type="submit">Lưu</button>
+</form>
+{% endblock %}
