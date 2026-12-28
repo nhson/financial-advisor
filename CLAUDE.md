@@ -28,7 +28,7 @@ Status: `progress.md`, `feature_list.json`, `docs/features.md`. System design: `
 
 ### Issue tracker
 
-GitHub Issues via the `gh` CLI on the private repo `nhson/financial-advisor` (CI runs on every PR). See `docs/agents/issue-tracker.md`.
+GitHub Issues via the `gh` CLI on the public repo `nhson/financial-advisor` (CI runs on every PR). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
