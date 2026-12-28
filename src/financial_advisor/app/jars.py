@@ -39,7 +39,8 @@ from financial_advisor.domain.money import format_balance, format_vnd
 from financial_advisor.domain.text import mask_digits, shorten
 
 NO_SALARY = "Chưa có khoản nào được ghi là Lương."
-NOT_THE_BANK = "Đây là số bot tính từ giao dịch, không phải tiền thật ở ngân hàng."
+BOT_FIGURES = "số bot tính từ giao dịch, không phải tiền thật ở ngân hàng"
+NOT_THE_BANK = f"Đây là {BOT_FIGURES}."
 
 
 class Start(Enum):
@@ -272,20 +273,24 @@ class Jars:
             version=reading.version,
         )
 
+    def how_to_start(self) -> str:
+        """What /hu, /muctieu and the coach say before the start."""
+        salary = self.latest_salary()
+        if salary is None:
+            return (
+                f"{NO_SALARY} Mở khoản lương gần nhất trong Giao dịch trên web, chọn Lương, "
+                "rồi bắt đầu chia tiền vào 6 hũ."
+            )
+        return (
+            "Bạn chưa bắt đầu dùng 6 hũ. Mở trang Hũ trên web và bấm Bắt đầu để chia khoản "
+            f"Lương {format_vnd(salary.amount)} ngày {salary.day:%d/%m/%Y}."
+        )
+
     def text(self) -> str:
         """/hu."""
         view = self.view()
         if view is None:
-            salary = self.latest_salary()
-            if salary is None:
-                return (
-                    f"{NO_SALARY} Mở khoản lương gần nhất trong Giao dịch trên web, chọn Lương, "
-                    "rồi bắt đầu chia tiền vào 6 hũ."
-                )
-            return (
-                "Bạn chưa bắt đầu dùng 6 hũ. Mở trang Hũ trên web và bấm Bắt đầu để chia khoản "
-                f"Lương {format_vnd(salary.amount)} ngày {salary.day:%d/%m/%Y}."
-            )
+            return self.how_to_start()
         lines = [f"6 hũ của bạn, tính từ {view.since:%d/%m/%Y}:"]
         lines += [f"• {jar.label}: {format_balance(jar.left)}" for jar in view.jars]
         if view.waiting:

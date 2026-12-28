@@ -1,6 +1,6 @@
 """The coach's lookups (ADR 0004): read only, every sum done here, from the same queries as /chi,
-/ngansach and the web. The coach picks one and its arguments; the text returned is all it learns,
-and is also what Son gets when the coach's wording cannot be verified.
+/ngansach, /hu, /muctieu and the web. The coach picks one and its arguments; the text returned is
+all it learns, and is also what Son gets when the coach's wording cannot be verified.
 
 Arguments are all required, with "" or 0 for "not given": every field that may be null makes the
 schema costlier, and Claude allows 16 of them.
@@ -15,9 +15,12 @@ from typing import Any
 
 from financial_advisor.app.budgets import CategoryBudget, spending_items
 from financial_advisor.app.categories import Categories, match_name
+from financial_advisor.app.goals import EMERGENCY, FREE, GoalLine, Goals
+from financial_advisor.app.jars import BOT_FIGURES, JarLine, Jars
 from financial_advisor.app.webread import income_items, matching_transactions
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import days_left, month_label, month_of, per_day
+from financial_advisor.domain.jars import JAR_LABELS, Jar
 from financial_advisor.domain.ledger import VIETNAM, Kind
 from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.text import fold, mask_digits, shorten
@@ -80,6 +83,20 @@ TRANSACTIONS = Lookup(
         at_least={"type": "integer", "description": "số tiền từ, tính bằng đồng, 0 nếu không lọc"},
         at_most={"type": "integer", "description": "số tiền đến, tính bằng đồng, 0 nếu không lọc"},
     ),
+)
+JARS = Lookup(
+    "hu",
+    "6 Hũ hiện có bao nhiêu theo số bot tính, tỷ lệ Thu nhập, Danh mục nào chi từ hũ nào, phần "
+    "Chưa chuyển của hũ tiết kiệm; nếu có planned thì cả phần còn lại của hũ sau khi chi thêm "
+    "khoản đó. "
+    'Không chắc món định mua thuộc hũ nào thì để jar là "" rồi chọn theo Danh mục.',
+    _schema(jar={"type": "string", "description": 'tên một hũ, "" là cả sáu hũ'}, planned=_PLANNED),
+)
+GOALS = Lookup(
+    "muc_tieu",
+    "Các Mục tiêu tiết kiệm trong hũ Tiết kiệm dài hạn: đã có, cần bao nhiêu, còn thiếu, ngày cần, "
+    "có kịp không, nếu trễ thì dự kiến tháng nào đủ; phần Chưa gán; Quỹ khẩn cấp được đề xuất.",
+    _schema(),
 )
 
 
@@ -183,18 +200,24 @@ class Lookups:
         owner_id: Callable[[sqlite3.Connection], int],
         categories: Categories,
         budgets_this_month: Callable[[], list[CategoryBudget]],
+        jars: Jars,
+        goals: Goals,
     ) -> None:
         self.db = db
         self.clock = clock
         self.owner_id = owner_id
         self.categories = categories
         self.budgets_this_month = budgets_this_month
+        self.jars = jars
+        self.goals = goals
         self._answers: dict[Lookup, Callable[[_Args], list[str]]] = {
             SPENDING: self._spending,
             COMPARE: self._compare,
             INCOME: self._income,
             BUDGET: self._budget,
             TRANSACTIONS: self._transactions,
+            JARS: self._jars,
+            GOALS: self._goals,
         }
 
     @property
@@ -344,6 +367,55 @@ class Lookups:
             lines.append(f"Còn {len(rows) - MAX_ROWS} khoản nữa, xem trên /web.")
         return lines + self._coverage(period)
 
+    def _jars(self, args: _Args) -> list[str]:
+        planned, wanted = args.planned(), args.text("jar")
+        name = match_name(wanted, list(JAR_LABELS.values()))
+        if wanted and name is None:
+            raise BadLookup("không có hũ này. Các hũ: " + ", ".join(JAR_LABELS.values()) + ".")
+        view = self.jars.view()
+        if view is None:
+            return [self.jars.how_to_start()]
+        jars = [jar for jar in view.jars if name in (None, jar.label)]
+        lines = [f"6 hũ, tính từ {_show(view.since)} ({BOT_FIGURES}):"]
+        lines += [f"• {_jar(jar)}" for jar in jars]
+        if name is None and view.waiting:
+            lines.append(f"Chưa chuyển tổng cộng: {format_vnd(view.waiting)}")
+        if planned:
+            lines += [
+                f"Nếu chi thêm {format_vnd(planned)} từ hũ {jar.label}: "
+                f"{_left_in_jar(jar.left - planned)}"
+                for jar in jars
+            ]
+        if name is None and view.held:
+            held = sum(h.amount for h in view.held)
+            lines.append(
+                "Chưa tính vào hũ, chờ bạn trả lời trên trang Hũ: "
+                f"{_entries(len(view.held))}, {format_vnd(held)}"
+            )
+        return lines
+
+    def _goals(self, args: _Args) -> list[str]:
+        view = self.goals.view()
+        if view is None:
+            return [self.jars.how_to_start()]
+        held = view.jars.left(Jar.LONG_TERM)
+        lines = [
+            f"Mục tiêu trong hũ {JAR_LABELS[Jar.LONG_TERM]} ({_left_in_jar(held, 'có ')}; "
+            f"{BOT_FIGURES}):"
+        ]
+        lines += [f"• {_goal(goal)}" for goal in view.goals]
+        if not view.goals:
+            lines.append("Chưa có mục tiêu nào. Thêm trên trang Hũ.")
+        lines.append(f"{FREE}: {_left_in_jar(view.free, '')}")
+        if (fund := view.emergency) is not None:
+            offer = (
+                f"đề xuất {format_vnd(fund.target)}, bằng {fund.basis}"
+                if fund.target
+                else f"chưa đề xuất được số tiền vì {fund.basis}"
+            )
+            lines.append(f"{EMERGENCY}: {offer}")
+        return lines
+
     # --- helpers --------------------------------------------------------------------------------
     def _spent(self, period: _Period, category: str | None) -> _Spent:
         """Chi tiêu of ``period``, only in ``category`` if given."""
@@ -407,3 +479,30 @@ def _left_of_budget(left: int, days: int, over: str = "đã vượt") -> str:
         return f"{over} {format_vnd(-left)}"
     daily = per_day(left, days)
     return f"còn {format_vnd(left)}" + (f", khoảng {format_vnd(daily)}/ngày" if daily else "")
+
+
+def _left_in_jar(left: int, label: str = "còn ") -> str:
+    return f"{label}{format_vnd(left)}" if left >= 0 else f"âm {format_vnd(-left)}"
+
+
+def _jar(jar: JarLine) -> str:
+    parts = [f"{jar.label}: {_left_in_jar(jar.left)}", f"{jar.percent}% thu nhập"]
+    if jar.waiting:
+        parts.append(f"chưa chuyển {format_vnd(jar.waiting)}")
+    for what, names in (("nhận tiền từ", jar.puts_in), ("chi cho", jar.spends)):
+        if names:
+            parts.append(f"{what} {', '.join(map(_quote, names))}")
+    return ", ".join(parts)
+
+
+def _goal(goal: GoalLine) -> str:
+    text = (
+        f"{_quote(goal.name)}: đã có {format_vnd(goal.held)} / {format_vnd(goal.target)} "
+        f"({goal.percent}%)"
+    )
+    if goal.missing:
+        text += f", còn thiếu {format_vnd(goal.missing)}"
+    if goal.due:
+        text += f", cần trước {_show(goal.due)}"
+    status = goal.status or "Chưa đặt ngày cần nên chưa đoán được khi nào đủ."
+    return f"{text}. {status}"

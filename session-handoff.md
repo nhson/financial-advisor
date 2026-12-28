@@ -3,8 +3,8 @@
 ## Current Objective
 
 - Goal: the coach answers about Hũ and Mục tiêu, feat-024, ticket #55
-- Current status: not started; F6.6 (#54) is live at `b62f023`, schema 13, on the new server the owner moved to on 2026-12-28
-- Branch: none yet
+- Current status: built, PR open; not live, no migration. F6.6 (#54) is live at `b62f023`, schema 13, on the new server the owner moved to on 2026-12-28
+- Branch: `feat-024-coach-jars`
 
 ## Next Steps
 

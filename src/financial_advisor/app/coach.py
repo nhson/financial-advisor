@@ -19,7 +19,9 @@ from sqlite3 import Connection
 
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories
+from financial_advisor.app.goals import Goals
 from financial_advisor.app.inbox import Typed, wiped_since
+from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import QUESTIONS_A_DAY, Limits
 from financial_advisor.app.lookups import TRANSACTIONS, BadLookup, Figures, Lookups
 from financial_advisor.db import Database
@@ -104,6 +106,8 @@ class Coach:
         budgets: Budgets,
         model: CoachModel,
         limits: Limits,
+        jars: Jars,
+        goals: Goals,
     ) -> None:
         self.db = db
         self.outbox = outbox
@@ -112,7 +116,7 @@ class Coach:
         self.categories = categories
         self.model = model
         self.limits = limits
-        self.lookups = Lookups(db, clock, owner_id, categories, budgets.this_month)
+        self.lookups = Lookups(db, clock, owner_id, categories, budgets.this_month, jars, goals)
         self.answer_seconds = ANSWER_SECONDS
         self._waiting: deque[_Question] = deque()
         self._working = False
