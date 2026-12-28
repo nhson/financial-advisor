@@ -15,6 +15,7 @@ from typing import Literal
 
 from financial_advisor.db import Database
 from financial_advisor.domain.categorise import FALLBACK_CATEGORY, STARTER_CATEGORIES, Choices
+from financial_advisor.domain.jars import INVESTING, Jar, jar_of
 from financial_advisor.domain.ledger import KIND_LABELS, Kind
 from financial_advisor.domain.text import name_key
 from financial_advisor.ports import Button, Keyboard
@@ -48,6 +49,17 @@ class Category:
     starter: str | None  # the starter it came from; None: added by Son
     hidden: bool
     icon: str | None  # a chosen icon; None: its starter's, or the neutral tag
+    chosen_jar: Jar | None = None  # the Hũ Son chose; None: its starter's, or Thiết yếu
+
+    @property
+    def jar(self) -> Jar:
+        """The Hũ its transactions belong to."""
+        return self.chosen_jar or jar_of(self.starter)
+
+    @property
+    def invests(self) -> bool:
+        """Its transactions put money into a saving jar; that never changes."""
+        return self.starter == INVESTING
 
     @property
     def fixed(self) -> bool:
@@ -215,18 +227,30 @@ class Categories:
         between = "~" * NAME_LIMIT
         conn.execute(f"UPDATE categories SET name_vi = '{between}' || id WHERE user_id = ?", user)
         conn.execute(
-            "UPDATE categories SET name_vi = starter, hidden = 0, icon = NULL WHERE user_id = ?",
+            "UPDATE categories SET name_vi = starter, hidden = 0, icon = NULL, jar = NULL"
+            " WHERE user_id = ?",
             user,
         )
 
+    def set_jar(self, conn: sqlite3.Connection, category_id: int, jar: Jar) -> None:
+        """The Hũ it spends from, inside the caller's transaction (``app.jarchanges``)."""
+        conn.execute("UPDATE categories SET jar = ? WHERE id = ?", (jar.value, category_id))
+
     def _all(self, conn: sqlite3.Connection) -> list[Category]:
         rows = conn.execute(
-            """SELECT id, name_vi, starter, hidden, icon FROM categories
+            """SELECT id, name_vi, starter, hidden, icon, jar FROM categories
                WHERE user_id = ? ORDER BY starter IS ?, position, id""",
             (self.owner_id(conn), FALLBACK_CATEGORY),
         )
         return [
-            Category(r["id"], r["name_vi"], r["starter"], bool(r["hidden"]), r["icon"])
+            Category(
+                r["id"],
+                r["name_vi"],
+                r["starter"],
+                bool(r["hidden"]),
+                r["icon"],
+                Jar(r["jar"]) if r["jar"] else None,
+            )
             for r in rows
         ]
 

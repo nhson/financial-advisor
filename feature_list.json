@@ -188,8 +188,8 @@
       "dependencies": [
         "feat-018"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "2026-12-28: built, 1,069 tests and all ./init.sh checks green; tests/test_jar_changes.py (primary seam, adds up after each step, upgrade from schema 11) and tests/test_jar_math.py. Migration 12. Not merged."
     },
     {
       "id": "feat-020",

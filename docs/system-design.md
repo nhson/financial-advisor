@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28); changing percentages, category jars and moving money (#50). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -253,6 +253,9 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
   - *Quỹ khẩn cấp:* a month is complete when the bank's transactions reach back to before it began; a Nhập tay does not count for that. Offered until there is a goal of that name.
   - A move is refused above what its source holds, and a form sent twice moves once.
 - **Later changes:** new percentages apply to later income only, so each income keeps the percentages it was split by. Moving a category to another jar recounts from the start, after showing the new balances. Correcting or deleting a transaction updates its jar.
+- **Implementation (feat-019):** `app/jarchanges.py` (`JarChanges`) saves the three kinds of change, only from the web. Migration 12 adds `jar_percents` (each set with the time it took effect; an income uses the latest set at the time it occurred, so late or back-dated income gets the older one), `categories.jar` (NULL: the default, which follows the starter and not the name) and `jar_moves`. The balances are still computed.
+  - *A Danh mục:* the page works out the balances with and without the change and shows those that differ; the confirmation carries what was shown, and if the amounts have changed since, nothing is saved and the new ones are shown. Đầu tư/Tiết kiệm has no such page. Quỹ khẩn cấp counts the Danh mục that use Thiết yếu now.
+  - *Moving money:* at most what the source holds, and from Tiết kiệm dài hạn at most Chưa gán. Into Tiết kiệm dài hạn it is shared between the goals like other money. It says nothing of how fast a goal fills, so it never makes one late. Chưa chuyển does not change. A form sent twice moves once.
 - **Where:** a web page Hũ (balances, percentages, categories, goals); `/hu` and `/muctieu` on Telegram, both with a link to the web. No low-jar alerts: Cảnh báo ngân sách stays. The coach reads jars and goals through new lookups and changes nothing (ADR 0004).
 - **`/xoadulieu`** deletes goals, confirmations, opening amounts and the start, and returns percentages and category jars to the defaults.
 - **Slices:** (1) jars on the web and `/hu`; (2) payday message, its buttons and the double-count question; (3) Mục tiêu, `/muctieu` and Trả từ hũ khác; (4) coach lookups. Slice 1 needs a migration.
@@ -380,6 +383,10 @@ Additions to the PRD tables, needed by this design:
 | `telegram_updates` (update_id, user_id, handled_at), `transactions.update_id` | each update once (5.4); kept 7 days, also through /xoadulieu |
 | `jar_starts` (user_id, started_at, long_term_vnd, freedom_vnd, created_at) | when the jars started and what the saving jars held (5.9); balances are never stored |
 | `jar_answers` (id, user_id, answered_at, long_term_vnd, freedom_vnd, moved_vnd) | what Son was asked to set aside and what he moved (5.9) |
+| `jar_percents` (id, user_id, since, one column per jar) | each set of percentages Son chose, from when it applies; none: the defaults |
+| `jar_moves` (id, user_id, moved_at, from_jar, to_jar, amount_vnd) | money Son moved between jars (5.9) |
+| `categories.jar` | the jar Son chose for a Danh mục; NULL: its default |
+| `goal_moves` (id, user_id, goal_id, moved_at, amount_vnd, shared, transaction_id) | the only record of what a goal holds (5.9) |
 | `paydays` (id, user_id, suggestion_id, long_term_vnd, freedom_vnd, open) | payday messages; at most one can still be answered |
 | `transactions.payday_told`, `transactions.known_since` | the payday message went out; the first answer given when this investment was already counted |
 | `transactions.place`, `transactions.placed_at` | where Son said an investment belongs, and when |

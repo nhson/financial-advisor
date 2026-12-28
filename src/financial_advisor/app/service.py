@@ -22,6 +22,7 @@ from financial_advisor.app.coach import Coach
 from financial_advisor.app.goals import Goals
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
 from financial_advisor.app.investments import Investments
+from financial_advisor.app.jarchanges import JarChanges
 from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import NOTICE_PERCENT, Limits
 from financial_advisor.app.payday import Payday
@@ -312,6 +313,9 @@ class App:
         )
         self.jars = Jars(db, clock, self._owner_id, self.categories)
         self.goals = Goals(db, clock, self._owner_id, self.categories, self.jars)
+        self.jar_changes = JarChanges(
+            db, clock, self._owner_id, self.categories, self.jars, self.goals
+        )
         self.payday = Payday(
             db,
             outbox,
@@ -955,6 +959,8 @@ class App:
                 "budgets",
                 "jar_starts",
                 "jar_answers",
+                "jar_percents",
+                "jar_moves",
                 "paydays",  # before suggestions, which it points at
                 "goal_moves",  # before goals, which it points at
                 "goals",

@@ -40,7 +40,7 @@ from financial_advisor.app.service import (
 from financial_advisor.app.websessions import SESSION_LIFETIME, Session
 from financial_advisor.domain.budgets import month_label, month_of, read_amount
 from financial_advisor.domain.entry import at_day, bare_amount
-from financial_advisor.domain.jars import SAVING_JARS, Openings
+from financial_advisor.domain.jars import JAR_LABELS, SAVING_JARS, Jar, Openings
 from financial_advisor.domain.ledger import KIND_LABELS, VIETNAM, Direction
 from financial_advisor.domain.money import format_balance, format_signed, format_vnd
 from financial_advisor.domain.webmath import PRESETS, compact_vnd
@@ -60,10 +60,15 @@ SUMMARY = "/settings/summary"
 EXPORT = "/settings/export.csv"
 WIPE = "/settings/delete"
 GOALS = f"{JARS_PAGE}/goals"
+JAR_PERCENTS = f"{JARS_PAGE}/percents"
+JAR_CATEGORIES = f"{JARS_PAGE}/categories"
+JAR_MOVE = f"{JARS_PAGE}/move"
+JAR_KEYS = frozenset(jar.value for jar in Jar)
 NO_GOAL = "Không tìm thấy mục tiêu"
 DELETE_ASKED = "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới."
 DELETE_NOT_ASKED = "Chưa gửi được tin tới Telegram nên chưa có gì bị xoá. Thử lại sau nhé."
 SUMMARY_KINDS = {"daily": "Hàng ngày", "weekly": "Hàng tuần (Chủ nhật)", "off": "Tắt"}
+BAD_PERCENT = "Mỗi tỷ lệ là một số nguyên từ 0 đến 100."
 UNREADABLE_AMOUNT = "Mình chưa đọc được số tiền. Ví dụ: 3tr hoặc 500k."
 START_TEXTS = {
     Start.DONE: "Đã bắt đầu chia tiền vào 6 hũ.",
@@ -675,8 +680,12 @@ def web_routes(app: App) -> list[Route]:
             return _redirect(JARS_PAGE)
         places = [(FREE_ID, FREE, view.free), *((g.id, g.name, g.held) for g in view.goals)]
         return _html(
-            "goalmove.html",
+            "move.html",
             status=400 if errors else 200,
+            title="Chuyển tiền giữa các mục tiêu",
+            hint="Chỉ đổi cách bot chia tiền trong hũ Tiết kiệm dài hạn, không chuyển tiền ở "
+            "ngân hàng.",
+            action=f"{GOALS}/move",
             places=places,
             version=view.version,
             typed=typed,
@@ -702,6 +711,153 @@ def web_routes(app: App) -> list[Route]:
             return move_form(back, session, typed, {done.field: done.text})
         app.log_web_edit()
         return _redirect(back, done)
+
+    # --- F6: changing the jars ----------------------------------------------------------------
+    def with_jars(
+        act: Callable[[Request, dict[str, str], Session], Response],
+    ) -> Callable[[Request, dict[str, str], Session], Response]:
+        """Nothing to change before the jars start: back to the page that starts them."""
+
+        def checked(request: Request, form: dict[str, str], session: Session) -> Response:
+            return _redirect(JARS_PAGE) if app.jars.view() is None else act(request, form, session)
+
+        return checked
+
+    def showing(
+        show: Callable[[Request, dict[str, str], Session], Response],
+    ) -> Endpoint:
+        """The page of a form that ``with_jars`` guards; its fields come from the address."""
+        page = with_jars(show)
+        return getter(lambda request, session: page(request, dict(request.query_params), session))
+
+    def percents_form(
+        back: str, session: Session, typed: dict[str, str], error: str | None = None
+    ) -> Response:
+        wrong = {key for key, text in typed.items() if _percent(text) is None} if error else set()
+        return _html(
+            "percents.html",
+            status=400 if error else 200,
+            labels=JAR_LABELS,
+            typed=typed,
+            wrong=wrong,
+            error=error,
+            back=back,
+            csrf=session.csrf,
+        )
+
+    def percents_page(request: Request, q: dict[str, str], session: Session) -> Response:
+        view = app.jars.view()
+        typed = {line.jar.value: str(line.percent) for line in view.jars} if view else {}
+        return percents_form(_back(q.get("back"), JARS_PAGE), session, typed)
+
+    def save_percents(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), JARS_PAGE)
+        typed = {jar.value: form.get(jar.value, "").strip() for jar in Jar}
+        percents = {jar: _percent(typed[jar.value]) for jar in Jar}
+        whole = {jar: percent for jar, percent in percents.items() if percent is not None}
+        if len(whole) < len(percents):
+            return percents_form(back, session, typed, BAD_PERCENT)
+        done = app.jar_changes.set_percents(whole)
+        if isinstance(done, Wrong):
+            return percents_form(back, session, typed, done.text)
+        if done:
+            app.log_web_edit()
+        return _redirect(back, done)
+
+    def jar_categories_page(request: Request, q: dict[str, str], session: Session) -> Response:
+        flash = _flash(request)
+        back = _back(q.get("back"), JARS_PAGE)
+        page = _html(
+            "jarcategories.html",
+            categories=app.categories.all(),
+            labels=JAR_LABELS,
+            looks=Looks(app.categories),
+            here=f"{JAR_CATEGORIES}?back={quote(back, safe='')}",
+            back=back,
+            flash=flash,
+        )
+        return _shown_once(page, flash)
+
+    def jar_category_form(
+        request: Request, back: str, session: Session, jar: str, error: str | None = None
+    ) -> Response:
+        """Which jar a Danh mục uses, with what a move to ``jar`` would do."""
+        category = app.jar_changes.movable(int(request.path_params["category_id"]))
+        if category is None:
+            return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
+        preview = None
+        if jar in JAR_KEYS and jar != category.jar:
+            preview = app.jar_changes.preview(category.id, Jar(jar))
+        return _html(
+            "jarcategory.html",
+            status=400 if error else 200,
+            category=category,
+            labels=JAR_LABELS,
+            preview=preview,
+            error=error,
+            back=back,
+            csrf=session.csrf,
+        )
+
+    def jar_category_page(request: Request, q: dict[str, str], session: Session) -> Response:
+        back = _back(q.get("back"), JARS_PAGE)
+        return jar_category_form(request, back, session, q.get("jar", ""))
+
+    def assign_jar(request: Request, form: dict[str, str], session: Session) -> Response:
+        back, jar = _back(form.get("back"), JARS_PAGE), form.get("jar", "")
+        category = app.jar_changes.movable(int(request.path_params["category_id"]))
+        if category is None or jar not in JAR_KEYS:
+            return jar_category_form(request, back, session, "", "Chọn một hũ trong danh sách.")
+        if jar == category.jar:  # sent twice
+            return _redirect(back)
+        done = app.jar_changes.assign(category.id, Jar(jar), form.get("seen", ""))
+        if done is None:
+            error = "Số trong hũ vừa thay đổi. Xem lại rồi bấm Đổi hũ."
+            return jar_category_form(request, back, session, jar, error)
+        app.log_web_edit()
+        return _redirect(back, done)
+
+    def jar_move_form(
+        back: str,
+        session: Session,
+        typed: dict[str, str],
+        errors: dict[str, str] | None = None,
+    ) -> Response:
+        places = app.jar_changes.places()
+        if places is None:
+            return _redirect(JARS_PAGE)
+        view, version = places
+        return _html(
+            "move.html",
+            status=400 if errors else 200,
+            title="Chuyển tiền giữa các hũ",
+            hint="Chỉ đổi số trong bot, không chuyển tiền ở ngân hàng. Tiền sang hũ Tiết kiệm dài "
+            "hạn được chia cho các mục tiêu.",
+            action=JAR_MOVE,
+            places=[(line.jar.value, line.label, line.left) for line in view.jars],
+            version=version,
+            typed=typed,
+            errors=errors or {},
+            back=back,
+            csrf=session.csrf,
+        )
+
+    def jar_move_page(request: Request, q: dict[str, str], session: Session) -> Response:
+        return jar_move_form(_back(q.get("back"), JARS_PAGE), session, {})
+
+    def move_between_jars(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), JARS_PAGE)
+        typed = {name: form.get(name, "").strip() for name in ("from", "to", "amount")}
+        amount = read_amount(typed["amount"])
+        if amount is None:
+            return jar_move_form(back, session, typed, {"amount": UNREADABLE_AMOUNT})
+        done = app.jar_changes.move(form.get("version", ""), typed["from"], typed["to"], amount)
+        if done is None:  # sent twice, or money moved since: look again first
+            return _redirect(back, MOVED_SINCE_TEXT)
+        if isinstance(done, Wrong):
+            return jar_move_form(back, session, typed, {done.field: done.text})
+        app.log_web_edit()
+        return _redirect(back, done.line)
 
     # --- S4: Danh mục -------------------------------------------------------------------------
     def categories_page(request: Request, session: Session) -> Response:
@@ -848,6 +1004,17 @@ def web_routes(app: App) -> list[Route]:
         Route(f"{CATEGORIES}/{{category_id:int}}", poster(change_category), methods=["POST"]),
         Route(JARS_PAGE, getter(jars_page), methods=["GET"]),
         Route(JARS_PAGE, poster(start_jars), methods=["POST"]),
+        Route(JAR_PERCENTS, showing(percents_page), methods=["GET"]),
+        Route(JAR_PERCENTS, poster(with_jars(save_percents)), methods=["POST"]),
+        Route(JAR_CATEGORIES, showing(jar_categories_page), methods=["GET"]),
+        Route(f"{JAR_CATEGORIES}/{{category_id:int}}", showing(jar_category_page), methods=["GET"]),
+        Route(
+            f"{JAR_CATEGORIES}/{{category_id:int}}",
+            poster(with_jars(assign_jar)),
+            methods=["POST"],
+        ),
+        Route(JAR_MOVE, showing(jar_move_page), methods=["GET"]),
+        Route(JAR_MOVE, poster(with_jars(move_between_jars)), methods=["POST"]),
         Route(f"{GOALS}/new", getter(new_goal_page), methods=["GET"]),
         Route(f"{GOALS}/new", poster(save_goal), methods=["POST"]),
         Route(f"{GOALS}/move", getter(move_page), methods=["GET"]),
@@ -963,6 +1130,13 @@ def _jars_at(back: str) -> str:
 def _typed_amount(amount: int) -> str:
     """As Son could have typed it into a field; "" for nothing."""
     return format_vnd(amount).removesuffix("đ") if amount else ""
+
+
+def _percent(text: str) -> int | None:
+    """A whole percentage from 0 to 100, as typed ("55", "55%")."""
+    digits = text.removesuffix("%").strip()
+    whole = digits.isascii() and digits.isdigit() and len(digits) <= 3
+    return int(digits) if whole and int(digits) <= 100 else None
 
 
 def _shown_number(text: str) -> int:

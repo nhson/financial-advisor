@@ -12,12 +12,12 @@ from datetime import date, datetime
 from typing import Literal
 
 from financial_advisor.app.budgets import spending_by_category
-from financial_advisor.app.categories import Categories, Category
+from financial_advisor.app.categories import Categories
 from financial_advisor.app.jars import NOT_THE_BANK, Jars, JarView
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_label, month_of, previous_month
 from financial_advisor.domain.goals import Goal, Move, outlook, per_month, share
-from financial_advisor.domain.jars import JAR_LABELS, Jar, jar_of
+from financial_advisor.domain.jars import JAR_LABELS, Jar
 from financial_advisor.domain.ledger import VIETNAM
 from financial_advisor.domain.money import format_balance, format_vnd
 from financial_advisor.domain.text import name_key
@@ -185,7 +185,7 @@ class Goals:
             month = previous_month(month)
             if started < date.fromisoformat(f"{month}-01"):
                 months.insert(0, month)
-        essentials = {c.name for c in self.categories.all(conn) if _essential(c)}
+        essentials = {c.name for c in self.categories.all(conn) if c.jar is Jar.ESSENTIALS}
         spent = sum(
             amount
             for m in months
@@ -194,14 +194,25 @@ class Goals:
         )
         return Emergency(max(0, spent), months)
 
+    def free(self, conn: sqlite3.Connection, user_id: int, jars: JarView) -> int:
+        """Chưa gán, inside the caller's transaction."""
+        return _free(jars, _active(conn, user_id))
+
     # --- money entering the jar ---------------------------------------------------------------
     def share_entered(
-        self, conn: sqlite3.Connection, user_id: int, amount: int, tx_id: int | None = None
+        self,
+        conn: sqlite3.Connection,
+        user_id: int,
+        amount: int,
+        tx_id: int | None = None,
+        *,
+        by_hand: bool = False,
     ) -> str:
         """Share what just entered Tiết kiệm dài hạn, inside the write transaction that put it
         there; the lines that tell Son, "" when he has no goal or nothing entered. ``tx_id``: the
         investment it is. One that was shared before, then corrected, only undoes the correction,
-        which was taken from Chưa gán."""
+        which was taken from Chưa gán. ``by_hand``: moved from another jar, which says nothing of
+        how fast money comes in."""
         goals = _active(conn, user_id)
         if not goals or amount <= 0:
             return ""
@@ -211,13 +222,13 @@ class Goals:
         today = self._today()
         parts = share(amount, goals, today)
         # A goal that got nothing has a row too: money came in, and none was left for it.
-        self._save_moves(conn, user_id, parts, shared=True, tx_id=tx_id)
+        self._save_moves(conn, user_id, parts, shared=not by_hand, tx_id=tx_id)
         named = [f"{g.name} {format_vnd(parts[g.id])}" for g in goals if parts[g.id]]
         if over := amount - sum(parts.values()):
             named.append(f"{FREE} {format_vnd(over)}")
         lines = [f"Vào mục tiêu: {', '.join(named)}."]
         for g in goals:
-            line = _line(g.with_move(Move(today, parts[g.id], shared=True)), today)
+            line = _line(g.with_move(Move(today, parts[g.id], shared=not by_hand)), today)
             if line.tone == "warn" or (parts[g.id] and line.held >= line.target):
                 lines.append(f"{g.name}: {line.status}")
         return "\n".join(lines)
@@ -368,10 +379,6 @@ def _last_move(conn: sqlite3.Connection, user_id: int) -> int:
 
 def _named(goals: list[Goal], name: str) -> Goal | None:
     return next((g for g in goals if name_key(g.name) == name_key(name)), None)
-
-
-def _essential(category: Category) -> bool:
-    return jar_of(category.starter) is Jar.ESSENTIALS
 
 
 def _line(goal: Goal, today: date) -> GoalLine:

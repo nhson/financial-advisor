@@ -33,8 +33,8 @@ def payday(h: Harness, amount: int = 20_000_000, days: float = 30) -> Sent:
     return message
 
 
-def income(h: Harness, amount: int, content: str = "BAN DO CU") -> Sent:
-    message = h.bank(transferType="in", transferAmount=amount, content=content)
+def income(h: Harness, amount: int, content: str = "BAN DO CU", **more: Any) -> Sent:
+    message = h.bank(transferType="in", transferAmount=amount, content=content, **more)
     h.tap(message, "Đổi danh mục")
     h.tap(message, "Thu nhập")
     return message

@@ -1,0 +1,29 @@
+{% extends "sub.html" %}
+{% block heading %}Hũ của {{ category.name }}{% endblock %}
+{% block content %}
+{% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
+<p class="hint">Đang chi từ hũ {{ labels[category.jar] }}.</p>
+<form method="get" action="/jars/categories/{{ category.id }}" class="card" style="gap:16px">
+<input type="hidden" name="back" value="{{ back }}">
+<fieldset class="seg" style="grid-template-columns:1fr" aria-label="Chi từ hũ">
+{% for key, label in labels.items() %}
+<label><input type="radio" name="jar" value="{{ key }}"{% if key == (preview.jar if preview else category.jar) %} checked{% endif %}><span>{{ label }}</span></label>
+{% endfor %}
+</fieldset>
+<button class="btn {{ 'btn-soft' if preview else 'btn-main' }}" type="submit">Xem trước</button>
+</form>
+{% if preview %}
+<form method="post" action="/jars/categories/{{ category.id }}" class="card">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="jar" value="{{ preview.jar }}"><input type="hidden" name="seen" value="{{ preview.seen }}">
+<span style="font-weight:700">Nếu chuyển sang hũ {{ labels[preview.jar] }}</span>
+{% for s in preview.shifts %}
+<div style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:600">{{ s.label }}</span>
+<span class="num"><span class="muted">{{ s.before|balance }} →</span> <strong{% if s.after < 0 %} class="bad"{% endif %}>{{ s.after|balance }}</strong></span></div>
+{% else %}
+<p class="hint">Danh mục này chưa có khoản nào tính vào hũ, nên các số không đổi.</p>
+{% endfor %}
+<p class="hint">Tính lại mọi giao dịch của danh mục này từ ngày bắt đầu dùng hũ. Ngân sách không đổi.</p>
+<button class="btn btn-main" type="submit">Đổi hũ</button>
+</form>
+{% endif %}
+{% endblock %}
