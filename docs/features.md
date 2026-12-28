@@ -20,4 +20,4 @@ What the product does, grouped by area, with where each item stands today. Evide
 | F9 | Scam check | ⛔ | |
 | F10 | Monthly health score | ⛔ | |
 | F11 | Web app beside Telegram (ADR 0003) | 🟡 S1 (look only: /web login, Tổng quan, Giao dịch, Gợi ý, Cài đặt) live `577905f`; S2 manage transactions (page per transaction, Đổi danh mục, kind, Lương question, Xoá, + Thêm Nhập tay) live `e6ae499`; S3 settings (Ngân sách, Tóm tắt, CSV, delete) live `fee794b`; S4 categories (add, rename, icon, hide, show) live `9467d6b` | feat-002, #22; feat-009, #25; feat-010, #29; feat-012, #33 |
-| — | Nightly encrypted backups | 🟡 next: grilled 2026-12-27 (`docs/system-design.md` 5.10, ADR 0006), no spec yet; until then, copy the live database by hand before a release with a migration | feat-013 |
+| — | Nightly encrypted backups | 🟡 built 2026-12-27, not merged or set up (`docs/backups.md`, #61); until it runs, copy the live database by hand before a release with a migration | feat-013 |

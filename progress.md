@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-27
-**Active Feature:** feat-013 nightly backups, grilled 2026-12-27 (ADR 0006), next is the spec; then feat-022 F6.5 (#53). feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-013 nightly backups (#61) built 2026-12-27, waiting for the owner's merge, then the R2 setup and one real restore (`docs/backups.md`); then feat-022 F6.5 (#53). feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,6 +17,7 @@
 
 ### What's In Progress
 
+- [ ] feat-013 built (2026-12-27), not live: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
 - [x] feat-021 F6.4 merged (#59), live `26ec0a2`; built 2026-12-27: one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
 - [x] feat-020 F6.3 merged (#58), live `aa3005f`; built 2026-12-27: one message per Lương with Đã chuyển, Số khác, Bỏ qua lần này, also on the page Hũ; an investment that may repeat a confirmation is held and listed; migration 9
 - [x] feat-025 (2026-12-27): merged (#57) and live: the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone

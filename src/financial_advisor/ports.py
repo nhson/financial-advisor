@@ -40,6 +40,27 @@ class Messenger(Protocol):
         ...
 
 
+class BackupStoreError(RuntimeError):
+    """The store could not be reached or refused; the message holds no secret."""
+
+
+@dataclass(frozen=True)
+class StoredBackup:
+    name: str
+    size: int
+    md5: str  # lower-case hex
+
+
+class BackupStore(Protocol):
+    """Where Sao lưu are kept, away from the server. Every call raises BackupStoreError."""
+
+    def put(self, name: str, content: bytes) -> None: ...
+
+    def stored(self) -> list[StoredBackup]: ...
+
+    def delete(self, name: str) -> None: ...
+
+
 class TransactionApi(Protocol):
     """Pull access to a linked-account source, for backfill and reconciliation."""
 

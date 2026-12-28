@@ -12,6 +12,7 @@ from typing import Any
 from starlette.testclient import TestClient
 
 from financial_advisor.adapters.sepay import SepaySource
+from financial_advisor.app.backup import BackupSetup
 from financial_advisor.app.service import App, AppConfig, LinkedAccountConfig
 from financial_advisor.app.web import build_asgi
 from financial_advisor.db import MIGRATIONS, Database
@@ -407,14 +408,19 @@ def old_database(path: Path) -> None:
         )
 
 
-def make_harness(tmp_path: Path) -> Harness:
-    messenger = FakeMessenger()
+def make_harness(
+    tmp_path: Path,
+    backup: BackupSetup | None = None,
+    clock: Clock | None = None,
+    messenger: FakeMessenger | None = None,
+) -> Harness:
+    messenger = messenger or FakeMessenger()
     api = FakeSepayApi()
     classifier = FakeClassifier()
     parser = FakeEntryParser()
     reader = FakeMessageReader()
     coach = FakeCoachModel()
-    clock = Clock()
+    clock = clock or Clock()
     config = AppConfig(
         owner_telegram_id=OWNER_ID,
         telegram_webhook_secret=TELEGRAM_SECRET,
@@ -432,6 +438,7 @@ def make_harness(tmp_path: Path) -> Harness:
         parser,
         reader,
         coach,
+        backup=backup,
     )
     test_config = AppConfig(
         owner_telegram_id=OWNER_ID,

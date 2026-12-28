@@ -278,6 +278,7 @@ def web_routes(app: App) -> list[Route]:
             else:
                 state = app.summaries.state()
                 values["summary"] = state[0].upper() + state[1:]
+                values["backup"] = app.backups.status()
         return _shown_once(_html(f"{tab}.html", **values), flash)
 
     async def login_page(request: Request) -> Response:

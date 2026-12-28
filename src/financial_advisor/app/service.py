@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 from financial_advisor.app import suggestions
+from financial_advisor.app.backup import Backups, BackupSetup
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.coach import Coach
@@ -25,7 +26,7 @@ from financial_advisor.app.limits import NOTICE_PERCENT, Limits
 from financial_advisor.app.payday import Payday
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
-from financial_advisor.db import Database
+from financial_advisor.db import Database, get_meta, set_meta
 from financial_advisor.domain.budgets import month_of
 from financial_advisor.domain.categorise import (
     FALLBACK_CATEGORY,
@@ -69,6 +70,7 @@ log = logging.getLogger(__name__)
 MATCH_WINDOW = timedelta(minutes=2)
 BACKFILL_WINDOW = timedelta(days=90)
 RECONCILE_WINDOW = timedelta(hours=48)
+RECONCILED = "reconciled_at"  # meta: when the last reconciliation that worked began
 MAX_JOB_ATTEMPTS = 5
 DUPLICATE_WINDOW = timedelta(hours=24)
 LATE_AFTER = timedelta(minutes=2)  # a question is not answered this long after it was sent
@@ -281,6 +283,7 @@ class App:
         message_reader: MessageReader,
         coach_model: CoachModel,
         aside: Callable[[Callable[[], None]], object] = lambda work: work(),
+        backup: BackupSetup | None = None,
     ) -> None:
         """``aside`` runs the silent redraws of Telegram messages, one at a time and in order.
         Production gives it a thread, so that a slow Telegram does not hold up a web page."""
@@ -297,6 +300,7 @@ class App:
         self.categories = Categories(db, self._owner_id)
         outbox = Outbox(messenger, config.owner_telegram_id, self._with_prefix, self._quiet_now)
         self.outbox = outbox
+        self.backups = Backups(db, outbox, clock, backup or BackupSetup())
         self.budgets = Budgets(
             db,
             outbox,
@@ -346,7 +350,9 @@ class App:
 
     # --- start-up ------------------------------------------------------------------------------
     def setup(self) -> None:
-        """Migrate, then load the owner and the linked-account config into the database."""
+        """Migrate (after a Sao lưu, when one is due), then load the owner and the linked-account
+        config into the database."""
+        self.backups.before_migrations()
         self.db.migrate()
         with self.db.connect() as conn:
             conn.execute(
@@ -921,7 +927,8 @@ class App:
             with self.db.connect() as conn:
                 user_id = self._owner_id(conn)
             self._delete_all_data(user_id)
-            self._reply(DELETE_DONE_TEXT)
+            backups = self.backups.erase_after_wipe()
+            self._reply(DELETE_DONE_TEXT + (f"\n\n{backups}" if backups else ""))
         else:
             self._reply(DELETE_CANCELLED_TEXT)
 
@@ -958,6 +965,7 @@ class App:
                 "DELETE FROM raw_webhooks WHERE account_number = ?", [(a,) for a in accounts]
             )
             self.categories.reset(conn)
+            self.backups.data_wiped(conn)
             # Reconciliation must not re-import what was just deleted.
             conn.execute(
                 "UPDATE users SET data_cleared_at = ? WHERE id = ?", (_iso(self.clock()), user_id)
@@ -1380,7 +1388,8 @@ class App:
                 else:
                     money_out += tx.amount_vnd
         with self.db.connect() as conn:
-            conn.execute("INSERT INTO meta (key, value) VALUES ('backfill_done', ?)", (_iso(now),))
+            set_meta(conn, "backfill_done", _iso(now))
+            set_meta(conn, RECONCILED, _iso(now))
         text = (
             f"Đã tải lịch sử 90 ngày: {count} giao dịch.\n"
             f"Tiền vào: {format_vnd(money_in)}\n"
@@ -1403,18 +1412,32 @@ class App:
         """About once a minute: ask where an investment belongs, when only Son knows."""
         self.investments.tick()
 
+    def run_backup(self) -> None:
+        """About once a minute: the nightly Sao lưu, when due, and what Son must know of it."""
+        self.backups.tick()
+
     def reconcile(self) -> None:
-        """Hourly: catch transactions from the last 48 h that never arrived by webhook."""
+        """Hourly: catch transactions that never arrived by webhook, from 48 h before the last
+        time this worked. After a long outage or a restored Sao lưu that closes the gap."""
         if not self._backfill_done():
             self.run_backfill()
             return
+        now = self.clock()
+        with self.db.connect() as conn:
+            # A database from before RECONCILED was kept still knows when its history began.
+            last = get_meta(conn, RECONCILED) or get_meta(conn, "backfill_done")
+        window = RECONCILE_WINDOW
+        if last is not None:
+            window += max(timedelta(0), now - datetime.fromisoformat(last))
         found = 0
-        for tx in self._fetch(RECONCILE_WINDOW):
+        for tx in self._fetch(min(window, BACKFILL_WINDOW)):
             result = self._ingest(tx, source="reconcile")
             if result.created and result.tx_id is not None:
                 found += 1
                 with self.db.connect() as conn:
                     self._enqueue(conn, "notify", {"tx_id": result.tx_id})
+        with self.db.connect() as conn:
+            set_meta(conn, RECONCILED, _iso(now))
         if found:
             self._alert(
                 f"Đối soát với SePay tìm thấy {found} giao dịch mà webhook bỏ lỡ. "

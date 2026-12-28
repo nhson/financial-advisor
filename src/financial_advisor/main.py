@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 
 import uvicorn
 
@@ -17,11 +18,14 @@ from financial_advisor.adapters.openrouter import (
     OpenRouterEntryParser,
     OpenRouterMessageReader,
 )
+from financial_advisor.adapters.r2 import R2Store
 from financial_advisor.adapters.sepay import SepayApi, SepaySource
 from financial_advisor.adapters.telegram import BOT_COMMANDS, TelegramMessenger
+from financial_advisor.app.backup import PREFIX, BackupSetup
 from financial_advisor.app.service import App
 from financial_advisor.app.web import build_asgi
-from financial_advisor.config import Settings, load_settings
+from financial_advisor.backup_check import check_backup
+from financial_advisor.config import BackupSettings, Settings, load_settings
 from financial_advisor.db import Database
 
 log = logging.getLogger("financial_advisor")
@@ -29,10 +33,25 @@ log = logging.getLogger("financial_advisor")
 WORKER_INTERVAL_SECONDS = 2
 RECONCILE_INTERVAL_SECONDS = 3600
 SUMMARY_INTERVAL_SECONDS = 60
+BACKUP_INTERVAL_SECONDS = 60
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _backup_setup(settings: BackupSettings) -> BackupSetup:
+    if not settings.complete:
+        return BackupSetup(problems=settings.problems)
+    store = R2Store(
+        settings.endpoint,
+        settings.bucket,
+        settings.access_key_id,
+        settings.secret_access_key,
+        PREFIX,
+    )
+    place = f"{settings.bucket} ({settings.endpoint.removeprefix('https://')})"
+    return BackupSetup(store, settings.public_key, place)
 
 
 def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
@@ -70,6 +89,7 @@ def build_apps(settings: Settings) -> tuple[App, App | None, TelegramMessenger]:
         reader,
         coach_model,
         aside,
+        _backup_setup(settings.backup),
     )
     usage_sink.append(app)
     test_app = None
@@ -136,6 +156,16 @@ def _background(app: App, test_app: App | None) -> None:
         time.sleep(WORKER_INTERVAL_SECONDS)
 
 
+def _back_up(app: App) -> None:
+    """In its own thread: a slow store must not hold up the messages about transactions."""
+    while True:
+        try:
+            app.run_backup()
+        except Exception as exc:  # noqa: BLE001 - retried next minute
+            log.warning("backup message not sent: %s", type(exc).__name__)
+        time.sleep(BACKUP_INTERVAL_SECONDS)
+
+
 def configure_logging() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger().setLevel(logging.INFO)
@@ -145,10 +175,16 @@ def configure_logging() -> None:
 
 
 def main() -> None:
+    command = sys.argv[1] if len(sys.argv) > 1 else "serve"
+    if command == "check-backup":
+        if len(sys.argv) != 3:
+            raise SystemExit("usage: financial-advisor check-backup <decrypted file>")
+        good, text = check_backup(Path(sys.argv[2]))
+        print(text)
+        raise SystemExit(0 if good else 1)
     configure_logging()
     settings = load_settings()
     app, test_app, messenger = build_apps(settings)
-    command = sys.argv[1] if len(sys.argv) > 1 else "serve"
 
     if command == "set-telegram-webhook":
         if not settings.public_base_url:
@@ -161,11 +197,14 @@ def main() -> None:
         print("Telegram webhook and command menu registered.")
         return
     if command != "serve":
-        raise SystemExit("usage: financial-advisor [serve | set-telegram-webhook]")
+        raise SystemExit(
+            "usage: financial-advisor [serve | set-telegram-webhook | check-backup <file>]"
+        )
 
     app.setup()
     if test_app is not None:
         test_app.setup()
     threading.Thread(target=_background, args=(app, test_app), daemon=True).start()
+    threading.Thread(target=_back_up, args=(app,), daemon=True).start()
     asgi = build_asgi(app, test_app=test_app, telegram_path=settings.telegram_webhook_path)
     uvicorn.run(asgi, host=settings.host, port=settings.port, proxy_headers=True)

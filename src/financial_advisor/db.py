@@ -299,6 +299,17 @@ class Database:
         finally:
             conn.close()
 
+    def schema(self) -> int:
+        """The last migration applied; 0 for a database that does not exist yet."""
+        if not Path(self.path).exists():
+            return 0
+        with self.connect() as conn:
+            try:
+                row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+            except sqlite3.OperationalError:  # an empty file
+                return 0
+        return int(row[0] or 0)
+
     def migrate(self) -> None:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
@@ -312,3 +323,28 @@ class Database:
                         f"BEGIN IMMEDIATE;{sql};"
                         f"INSERT INTO schema_version (version) VALUES ({version});COMMIT;"
                     )
+
+
+def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
+    """``meta``: a few facts about this installation, which /xoadulieu leaves alone."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return None if row is None else str(row[0])
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?)"
+        " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+
+
+def delete_meta(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+
+
+def open_read_only(path: Path) -> sqlite3.Connection:
+    """Another database file; it is never created or changed."""
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
