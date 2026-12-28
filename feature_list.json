@@ -218,8 +218,8 @@
       "dependencies": [
         "feat-020"
       ],
-      "status": "in-progress",
-      "evidence": "2026-12-28: built; tests/test_goals.py (primary seam), tests/test_goal_math.py (domain tables), random sharing sequences, 1,036 tests in all, pages looked at in 390 light and 320 dark. Migration 11, tested from schema 10. Both reviews done and fixed (an investment placed again after a correction was shared twice; false late notices). Left: merge, copy of the live database, redeploy, live check."
+      "status": "done",
+      "evidence": "2026-12-28: built; tests/test_goals.py (primary seam), tests/test_goal_math.py (domain tables), random sharing sequences, 1,036 tests in all, pages looked at in 390 light and 320 dark. Migration 11, tested from schema 10. Both reviews done and fixed (an investment placed again after a correction was shared twice; false late notices). Merged (#64), live cb80b68: schema 11, 27 transactions unchanged against the copy, no log errors, command menu registered."
     },
     {
       "id": "feat-023",
