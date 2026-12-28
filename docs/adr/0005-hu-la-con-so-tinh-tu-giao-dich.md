@@ -9,3 +9,5 @@ Considered and rejected: chỉ có mục tiêu, không có hũ (không cho biế
 Consequences: Đổi tỷ lệ chỉ áp cho Thu nhập về sau; đổi hũ của một danh mục tính lại từ ngày bắt đầu, nên phải cho Son xem số mới trước. Nếu Son quên xác nhận, hoặc chi tiền mặt mà không ghi, hũ sẽ khác thực tế. Một khoản đầu tư có thể vừa được xác nhận vừa đến từ ngân hàng, nên bot phải hỏi để không tính hai lần. Chi tiêu và số "Để dành" trên Tổng quan vẫn tính như cũ, nên có thể khác số trong hũ.
 
 Update 2026-12-28 (F6.5, spec #48): Mục tiêu là ngoại lệ. Tiền vào hũ Tiết kiệm dài hạn được chia cho các mục tiêu ngay lúc đó và phần chia được lưu (`goal_moves`), vì chia lại từ đầu mỗi khi đổi mục tiêu sẽ làm số đã để dành nhảy lung tung. Hũ vẫn được tính lại từ giao dịch; phần chênh lệch nằm ở Chưa gán, là số trong hũ trừ các mục tiêu và không bao giờ được lưu.
+
+Update 2026-12-28 (F6.2, #50): Tỷ lệ được lưu theo bộ, kèm lúc bắt đầu áp dụng, không lưu riêng cho từng Thu nhập; mỗi Thu nhập dùng bộ có hiệu lực lúc tiền về. Hũ tiết kiệm cũng tăng hoặc giảm khi Son tự chuyển tiền giữa các hũ trên web.

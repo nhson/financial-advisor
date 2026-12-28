@@ -16,7 +16,7 @@ class Move:
 
     day: date
     amount: int  # 0: money was shared, and none was left for this goal
-    shared: bool  # by ``share``, for its present target and date; else it says nothing of pace
+    shared: bool  # money that came in, for its present target and date; else no sign of pace
 
 
 @dataclass(frozen=True)

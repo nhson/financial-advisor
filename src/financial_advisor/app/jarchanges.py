@@ -97,7 +97,7 @@ class JarChanges:
             preview = self._preview(conn, category_id, jar)
             if preview is None or preview.seen != seen:
                 return None
-            conn.execute("UPDATE categories SET jar = ? WHERE id = ?", (jar.value, category_id))
+            self.categories.set_jar(conn, category_id, jar)
         return f"{preview.category.name} giờ chi từ hũ {JAR_LABELS[jar]}."
 
     def _preview(self, conn: sqlite3.Connection, category_id: int, jar: Jar) -> Preview | None:
@@ -106,7 +106,7 @@ class JarChanges:
         now = self.jars.read(conn, user_id)
         if found is None or found.invests or now is None:
             return None
-        then = self.jars.read(conn, user_id, trying=replace(found, jar=jar))
+        then = self.jars.read(conn, user_id, trying=replace(found, chosen_jar=jar))
         assert then is not None
         before, after = now.balances.left, then.balances.left
         return Preview(
@@ -144,7 +144,7 @@ class JarChanges:
             if amount > (left := view.left(from_jar)):
                 return Wrong(f"{JAR_LABELS[from_jar]} chỉ có {format_balance(left)}.", "amount")
             if from_jar is Jar.LONG_TERM and amount > (
-                free := self.goals.free(conn, user_id, left)
+                free := self.goals.free(conn, user_id, view)
             ):
                 return Wrong(
                     f"{FREE} chỉ có {format_balance(free)}. Chuyển tiền từ mục tiêu về {FREE} "
@@ -157,7 +157,7 @@ class JarChanges:
                 (user_id, self.clock().isoformat(), from_jar.value, to_jar.value, amount),
             )
             entered = amount if to_jar is Jar.LONG_TERM else 0
-            shared = self.goals.share_entered(conn, user_id, entered)
+            shared = self.goals.share_entered(conn, user_id, entered, by_hand=True)
         return Settled(
             f"Đã chuyển {format_vnd(amount)} từ hũ {JAR_LABELS[from_jar]} sang hũ "
             f"{JAR_LABELS[to_jar]}.",

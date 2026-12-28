@@ -49,12 +49,12 @@ class Category:
     starter: str | None  # the starter it came from; None: added by Son
     hidden: bool
     icon: str | None  # a chosen icon; None: its starter's, or the neutral tag
-    jar: Jar | None = None  # the Hũ Son chose; None: its starter's, or Thiết yếu
+    chosen_jar: Jar | None = None  # the Hũ Son chose; None: its starter's, or Thiết yếu
 
     @property
-    def uses(self) -> Jar:
+    def jar(self) -> Jar:
         """The Hũ its transactions belong to."""
-        return self.jar or jar_of(self.starter)
+        return self.chosen_jar or jar_of(self.starter)
 
     @property
     def invests(self) -> bool:
@@ -231,6 +231,10 @@ class Categories:
             " WHERE user_id = ?",
             user,
         )
+
+    def set_jar(self, conn: sqlite3.Connection, category_id: int, jar: Jar) -> None:
+        """The Hũ it spends from, inside the caller's transaction (``app.jarchanges``)."""
+        conn.execute("UPDATE categories SET jar = ? WHERE id = ?", (jar.value, category_id))
 
     def _all(self, conn: sqlite3.Connection) -> list[Category]:
         rows = conn.execute(

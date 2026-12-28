@@ -446,3 +446,32 @@ def test_the_live_schema_upgrades(tmp_path: Path) -> None:
     assign(h, "Cà phê", GIVING)
     set_percents(h, 100, 0, 0, 0, 0, 0)
     assert left(h)[GIVING] == 900_000 and left(h)[ESSENTIALS] == 11_000_000
+
+
+# --- from the review ------------------------------------------------------------------------------
+
+
+def test_money_moved_by_hand_says_nothing_of_a_goals_pace(started: Harness) -> None:
+    h = started
+    web_answer(h, "skip")
+    added(h, "Laptop", "12tr", "2027-12-19")
+    h.clock.advance(days=1)
+    payday(h, 20_000_000)
+    web_answer(h, "done")
+    assert "Đang kịp ngày cần" in read(h)
+    h.clock.advance(days=29)
+    h.web_login()
+    move(h, PLAY, LONG_TERM, "50k")
+    page = read(h)
+    assert "Đang kịp ngày cần" in page and "Sẽ không kịp" not in page
+    assert "Sẽ không kịp" not in say(h, "/muctieu").text
+
+
+def test_a_saving_jar_tells_spending_from_money_put_in(started: Harness) -> None:
+    h = started
+    assert "nhận tiền từ Đầu tư/Tiết kiệm" in read(h)
+    assign(h, "Sức khoẻ", LONG_TERM)
+    assign(h, "Cà phê", FREEDOM)
+    page = read(h)
+    assert "10% thu nhập · chi cho Sức khoẻ" in page
+    assert "10% thu nhập · nhận tiền từ Đầu tư/Tiết kiệm · chi cho Cà phê" in page

@@ -8,7 +8,7 @@
 <div style="display:flex;flex-direction:column;gap:2px;padding:14px 0;{{ 'border-top:1px solid var(--line)' if not loop.first }}">
 <div class="row" style="flex-wrap:nowrap"><span style="font-weight:600;font-size:15px">{{ jar.label }}</span><span class="num{{ ' bad' if jar.left < 0 }}" style="font-size:17px;font-weight:800;white-space:nowrap">{{ jar.left|balance }}</span></div>
 {% if jar.waiting %}<div class="row warn" style="font-size:13px;font-weight:600"><span>Chưa chuyển</span><span class="num">{{ jar.waiting|vnd }}</span></div>{% endif %}
-<span class="muted" style="font-size:13px">{{ jar.percent }}% thu nhập{% if jar.categories %} · {{ 'nhận tiền từ' if jar.saving else 'chi cho' }} {{ jar.categories|join(', ') }}{% endif %}</span>
+<span class="muted" style="font-size:13px">{{ jar.percent }}% thu nhập{% if jar.puts_in %} · nhận tiền từ {{ jar.puts_in|join(', ') }}{% endif %}{% if jar.spends %} · chi cho {{ jar.spends|join(', ') }}{% endif %}</span>
 </div>
 {% endfor %}
 </section>

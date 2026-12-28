@@ -98,7 +98,7 @@ Một trong sáu phần cố định mà Thu nhập được chia vào: Thiết 
 _Avoid_: lọ, quỹ (nhầm với quỹ khẩn cấp và quỹ đầu tư), số dư (bot không thấy số dư thật), ví
 
 **Hũ tiết kiệm** *(saving jar)*:
-Hai hũ Tiết kiệm dài hạn và Tự do tài chính. Phần được chia chỉ tính là đã để dành khi người dùng xác nhận đã chuyển tiền, hoặc khi có giao dịch thuộc danh mục Đầu tư/Tiết kiệm.
+Hai hũ Tiết kiệm dài hạn và Tự do tài chính. Phần được chia chỉ tính là đã để dành khi người dùng xác nhận đã chuyển tiền, hoặc khi có giao dịch thuộc danh mục Đầu tư/Tiết kiệm. Người dùng cũng có thể tự chuyển tiền từ hũ khác sang.
 _Avoid_: sổ tiết kiệm (là sản phẩm của ngân hàng)
 
 **Chưa chuyển** *(not yet set aside)*:

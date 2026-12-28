@@ -1,8 +1,8 @@
 """F6: Hũ. When the jars started, and what is in them now, for the web page and /hu.
 
-Only the start and Son's answers (``app.payday``) are stored; the balances are worked out from the
-transactions each time they are shown (ADR 0005, ``domain.jars``), so a corrected transaction needs
-nothing done here.
+Only the start, Son's answers (``app.payday``) and his changes (``app.jarchanges``) are stored; the
+balances are worked out from the transactions each time they are shown (ADR 0005, ``domain.jars``),
+so a corrected transaction needs nothing done here.
 """
 
 import sqlite3
@@ -91,7 +91,8 @@ class JarLine:
     left: int
     saving: bool
     waiting: int  # Chưa chuyển; always 0 for a jar to spend from
-    categories: list[str]  # the visible Danh mục that use it
+    puts_in: list[str]  # the visible Danh mục whose transactions put money in
+    spends: list[str]  # the visible Danh mục that spend from it
 
 
 @dataclass(frozen=True)
@@ -263,13 +264,9 @@ class Jars:
         categories = self.categories.all(conn)
         if reading is None:
             return None
-        names: dict[Jar, list[str]] = {jar: [] for jar in Jar}
-        for c in categories:
-            if not c.hidden:
-                names[c.uses].append(c.name)
         return JarView(
             since=reading.since.astimezone(VIETNAM).date(),
-            jars=_lines(reading, names),
+            jars=_lines(reading, [c for c in categories if not c.hidden]),
             held=reading.held,
             version=reading.version,
         )
@@ -296,7 +293,7 @@ class Jars:
         return "\n".join([*lines, f"\n{NOT_THE_BANK}"])
 
 
-def _lines(reading: Reading, names: dict[Jar, list[str]]) -> list[JarLine]:
+def _lines(reading: Reading, visible: list[Category]) -> list[JarLine]:
     state = reading.balances
     return [
         JarLine(
@@ -306,7 +303,8 @@ def _lines(reading: Reading, names: dict[Jar, list[str]]) -> list[JarLine]:
             left=state.left[jar],
             saving=jar in SAVING_JARS,
             waiting=state.waiting.get(jar, 0),
-            categories=names[jar],
+            puts_in=[c.name for c in visible if c.jar is jar and c.invests],
+            spends=[c.name for c in visible if c.jar is jar and not c.invests],
         )
         for jar in Jar
     ]
@@ -330,7 +328,7 @@ def _events(
     for item in spending_items(conn, user_id):
         if item.occurred_at >= since:
             category = categories.get(item.category)
-            at, jar = item.occurred_at, category.uses if category else Jar.ESSENTIALS
+            at, jar = item.occurred_at, category.jar if category else Jar.ESSENTIALS
             if category and category.invests:
                 row = rows[item.id]
                 place = Place(row["place"]) if row["place"] else None

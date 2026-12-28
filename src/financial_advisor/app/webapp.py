@@ -786,7 +786,7 @@ def web_routes(app: App) -> list[Route]:
         if category is None:
             return _html("notfound.html", status=404, back=back, message=NO_CATEGORY)
         preview = None
-        if jar in JAR_KEYS and jar != category.uses:
+        if jar in JAR_KEYS and jar != category.jar:
             preview = app.jar_changes.preview(category.id, Jar(jar))
         return _html(
             "jarcategory.html",
@@ -808,7 +808,7 @@ def web_routes(app: App) -> list[Route]:
         category = app.jar_changes.movable(int(request.path_params["category_id"]))
         if category is None or jar not in JAR_KEYS:
             return jar_category_form(request, back, session, "", "Chọn một hũ trong danh sách.")
-        if jar == category.uses:  # sent twice
+        if jar == category.jar:  # sent twice
             return _redirect(back)
         done = app.jar_changes.assign(category.id, Jar(jar), form.get("seen", ""))
         if done is None:

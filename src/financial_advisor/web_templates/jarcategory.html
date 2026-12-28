@@ -2,12 +2,12 @@
 {% block heading %}Hũ của {{ category.name }}{% endblock %}
 {% block content %}
 {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
-<p class="hint">Đang chi từ hũ {{ labels[category.uses] }}.</p>
+<p class="hint">Đang chi từ hũ {{ labels[category.jar] }}.</p>
 <form method="get" action="/jars/categories/{{ category.id }}" class="card" style="gap:16px">
 <input type="hidden" name="back" value="{{ back }}">
 <fieldset class="seg" style="grid-template-columns:1fr" aria-label="Chi từ hũ">
 {% for key, label in labels.items() %}
-<label><input type="radio" name="jar" value="{{ key }}"{% if key == (preview.jar if preview else category.uses) %} checked{% endif %}><span>{{ label }}</span></label>
+<label><input type="radio" name="jar" value="{{ key }}"{% if key == (preview.jar if preview else category.jar) %} checked{% endif %}><span>{{ label }}</span></label>
 {% endfor %}
 </fieldset>
 <button class="btn {{ 'btn-soft' if preview else 'btn-main' }}" type="submit">Xem trước</button>
