@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-28
-**Active Feature:** feat-019 F6.2 (#50) is built, PR open; #54 is next. feat-022 F6.5 (#53) is live at `cb80b68` (schema 11) since 2026-12-28. feat-013 nightly backups (#61) merged (#62) and live 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-023 (#54, Trả từ hũ khác) is next. feat-019 F6.2 (#50) is live at `dac40b7` (schema 12) since 2026-12-28. feat-022 F6.5 (#53) is live at `cb80b68` (schema 11) since 2026-12-28. feat-013 nightly backups (#61) merged (#62) and live 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [ ] feat-019 F6.2 built 2026-12-28: on the page Hũ, new percentages for later income, another jar for a Danh mục with the balances before and after, money moved between jars; migration 12
+- [x] feat-019 F6.2 merged (#66), live `dac40b7`; built 2026-12-28: on the page Hũ, new percentages for later income, another jar for a Danh mục with the balances before and after, money moved between jars; migration 12
 - [x] feat-022 F6.5 merged (#64), live `cb80b68`; built 2026-12-28: up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11
 - [ ] feat-013 merged (#62, 2026-12-28), live but not set up; the setup is last in the queue. Built 2026-12-27: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
 - [x] feat-021 F6.4 merged (#59), live `26ec0a2`; built 2026-12-27: one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
