@@ -67,17 +67,17 @@ Redeploy. Within a few minutes Cài đặt on the web shows the first Sao lưu. 
 ## Restore for real
 
 1. Do steps 1 to 3 above. Keep `~/restored.db`.
-2. **If the server is lost:** set the bot up again with [deploy.md](deploy.md). These are not in a Sao lưu and must be entered again: all environment variables and `linked_accounts.toml`. On the new server the app and the volume have other names: replace `uvtbo9rsz0mzimvkuwhazvly` below (`docker volume ls` shows the new one).
+2. **If the server is lost:** set the bot up again with [deploy.md](deploy.md). These are not in a Sao lưu and must be entered again: all environment variables and `linked_accounts.toml`.
 3. **If you are undoing a bad release:** first choose the previous version in Coolify, so that it is the one that starts in step 6. The bad version would change the restored database again.
 4. Stop the app in Coolify. Nothing may write to the database while it is replaced.
-5. On the Mac, copy the file to a private folder on the server, then replace the database. The commands stop at the first problem, and refuse while the app runs. The old database is kept in the volume, in a folder named `replaced-` and a number.
+5. On the Mac, copy the file to a private folder on the server, then replace the database. **First put your own names in the commands:** `my-server` is the server's SSH name, and `my-app` is the start of the volume name that `docker volume ls` shows, before `-financial-advisor-data`. The commands stop at the first problem, and refuse while the app runs. The old database is kept in the volume, in a folder named `replaced-` and a number.
 
    ```sh
-   ssh crm-vps 'mkdir -p -m 700 ~/restore'
-   scp ~/restored.db crm-vps:restore/restored.db
-   ssh crm-vps 'bash -s' <<'EOF'
+   ssh my-server 'mkdir -p -m 700 ~/restore'
+   scp ~/restored.db my-server:restore/restored.db
+   ssh my-server 'bash -s' <<'EOF'
    set -eu
-   APP=uvtbo9rsz0mzimvkuwhazvly
+   APP=my-app
    NEW="$HOME/restore/restored.db"
    test -s "$NEW"
    RUNNING=$(docker ps -q -f "name=$APP")

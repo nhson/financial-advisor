@@ -13,7 +13,7 @@
 - [x] Harness added (2026-12-19): `CLAUDE.md`, `progress.md`, `feature_list.json`, `session-handoff.md`, `init.sh`, `CONTEXT.md`, `docs/`, CI
 
 - [x] feat-001 merged (#4); Dockerfile + Coolify runbook merged (#5) (2026-12-19)
-- [x] Deployed on Coolify (crm-vps) at money.pitask.io.vn: /healthz ok, Let's Encrypt cert (2026-12-21)
+- [x] Deployed on Coolify: /healthz ok, Let's Encrypt cert (2026-12-21)
 
 ### What's In Progress
 
@@ -49,15 +49,15 @@
 
 ## Blockers / Risks
 
-- [x] **Resolved or intermittent (2026-12-22):** owner opened a Webico ticket and asked SePay support (2026-12-21); all 3 live deliveries on 2026-12-22 got through first try. Keep watching. Original finding: **SePay webhooks mostly cannot reach crm-vps (2026-12-21).** SePay logs "Connection timed out after 15001 ms" (connect phase). Deliveries got through only at 13:31, 13:33 and 14:25 UTC (from 172.236.138.20). tcpdump on eth0 (14:4x UTC, 3 min each): no packets from SePay's 7 published IPs, and no SYN from any unknown SePay address, while SePay reported timeouts. ufw allows 443 from anywhere; no fail2ban/CrowdSec; Traefik and bot never see the requests. So traffic is dropped upstream (host Webico, or the route from SePay). Not caused by the OpenRouter change: the bot only calls OpenRouter after replying 200. Owner to open a Webico ticket and ask SePay support. Live transactions still arrive via the hourly reconciliation (up to 1 h late); test-mode simulations do not.
-- [x] GitHub repo created 2026-12-19: private nhson/financial-advisor, triage labels added
+- [x] **Resolved or intermittent (2026-12-22):** on 2026-12-21 most SePay webhooks timed out before reaching the server (dropped upstream, not by the app); the owner asked the host and SePay. All 3 live deliveries on 2026-12-22 got through first try. The hourly reconciliation still brings in what is missed, up to 1 h late
+- [x] GitHub repo created 2026-12-19: nhson/financial-advisor, triage labels added
 
 ## Decisions Made
 
 <!-- One line per decision; link the ADR when there is one. -->
 - 2026-12-19: Python 3.13 + uv; glossary and bot copy in Vietnamese (bootstrap choice, no ADR yet)
 - 2026-12-19 (PRD grill): MVP uses Son's TPBank (only linked account; syncs in and out); design keeps a linked-account concept so users can link their own banks via SePay later
-- 2026-12-19 (PRD grill): bot gets its own SePay webhook, All events, HMAC-SHA256; existing pitask webhook left alone
+- 2026-12-19 (PRD grill): bot gets its own SePay webhook, All events, HMAC-SHA256
 - 2026-12-19 (PRD grill): internal transfers marked by button and learned per recipient account; amount/time matching only once a second bank is linked
 - 2026-12-19 (PRD grill): budgets use calendar months; payday only triggers the savings nudge
 - 2026-12-19 (PRD grill): voice input moves to P1 (needs a separate speech-to-text service)
@@ -82,7 +82,7 @@
 - 2026-12-21: all LLM calls go through OpenRouter; categoriser tries `z-ai/glm-5.3:free` first, then `anthropic/claude-haiku-5.5` (fallback done in the adapter), list by `OPENROUTER_MODELS`; no-data-collection providers only ([ADR 0002](docs/adr/0002-goi-llm-qua-openrouter.md))
 - 2026-12-22 (F3 grill, spec #10): typed entries first, photos later; a message with an amount is an entry; saved at once with Đổi danh mục + Xoá (no confirm step); `+` = money in; bare number <1000 = thousands; duplicate note in both orders; Haiku down → Khác, parse down → ask again; no paid-from field
 - 2026-12-21: categoriser default back to Claude Haiku only; the free model returned 429 on its first live call (free first stays possible via `OPENROUTER_MODELS`)
-- 2026-12-21: host is Coolify on crm-vps (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
+- 2026-12-21: host is Coolify on an existing VPS (not Caddy on a separate VPS); Coolify's dashboard health check stays off, the Dockerfile HEALTHCHECK is used
 - 2026-12-19 (web grill): read-only web page for Gợi ý + monthly spending (F11, feat-002), /web one-time link login, suggestions saved via one save-then-send function ([ADR 0001](docs/adr/0001-trang-web-chi-doc-ben-canh-telegram.md))
 - 2026-12-24 (F11 S3 grill): S3 = Ngân sách, Tóm tắt, CSV, delete; categories become S4; web budget changes confirm on the web only; delete is requested on the web and confirmed by typing XOÁ in Telegram ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 - 2026-12-24 (F1.4, ADR 0002): the coach runs on Sonnet 5.6 (16 to 3 in a blind comparison), about 530đ a question instead of 28đ; everything else stays on Haiku
@@ -101,6 +101,6 @@
 - Review follow-ups not done in feat-001: split `App` into a SQLite adapter + handlers; confirm the webhook/API shared dedup key once live; measure memo-key rule quality from real use; Chi tiêu totals and budget month arrive with F4
 - Possible cleanup: move the S2 web handlers onto the `getter`/`poster` guards S3 added
 - LLM cost per call is well under 1đ: `llm_usage.cost_vnd` now keeps the fraction (it rounded to 0 before), ready for the 80% cost alert
-- SePay webhook timeouts: see Blockers. tcpdump is installed on crm-vps (owner approved) to repeat the capture after Webico replies
+- SePay webhook timeouts: see Blockers; repeat the packet capture on the server if they return
 - Real cost per categorisation with Haiku is about 1.9đ (677 input tokens), not 0.3đ as first estimated; still about 1.900đ per 1,000 transactions
 - SePay fixtures are in the documented format, not recorded live payloads: replace them after the first real webhook

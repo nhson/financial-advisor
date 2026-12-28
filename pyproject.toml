@@ -3,8 +3,9 @@ name = "financial-advisor"
 version = "0.1.0"
 description = "Personal AI money coach on Telegram, fed by SePay bank webhooks"
 readme = "README.md"
+license = "MIT"
 authors = [
-    { name = "Son Nguyen Hoang", email = "nguyenhoangson@gmail.com" }
+    { name = "Son Nguyen Hoang" }
 ]
 requires-python = ">=3.13"
 dependencies = [

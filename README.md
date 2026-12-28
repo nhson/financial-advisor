@@ -84,4 +84,6 @@ It's all in the repo if you want to steal the setup: [CLAUDE.md](CLAUDE.md), [th
 
 ## Fine print
 
+[MIT](LICENSE): take it, break it, make it yours.
+
 This is a personal project, not financial advice. It's built for one person and one bank account, so expect sharp edges. If a bot tells you to stop buying coffee, that's between you and the bot.
