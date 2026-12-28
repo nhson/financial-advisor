@@ -39,7 +39,8 @@ from financial_advisor.domain.money import format_balance, format_vnd
 from financial_advisor.domain.text import mask_digits, shorten
 
 NO_SALARY = "Chưa có khoản nào được ghi là Lương."
-NOT_THE_BANK = "Đây là số bot tính từ giao dịch, không phải tiền thật ở ngân hàng."
+BOT_FIGURES = "số bot tính từ giao dịch, không phải tiền thật ở ngân hàng"
+NOT_THE_BANK = f"Đây là {BOT_FIGURES}."
 
 
 class Start(Enum):

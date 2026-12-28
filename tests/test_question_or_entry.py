@@ -99,7 +99,19 @@ QUESTIONS = [
 ]
 
 
-@pytest.mark.parametrize("text", QUESTIONS)
+JAR_REQUESTS = [
+    "thêm mục tiêu laptop 24tr",
+    "kết thúc mục tiêu laptop 24tr",
+    "sua muc tieu laptop thanh 30tr",
+    "bỏ 1tr vào hũ giáo dục",
+    "hũ Hưởng thụ đủ mua giày 1tr",
+    "đổi tỷ lệ hũ Hưởng thụ thành 15%",
+    "bo 1tr vao hu giao duc",
+    "chuyen 500k vao quy khan cap",
+]
+
+
+@pytest.mark.parametrize("text", [*QUESTIONS, *JAR_REQUESTS])
 def test_a_question_with_a_number_is_not_saved(h: Harness, text: str) -> None:
     h.reader.answer = MessageKind.QUESTION
     say(h, "/ngansach an uong 1tr")
@@ -123,6 +135,8 @@ def test_a_question_with_a_number_is_not_saved(h: Harness, text: str) -> None:
         "phở 2 tô 90k",
         "sửa xe 200k",
         "giúp việc 500k",
+        "hủ tiếu 45k",
+        "hu tieu 45k",
     ],
 )
 def test_an_entry_without_a_question_sign_needs_no_check(h: Harness, text: str) -> None:
@@ -140,6 +154,7 @@ def test_a_question_without_a_number_needs_no_check(h: Harness) -> None:
     [
         ("cà phê không đường 35k", "Đã ghi: −35.000đ · Cà phê"),
         ("tiền nhà tháng 12 5tr", "Đã ghi: −5.000.000đ · Nhà ở & Hoá đơn"),
+        ("cà phê hũ 50k", "Đã ghi: −50.000đ · Cà phê"),
     ],
 )
 def test_an_entry_that_looks_like_a_question_is_saved(

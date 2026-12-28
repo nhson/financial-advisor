@@ -16,13 +16,13 @@ from typing import Any
 from financial_advisor.app.budgets import CategoryBudget, spending_items
 from financial_advisor.app.categories import Categories, match_name
 from financial_advisor.app.goals import EMERGENCY, FREE, GoalLine, Goals
-from financial_advisor.app.jars import JarLine, Jars
+from financial_advisor.app.jars import BOT_FIGURES, JarLine, Jars
 from financial_advisor.app.webread import income_items, matching_transactions
 from financial_advisor.db import Database
 from financial_advisor.domain.budgets import days_left, month_label, month_of, per_day
 from financial_advisor.domain.jars import JAR_LABELS, Jar
 from financial_advisor.domain.ledger import VIETNAM, Kind
-from financial_advisor.domain.money import format_balance, format_signed, format_vnd
+from financial_advisor.domain.money import format_signed, format_vnd
 from financial_advisor.domain.text import fold, mask_digits, shorten
 from financial_advisor.ports import Lookup, LookupRequest
 
@@ -95,10 +95,9 @@ JARS = Lookup(
 GOALS = Lookup(
     "muc_tieu",
     "Các Mục tiêu tiết kiệm trong hũ Tiết kiệm dài hạn: đã có, cần bao nhiêu, còn thiếu, ngày cần, "
-    "có kịp không và dự kiến tháng nào đủ; phần Chưa gán; Quỹ khẩn cấp được đề xuất.",
+    "có kịp không, nếu trễ thì dự kiến tháng nào đủ; phần Chưa gán; Quỹ khẩn cấp được đề xuất.",
     _schema(),
 )
-BOT_FIGURES = "số bot tính từ giao dịch, không phải tiền thật ở ngân hàng"
 
 
 # Around every name and memo while a result is written: the numbers in them are not figures.
@@ -401,13 +400,13 @@ class Lookups:
             return [self.jars.how_to_start()]
         held = view.jars.left(Jar.LONG_TERM)
         lines = [
-            f"Mục tiêu trong hũ {JAR_LABELS[Jar.LONG_TERM]} ({_left_in_jar(held, 'có')}; "
+            f"Mục tiêu trong hũ {JAR_LABELS[Jar.LONG_TERM]} ({_left_in_jar(held, 'có ')}; "
             f"{BOT_FIGURES}):"
         ]
         lines += [f"• {_goal(goal)}" for goal in view.goals]
         if not view.goals:
             lines.append("Chưa có mục tiêu nào. Thêm trên trang Hũ.")
-        lines.append(f"{FREE}: {format_balance(view.free)}")
+        lines.append(f"{FREE}: {_left_in_jar(view.free, '')}")
         if (fund := view.emergency) is not None:
             offer = (
                 f"đề xuất {format_vnd(fund.target)}, bằng {fund.basis}"
@@ -482,8 +481,8 @@ def _left_of_budget(left: int, days: int, over: str = "đã vượt") -> str:
     return f"còn {format_vnd(left)}" + (f", khoảng {format_vnd(daily)}/ngày" if daily else "")
 
 
-def _left_in_jar(left: int, label: str = "còn") -> str:
-    return f"{label} {format_vnd(left)}" if left >= 0 else f"âm {format_vnd(-left)}"
+def _left_in_jar(left: int, label: str = "còn ") -> str:
+    return f"{label}{format_vnd(left)}" if left >= 0 else f"âm {format_vnd(-left)}"
 
 
 def _jar(jar: JarLine) -> str:
@@ -501,8 +500,8 @@ def _goal(goal: GoalLine) -> str:
         f"{_quote(goal.name)}: đã có {format_vnd(goal.held)} / {format_vnd(goal.target)} "
         f"({goal.percent}%)"
     )
-    if (missing := goal.target - goal.held) > 0:
-        text += f", còn thiếu {format_vnd(missing)}"
+    if goal.missing:
+        text += f", còn thiếu {format_vnd(goal.missing)}"
     if goal.due:
         text += f", cần trước {_show(goal.due)}"
     status = goal.status or "Chưa đặt ngày cần nên chưa đoán được khi nào đủ."

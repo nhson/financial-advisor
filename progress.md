@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [ ] feat-024 F6.7 built 2026-12-28: the coach answers about Hũ (with a planned amount) and Mục tiêu, the figures of the page Hũ; no migration
+- [ ] feat-024 F6.7 built 2026-12-28: the coach answers about Hũ (with a planned amount) and Mục tiêu, the figures of the page Hũ; a request about a jar or a goal with an amount is no longer saved as a Nhập tay; no migration
 - [x] feat-023 F6.6 merged (#70), live `b62f023`; built 2026-12-28: on the page of a Chi tiêu or Hoàn tiền, another jar or a Mục tiêu pays; Danh mục and Ngân sách unchanged; migration 13; review findings fixed (sharing after a payment, pace after a Hoàn tiền, a bank copy that came first)
 - [x] feat-019 F6.2 merged (#66), live `dac40b7`; built 2026-12-28: on the page Hũ, new percentages for later income, another jar for a Danh mục with the balances before and after, money moved between jars; migration 12
 - [x] feat-022 F6.5 merged (#64), live `cb80b68`; built 2026-12-28: up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11

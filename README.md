@@ -17,10 +17,10 @@ Built for exactly one user: me. Vibe coded with [Claude Code](https://claude.com
 
 - 🏦 **Tracks by itself.** Bank → [SePay](https://sepay.vn) webhook → Telegram, already categorised. Wrong guess? Tap a button, and it remembers.
 - ⌨️ **Takes cash too.** Type `cafe 45k` or `cơm trưa 50k`. Done.
-- 🤖 **Answers questions.** "Tháng này ăn uống hết bao nhiêu?" gets a real answer from real data.
+- 🤖 **Answers questions.** "Tháng này ăn uống hết bao nhiêu?" gets a real answer from real data. So does "hũ Hưởng thụ còn bao nhiêu?"
 - 🚨 **Nags about budgets** at 80% and 100%. Once each. It has manners.
 - 🫙 **Splits income into six jars** (hũ), the classic 6-jar method, with a message on payday saying what to put where.
-- 🎯 **Fills savings goals** and tells you straight when one is going to be late.
+- 🎯 **Fills savings goals** and tells you straight when one is going to be late. Bought the laptop? Pay for it from its goal.
 - 📱 **Has a web app** with zero JavaScript. Log in with a one-time link from the bot.
 - 🧨 **Forgets on command.** `/export` gives you a CSV, `/xoadulieu` wipes your data from the bot.
 
@@ -78,8 +78,6 @@ It's all in the repo if you want to steal the setup: [CLAUDE.md](CLAUDE.md), [th
 
 ## Still cooking
 
-- Paying for one thing from another jar
-- Asking the coach about jars and goals
 - Receipt photos, deposit rates and gold prices, a tax helper, scam checks
 
 ## Fine print

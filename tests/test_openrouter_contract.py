@@ -576,5 +576,7 @@ def test_coach_can_ask_for_the_jars_and_the_goals() -> None:
     system = h.sent()["messages"][0]["content"]
     assert JARS.description in system and GOALS.description in system
     assert "không bao giờ gọi là số dư" in system and "trang Hũ, mở bằng /hu" in system
+    for change in ("bắt đầu 6 hũ", "chuyển tiền giữa các mục tiêu", "khoản đầu tư chưa tính"):
+        assert change in system
     cannot = next(part for part in system.split(".") if "chưa làm được" in part)
     assert "Mục tiêu" not in cannot and "số dư ngân hàng" in cannot

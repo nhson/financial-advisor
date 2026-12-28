@@ -135,6 +135,16 @@ def test_when_a_goal_is_reached(started: Harness) -> None:
     assert full in lookup(h, "muc_tieu")
 
 
+def test_chua_gan_below_zero(started: Harness) -> None:
+    h = started
+    added(h, "Laptop", "24tr")
+    move(h, FREE, "Laptop", "9tr")
+    assign(h, "Mua sắm", LONG_TERM)
+    spend(h, 3_000_000, "Mua sắm")
+    assert "Chưa gán: âm 2.000.000đ" in lookup(h, "muc_tieu").splitlines()
+    assert goals(h) == {"Laptop": 9_000_000, FREE: -2_000_000}
+
+
 def test_without_a_goal(started: Harness) -> None:
     text = lookup(started, "muc_tieu")
     assert "Chưa có mục tiêu nào. Thêm trên trang Hũ." in text

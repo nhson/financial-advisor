@@ -17,16 +17,18 @@ _REQUEST = re.compile(
     r"|\b(xoa|huy|bo|sua|doi)( giup)? (khoan|giao dich|danh muc)\b"
     r"|^(xoa|huy|tim|liet ke)\b|^(doi|chuyen) .* sang\b|^(tang|giam) .* (len|xuong|con)\b"
     r"|\b(cac|nhung) khoan\b|\b(lon|nho|nhieu|it) nhat\b|\b(muon|dinh|tinh) mua\b"
+    r"|\b(muc tieu|quy khan cap)\b"
 )
-_NOT_YET = re.compile(r"\bchưa\b")
-_NOT_YET_PLAIN = re.compile(r"\bchua\b")
+# Words that are others without their accents: "chua" ("sữa chua"), "hu" ("hủ tiếu").
+_ACCENTED = re.compile(r"\b(chưa|hũ)\b")
+_WITHOUT_ACCENTS = re.compile(r"\bchua\b|\bhu\b(?! tieu\b)")
 
 
 def may_not_be_an_entry(text: str) -> bool:
     typed = " ".join(unicodedata.normalize("NFC", text).lower().split())
     read = plain(typed)
-    if _SIGNS.search(read) or _REQUEST.search(read) or _NOT_YET.search(typed):
+    if _SIGNS.search(read) or _REQUEST.search(read) or _ACCENTED.search(typed):
         return True
-    # "chua" is a word of its own ("sữa chua"): it counts only in a text without any accents.
+    # Without accents those two count only in a text that has none at all.
     accented = any(unicodedata.combining(ch) for ch in unicodedata.normalize("NFD", typed))
-    return not accented and bool(_NOT_YET_PLAIN.search(typed))
+    return not accented and bool(_WITHOUT_ACCENTS.search(typed))
