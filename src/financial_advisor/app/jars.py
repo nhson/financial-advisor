@@ -1,8 +1,9 @@
 """F6: Hũ. When the jars started, and what is in them now, for the web page and /hu.
 
-Only the start, Son's answers (``app.payday``) and his changes (``app.jarchanges``) are stored; the
-balances are worked out from the transactions each time they are shown (ADR 0005, ``domain.jars``),
-so a corrected transaction needs nothing done here.
+Only the start, Son's answers (``app.payday``), his changes (``app.jarchanges``) and what he let
+another jar pay for (``app.paidfrom``) are stored; the balances are worked out from the
+transactions each time they are shown (ADR 0005, ``domain.jars``), so a corrected transaction
+needs nothing done here.
 """
 
 import sqlite3

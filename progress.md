@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [ ] feat-023 F6.6 built 2026-12-28: on the page of a Chi tiêu or Hoàn tiền, another jar or a Mục tiêu pays; Danh mục and Ngân sách unchanged; migration 13
+- [ ] feat-023 F6.6 built 2026-12-28: on the page of a Chi tiêu or Hoàn tiền, another jar or a Mục tiêu pays; Danh mục and Ngân sách unchanged; migration 13; review findings fixed (sharing after a payment, pace after a Hoàn tiền, a bank copy that came first)
 - [x] feat-019 F6.2 merged (#66), live `dac40b7`; built 2026-12-28: on the page Hũ, new percentages for later income, another jar for a Danh mục with the balances before and after, money moved between jars; migration 12
 - [x] feat-022 F6.5 merged (#64), live `cb80b68`; built 2026-12-28: up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11
 - [ ] feat-013 merged (#62, 2026-12-28), live but not set up; the setup is last in the queue. Built 2026-12-27: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration

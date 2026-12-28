@@ -826,10 +826,12 @@ class App:
         reply_id = row["telegram_message_id"]
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         noting = self._bank_rows_noting(row)
+        copy = noting[0] if noting else self._counterpart(row, earlier_only=False)
         with self.db.connect() as conn:
             if noting:
                 self.jars.pass_on_known(conn, int(row["id"]), int(noting[0]["id"]))
-                self.paid_from.pass_on(conn, int(row["id"]), int(noting[0]["id"]))
+            if copy is not None:  # the bank's may have come first
+                self.paid_from.pass_on(conn, int(row["id"]), int(copy["id"]))
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
         if row["kind"] == Kind.REFUND.value and row["refund_category"]:
             refunded = str(row["refund_category"])  # without the refund, spending goes back up

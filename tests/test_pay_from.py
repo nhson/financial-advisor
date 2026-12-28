@@ -1,7 +1,7 @@
 """Seam 1: Trả từ hũ khác, on the page of a transaction (F6.6, ticket #54, spec #48).
 
 The clock starts at 10:00 on Saturday 19/12/2026 with 20 triệu of Lương, from which the jars
-start. ``adds_up`` is checked after each step.
+start. ``ok``: the jars add up (``adds_up``) with the opening amount.
 """
 
 import re
@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 from support import Harness, Sent, make_harness, old_database
-from test_goals import FREE, added, goals
-from test_goals import GOALS as GOALS_PAGE
+from test_goals import FREE, added, goals, move
 from test_jar_changes import (
     EDUCATION,
     ESSENTIALS,
@@ -157,12 +156,7 @@ def test_a_refund_returns_to_the_chosen_jar(started: Harness) -> None:
 def saved(h: Harness, name: str, held: str) -> str:
     """A goal that already holds some of the opening amount; the address of its page."""
     url = added(h, name, "20tr")
-    page = h.page(f"{GOALS_PAGE}/move").text
-    version = re.search(r'name="version" value="([^"]*)"', page)
-    picks = {n: v for v, n in re.findall(r'<option value="(\d+)"[^>]*>(\w+)', page)}
-    assert version
-    fields = {"from": "0", "to": picks[name], "amount": held, "version": version.group(1)}
-    assert h.web_post(f"{GOALS_PAGE}/move", fields).status_code == 303
+    assert move(h, FREE, name, held).status_code == 303
     return url
 
 
@@ -220,14 +214,38 @@ def test_a_refund_goes_into_a_goal_and_taking_it_back_never_leaves_it_below_zero
     ok(h)
 
 
-def test_a_payment_says_nothing_of_a_goals_pace(started: Harness) -> None:
+def test_a_goal_that_paid_does_not_take_it_all_back_at_the_next_sharing(started: Harness) -> None:
     h = started
-    url = added(h, "Laptop", "12tr", "2027-12-19")
-    web_answer(h, "done")
-    assert "Đang kịp ngày cần" in read(h)
-    spend(h, 100_000, "Mua sắm")
+    added(h, "Laptop", "12tr", "2027-06-19")
+    added(h, "Xe", "50tr")
+    move(h, FREE, "Laptop", "6tr")
+    h.clock.advance(days=20)  # January: five months left
+    h.web_login()
+    spend(h, 5_000_000, "Mua sắm")
     pay(h, tx_id(h), "Laptop")
-    assert "Đang kịp ngày cần" in read(h) and h.page(url).status_code == 200
+    assert goals(h)["Laptop"] == 1_000_000
+    assert "Cần 2.200.000đ mỗi tháng" in read(h)  # 11tr over five months
+    income(h, 40_000_000)
+    web_answer(h, "done")  # 2tr from the start and 4tr now
+    assert goals(h) == {"Laptop": 3_200_000, "Xe": 3_800_000, FREE: 4_000_000}
+    ok(h)
+
+
+def test_a_refund_into_a_late_goal_does_not_call_it_in_time(started: Harness) -> None:
+    h = started
+    added(h, "Laptop", "60tr", "2027-06-19")
+    web_answer(h, "done")
+    assert "Sẽ không kịp ngày cần" in read(h)
+    h.clock.advance(days=5)
+    message = h.bank(transferType="in", transferAmount=9_000_000, content="HOAN TIEN GIAY")
+    h.tap(message, "Đổi danh mục")
+    h.tap(message, "Hoàn tiền")
+    h.tap(message, "Mua sắm")
+    pay(h, tx_id(h), "Laptop")
+    income(h, 1_000_000)
+    web_answer(h, "done")
+    assert goals(h)["Laptop"] == 11_100_000  # it still needs money this month
+    assert "Sẽ không kịp ngày cần" in read(h) and "Đang kịp" not in read(h)
 
 
 # --- the choice when something else changes -------------------------------------------------------
@@ -294,16 +312,22 @@ def test_deleting_the_transaction_drops_the_payment(started: Harness) -> None:
 
 
 @pytest.mark.parametrize("other", [None, GIVING])
+@pytest.mark.parametrize("bank_first", [False, True])
 def test_the_bank_copy_of_a_typed_entry_takes_over_the_choice(
-    started: Harness, other: str | None
+    started: Harness, other: str | None, bank_first: bool
 ) -> None:
     h = started
     saved(h, "Laptop", "6tr")
     h.classifier.answer = "Mua sắm"
+    if bank_first:
+        h.bank(content="CUA HANG CHUOT", transferAmount=500_000)
+        copy = tx_id(h)
     typed = say(h, "mua chuot 500k")
-    pay(h, tx_id(h), "Laptop")
-    h.bank(content="CUA HANG CHUOT", transferAmount=500_000)
-    copy = max(tx_id(h), tx_id(h, 1))
+    entry = max(tx_id(h), tx_id(h, 1))
+    pay(h, entry, "Laptop")
+    if not bank_first:
+        h.bank(content="CUA HANG CHUOT", transferAmount=500_000)
+        copy = max(tx_id(h), tx_id(h, 1))
     if other:  # he chose for the copy itself
         pay(h, copy, other)
     h.tap(typed, "Xoá")
@@ -330,7 +354,6 @@ def test_an_ended_goal_leaves_the_payment_with_long_term(started: Harness) -> No
     url = saved(h, "Laptop", "6tr")
     spend(h, 5_000_000, "Mua sắm")
     tx, before = tx_id(h), left(h)
-    page = h.page(f"/tx/{tx}")
     pay(h, tx, "Laptop")
     key = options(h, tx)["Laptop"][0]
     assert h.web_post(url, {"action": "end"}).status_code == 303
@@ -341,7 +364,7 @@ def test_an_ended_goal_leaves_the_payment_with_long_term(started: Harness) -> No
     spend(h, 100_000, "Mua sắm")
     response = send(h, tx_id(h), key)  # a page from before it ended
     assert "Chọn một hũ hoặc mục tiêu" in text_of(h.client.get(response.headers["location"]).text)
-    assert page.status_code == 200 and left(h)[LONG_TERM] == 5_000_000
+    assert left(h)[LONG_TERM] == 5_000_000
     pay(h, tx, f"Theo danh mục: {PLAY}")
     assert goals(h) == {FREE: 10_000_000}
     ok(h)

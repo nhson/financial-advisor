@@ -1,8 +1,9 @@
 """F6: Mục tiêu, inside the Hũ Tiết kiệm dài hạn, for the web page Hũ and /muctieu.
 
 ``goal_moves`` is the only record of what a goal holds: the parts it got when money entered the
-jar (``share``) and what Son moved himself. Chưa gán is never stored: it is what the jar holds
-beyond the goals, so a correction of the jar lands there by itself.
+jar (``share``), what Son moved himself, and the transactions it pays for (``pay``). Chưa
+gán is never stored: it is what the jar holds beyond the goals, so a correction of the jar lands
+there by itself.
 """
 
 import sqlite3
@@ -391,7 +392,8 @@ def _active(conn: sqlite3.Connection, user_id: int) -> list[Goal]:
         (user_id,),
     ):
         day = datetime.fromisoformat(r["moved_at"]).astimezone(VIETNAM).date()
-        move = Move(day, int(r["amount_vnd"]), bool(r["shows_pace"]))
+        paid = r["pays_id"] is not None
+        move = Move(day, int(r["amount_vnd"]), bool(r["shows_pace"]), paid)
         goals[int(r["goal_id"])] = goals[int(r["goal_id"])].with_move(move)
     return list(goals.values())
 
