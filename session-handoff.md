@@ -2,16 +2,16 @@
 
 ## Current Objective
 
-- Goal: F6.5 Mục tiêu and `/muctieu`, feat-022, ticket #53
-- Current status: built, waiting for the merge; migration 11 (schema 10 to 11)
-- Branch: `feat/022-muc-tieu`
+- Goal: F6.2 percentages, category jars and moving money, feat-019, ticket #50
+- Current status: not started; Mục tiêu (#53) and the backup code (#62) are live at `cb80b68`, schema 11
+- Branch: none yet
 
 ## Next Steps
 
-1. After the merge: copy the live database (ask the owner first), then the owner redeploys `main` (#62 and #53 together); check the image tag, data and logs. The bot runs as before, Cài đặt says "Sao lưu: chưa bật"
-2. Then #50, #54, #55. Before a release with a migration, copy the live database by hand (ask the owner first)
+1. #50, then #54, #55. Before a release with a migration, copy the live database by hand (ask the owner first)
+2. Watch: the first confirmation or savings-book transfer shared between goals. Quỹ khẩn cấp has no proposal yet: the bank account shows no spending in October and November
 3. Last, moved there by the owner on 2026-12-28: set up the backups (`docs/backups.md`): key pair, R2 bucket, five settings, redeploy, check the first Sao lưu, one real restore on the Mac. Only then is feat-013 done and #61 closed
-4. Keep `/data/before-f6-4.db` on the server until the backups run; ask the owner before deleting it
+4. Keep `/data/before-f6-5.db` on the server until the backups run (`before-f6-4.db` is older); ask the owner before deleting either
 
 ## Open
 

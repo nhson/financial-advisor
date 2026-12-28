@@ -3,7 +3,7 @@
 ## Current State
 
 **Last Updated:** 2026-12-28
-**Active Feature:** feat-022 F6.5 (#53) built 2026-12-28, waiting for the merge; migration 11. feat-013 nightly backups (#61) merged (#62) 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Active Feature:** feat-019 F6.2 (#50) is next. feat-022 F6.5 (#53) is live at `cb80b68` (schema 11) since 2026-12-28. feat-013 nightly backups (#61) merged (#62) and live 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,8 +17,8 @@
 
 ### What's In Progress
 
-- [ ] feat-022 F6.5 built (2026-12-28): up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11
-- [ ] feat-013 merged (#62, 2026-12-28), not redeployed or set up; the setup is last in the queue. Built 2026-12-27: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
+- [x] feat-022 F6.5 merged (#64), live `cb80b68`; built 2026-12-28: up to five Mục tiêu in Tiết kiệm dài hạn, shared when money enters, moved by hand, late ones say when, Quỹ khẩn cấp offered, `/muctieu`; `goal_moves` is the only record; migration 11
+- [ ] feat-013 merged (#62, 2026-12-28), live but not set up; the setup is last in the queue. Built 2026-12-27: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
 - [x] feat-021 F6.4 merged (#59), live `26ec0a2`; built 2026-12-27: one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
 - [x] feat-020 F6.3 merged (#58), live `aa3005f`; built 2026-12-27: one message per Lương with Đã chuyển, Số khác, Bỏ qua lần này, also on the page Hũ; an investment that may repeat a confirmation is held and listed; migration 9
 - [x] feat-025 (2026-12-27): merged (#57) and live: the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
@@ -43,7 +43,7 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: merge #53 (Mục tiêu), then #50, #54, #55. Watch the first live investment question
+6. F6: #50, then #54, #55. Try Mục tiêu on the phone. Watch the first live investment question
 7. Last: set up the nightly backups (feat-013, `docs/backups.md`). Until then copy the live database by hand before a release with a migration, and a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
