@@ -1,0 +1,103 @@
+"""Mục tiêu arithmetic (F6.5): pure, no I/O. How money entering Tiết kiệm dài hạn is shared
+between the goals, and when each will be ready. What a goal holds is the sum of its moves."""
+
+import calendar
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+
+PACE_DAYS = 25  # one payday and the small amounts after it, never two paydays
+FAR = 1200  # months: later than this is no answer
+
+
+@dataclass(frozen=True)
+class Move:
+    """Money into a goal (out of it when negative)."""
+
+    day: date
+    amount: int  # 0: money was shared, and none was left for this goal
+    shared: bool  # by ``share``; else Son moved it himself
+
+
+@dataclass(frozen=True)
+class Goal:
+    id: int
+    name: str
+    target: int
+    due: date | None
+    moves: tuple[Move, ...] = ()  # oldest first
+
+    @property
+    def held(self) -> int:
+        return sum(m.amount for m in self.moves)
+
+    @property
+    def missing(self) -> int:
+        return max(0, self.target - self.held)
+
+    def with_move(self, move: Move) -> "Goal":
+        return replace(self, moves=(*self.moves, move))
+
+
+def share(amount: int, goals: Sequence[Goal], today: date) -> dict[int, int]:
+    """What each goal gets of ``amount``, by id: those with a date first, the nearest first, each
+    up to what it needs this month; then the others equally, never above a target. What is over
+    is Chưa gán."""
+    parts = {g.id: 0 for g in goals}
+    dated = [(g.due, g.id, g) for g in goals if g.due is not None]
+    for _, _, g in sorted(dated, key=lambda d: d[:2]):
+        parts[g.id] = min(amount, _needed(g, today))
+        amount -= parts[g.id]
+    open_goals = [g for g in goals if g.due is None and g.missing]
+    while amount and open_goals:
+        each, over = divmod(amount, len(open_goals))
+        for n, g in enumerate(open_goals):
+            part = min(each + (n < over), g.missing - parts[g.id])
+            parts[g.id] += part
+            amount -= part
+        open_goals = [g for g in open_goals if parts[g.id] < g.missing]
+    return parts
+
+
+def per_month(goal: Goal, today: date) -> int:
+    """What a goal with a date takes each month from this one on, to be ready in time. A date
+    this month, or one that has passed, takes everything now."""
+    assert goal.due is not None
+    before = sum(m.amount for m in goal.moves if m.day < today.replace(day=1))
+    months = (goal.due.year - today.year) * 12 + goal.due.month - today.month
+    return _up(max(0, goal.target - before), max(1, months))
+
+
+def expected(goal: Goal, today: date) -> date | None:
+    """About when it is full if money keeps coming as it does now; None when that is not known."""
+    last = next((n for n in range(len(goal.moves), 0, -1) if goal.moves[n - 1].shared), 0)
+    if not last or not goal.missing:
+        return None
+    then = replace(goal, moves=goal.moves[:last])
+    day = then.moves[-1].day
+    pace = sum(m.amount for m in then.moves if m.shared and m.day > day - timedelta(days=PACE_DAYS))
+    if goal.due is not None and not _needed(then, day):
+        pace = max(pace, per_month(then, day))  # it got all it needed, from whatever source
+    if not pace or (months := _up(goal.missing, pace)) > FAR:
+        return None
+    return _later(max(_later(day, 1), today), months - 1)
+
+
+def on_time(goal: Goal, today: date) -> bool:
+    ready = expected(goal, today)
+    return goal.due is not None and ready is not None and ready <= goal.due
+
+
+def _needed(goal: Goal, today: date) -> int:
+    """What a goal with a date still needs this month."""
+    got = sum(m.amount for m in goal.moves if m.day >= today.replace(day=1))
+    return min(goal.missing, max(0, per_month(goal, today) - got))
+
+
+def _up(amount: int, parts: int) -> int:
+    return -(-amount // parts)
+
+
+def _later(day: date, months: int) -> date:
+    years, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(years, month + 1, min(day.day, calendar.monthrange(years, month + 1)[1]))

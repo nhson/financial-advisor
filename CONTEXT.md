@@ -113,6 +113,10 @@ _Avoid_: đang chờ, treo
 Một việc cần để dành tiền trong hũ Tiết kiệm dài hạn, có tên, số tiền cần và có thể có ngày cần, ví dụ quỹ khẩn cấp, chuyến đi, laptop. Tối đa 5 mục tiêu cùng lúc. Hũ Tự do tài chính không có mục tiêu.
 _Avoid_: kế hoạch, goal
 
+**Chưa gán** *(not in a goal)*:
+Phần tiền trong hũ Tiết kiệm dài hạn chưa thuộc Mục tiêu nào: số có sẵn lúc bắt đầu, phần không mục tiêu nào cần, tiền của mục tiêu đã kết thúc. Mọi điều chỉnh của hũ rơi vào đây, nên có thể âm. Khác với Chưa chuyển, là tiền chưa vào hũ.
+_Avoid_: tiền thừa, còn dư
+
 ### Dữ liệu
 
 **Sao lưu** *(backup)*:

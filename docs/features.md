@@ -14,7 +14,7 @@ What the product does, grouped by area, with where each item stands today. Evide
 | F1 | AI money coach | ✅ all four slices live `40a1965` (checked over SSH 2026-12-25): question or Nhập tay, answers with checked amounts, every lookup and follow-ups, Sonnet picked in a blind comparison. Voice is P1 | feat-014 to feat-017, #38 |
 | F3 | Manual and receipt entry | 🟡 slice 1 (typed entries, +/- signs) live; photos later | feat-005, feat-006, #10 |
 | F4 | Budgets and alerts | 🟡 slice 1 (budgets, alerts, /chi) live at `78c8366`; slice 2 (daily/weekly Tóm tắt, /tomtat) live at `4775d0c` | feat-007, #16; feat-008, #19 |
-| F6 | Six jars (Hũ), savings goals and payday message | 🟡 grilled 2026-12-25 (`docs/system-design.md` 5.9, ADR 0005), seven tickets; F6.1 (jars with balances on the web and `/hu`) and F6.3 (payday message) live; F6.4 (where an investment belongs) live | feat-018 to feat-024, #48 |
+| F6 | Six jars (Hũ), savings goals and payday message | 🟡 grilled 2026-12-25 (`docs/system-design.md` 5.9, ADR 0005), seven tickets; F6.1 (jars with balances on the web and `/hu`) and F6.3 (payday message) live; F6.4 (where an investment belongs) live; F6.5 (Mục tiêu, `/muctieu`) built 2026-12-28, waiting for the merge | feat-018 to feat-024, #48 |
 | F7 | Deposit rates and gold | ⛔ | |
 | F8 | Tax helper | ⛔ | |
 | F9 | Scam check | ⛔ | |

@@ -218,8 +218,8 @@
       "dependencies": [
         "feat-020"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "2026-12-28: built; tests/test_goals.py (primary seam), tests/test_goal_math.py (domain tables), 121,590 random sequences, pages looked at in 390 light and 320 dark. Migration 11, tested from schema 10. Left: merge, copy of the live database, redeploy, live check."
     },
     {
       "id": "feat-023",

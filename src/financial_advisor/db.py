@@ -280,6 +280,30 @@ MIGRATIONS: list[str] = [
         open INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # 11 (feat-022, F6.5 Mục tiêu): the goals table of migration 1 was never used; it is made
+    # again without its saved amount, because what a goal holds is the sum of its goal_moves:
+    # its part of money that entered the jar (shared = 1, also when that was 0), or what Son
+    # moved. What the jar holds beyond the goals is Chưa gán, never stored. /xoadulieu deletes
+    # both tables.
+    """
+    DROP TABLE goals;
+    CREATE TABLE goals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name TEXT NOT NULL,
+        target_vnd INTEGER NOT NULL,
+        due_date TEXT,
+        ended INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE goal_moves (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        goal_id INTEGER NOT NULL REFERENCES goals(id),
+        moved_at TEXT NOT NULL,
+        amount_vnd INTEGER NOT NULL,
+        shared INTEGER NOT NULL
+    );
+    """,
 ]
 
 

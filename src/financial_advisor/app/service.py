@@ -19,6 +19,7 @@ from financial_advisor.app.backup import Backups, BackupSetup
 from financial_advisor.app.budgets import Budgets, Outbox
 from financial_advisor.app.categories import Categories, Category
 from financial_advisor.app.coach import Coach
+from financial_advisor.app.goals import Goals
 from financial_advisor.app.inbox import Inbox, Turn, Typed, wiped_since
 from financial_advisor.app.investments import Investments
 from financial_advisor.app.jars import Jars
@@ -83,6 +84,7 @@ ENTRY_HINT = (
 BUDGET_HINT = (
     "• /chi: chi tiêu tháng này theo danh mục.\n• /ngansach: xem và đặt ngân sách từng danh mục.\n"
     "• /hu: xem 6 hũ còn bao nhiêu.\n"
+    "• /muctieu: xem các mục tiêu tiết kiệm đã được bao nhiêu.\n"
     "• /tomtat: tóm tắt chi tiêu hàng ngày (mặc định 21:00) hoặc hàng tuần; đổi giờ hoặc tắt.\n"
     "• /web: mở ứng dụng web để xem tổng quan, giao dịch và gợi ý; /dangxuat: đăng xuất mọi "
     "thiết bị.\n"
@@ -309,6 +311,7 @@ class App:
             self.categories,
         )
         self.jars = Jars(db, clock, self._owner_id, self.categories)
+        self.goals = Goals(db, clock, self._owner_id, self.categories, self.jars)
         self.payday = Payday(
             db,
             outbox,
@@ -316,6 +319,7 @@ class App:
             self._owner_id,
             self.categories,
             self.jars,
+            self.goals,
             self._edit_quietly,
         )
         self.investments = Investments(
@@ -325,6 +329,7 @@ class App:
             self._owner_id,
             self.categories,
             self.jars,
+            self.goals,
             self._edit_quietly,
         )
         self.limits = Limits(db, clock, config.llm_monthly_limit_vnd)
@@ -494,7 +499,9 @@ class App:
         elif command == "/ngansach":
             self.budgets.command_ngansach(args)
         elif command == "/hu":
-            self._send_jars()
+            self._send_with_jars_page(self.jars.text())
+        elif command == "/muctieu":
+            self._send_with_jars_page(self.goals.text())
         elif command == "/tomtat":
             self.summaries.command_tomtat()
         elif command == "/web":
@@ -949,6 +956,7 @@ class App:
                 "jar_starts",
                 "jar_answers",
                 "paydays",  # before suggestions, which it points at
+                "goal_moves",  # before goals, which it points at
                 "goals",
                 "messages",
                 "interactions",
@@ -1250,9 +1258,9 @@ class App:
         url = f"{self.config.web_base_url}/login?t={self.web.new_link_token()}"
         return Button(label, "", url=url + (f"&to={quote(page, safe='')}" if page else ""))
 
-    def _send_jars(self) -> None:
-        """/hu."""
-        text, button = self.jars.text(), self._web_button("Mở trang Hũ", JARS_PAGE)
+    def _send_with_jars_page(self, text: str) -> None:
+        """/hu and /muctieu: both are on the page Hũ."""
+        button = self._web_button("Mở trang Hũ", JARS_PAGE)
         if button is not None:
             text += f"\n{LINK_NOTE}"
         self.messenger.send_message(

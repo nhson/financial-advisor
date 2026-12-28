@@ -1,0 +1,34 @@
+{% extends "sub.html" %}
+{% block heading %}{{ goal.name if goal else "Thêm mục tiêu" }}{% endblock %}
+{% block content %}
+{% if errors[''] %}<p class="note" role="alert">{{ errors[''] }}</p>{% endif %}
+{% if goal %}<p class="hint num">Đang có {{ goal.held|vnd }}. {{ goal.status }}</p>{% endif %}
+<form method="post" action="{{ action }}" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<div class="field"{% if errors.name %} data-error{% endif %}>
+<label for="name">Tên</label>
+<input id="name" name="name" value="{{ typed.name }}" placeholder="Laptop" maxlength="{{ limit }}" autocomplete="off" required{% if errors.name %} aria-invalid="true" aria-describedby="name-err"{% endif %}>
+{% if errors.name %}<p class="err" id="name-err">{{ errors.name }}</p>{% endif %}
+</div>
+<div class="field"{% if errors.target %} data-error{% endif %}>
+<label for="target">Số tiền cần</label>
+<input id="target" name="target" value="{{ typed.target }}" placeholder="Ví dụ 20tr" autocomplete="off" required{% if errors.target %} aria-invalid="true" aria-describedby="target-err"{% endif %}>
+{% if errors.target %}<p class="err" id="target-err">{{ errors.target }}</p>{% endif %}
+{% if basis %}<p class="hint">{{ 'Gợi ý bằng ' if typed.target else 'Chưa gợi ý được số tiền vì ' }}{{ basis }}. Bạn sửa được.</p>{% endif %}
+</div>
+<div class="field"{% if errors.due %} data-error{% endif %}>
+<label for="due">Cần trước ngày (không bắt buộc)</label>
+<input id="due" name="due" type="date" value="{{ typed.due }}"{% if not goal %} min="{{ today }}"{% endif %}{% if errors.due %} aria-invalid="true" aria-describedby="due-err"{% endif %}>
+{% if errors.due %}<p class="err" id="due-err">{{ errors.due }}</p>{% endif %}
+<p class="hint">Mục tiêu có ngày được chia tiền trước, ngày gần nhất trước tiên.</p>
+</div>
+<button class="btn btn-main" type="submit" name="action" value="save">Lưu</button>
+</form>
+{% if goal %}
+<form method="post" action="{{ action }}" class="card">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+<p class="hint">Kết thúc khi đã dùng tiền hoặc không cần nữa. {% if goal.held %}{{ goal.held|vnd }} đang có về lại Chưa gán.{% endif %}</p>
+<button class="btn btn-soft" name="action" value="end">Kết thúc mục tiêu</button>
+</form>
+{% endif %}
+{% endblock %}

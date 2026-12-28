@@ -19,6 +19,8 @@ import pytest
 from pyrage import x25519
 from support import FakeMessenger, Harness, make_harness, old_database
 
+from financial_advisor import db as storage
+from financial_advisor.app import backup
 from financial_advisor.app.backup import BackupSetup
 from financial_advisor.backup_check import check_backup
 from financial_advisor.domain.ledger import BankTransaction
@@ -531,14 +533,12 @@ def test_a_pending_erase_comes_before_the_backup(b: Backed, tmp_path: Path) -> N
     b.store.down = True
     b.wipe()
     b.store.down = False
-    with sqlite3.connect(tmp_path / "app.db") as conn:  # as if this version had one change more
-        conn.execute("DELETE FROM schema_version WHERE version = 10")
-        conn.execute("DROP TABLE investment_questions")
-        conn.execute("ALTER TABLE transactions DROP COLUMN place")
-        conn.execute("ALTER TABLE transactions DROP COLUMN placed_at")
-    conn.close()
     first = b.store.backups()
-    make_harness(tmp_path, setup_with(b.store, b.key), b.h.clock)
+    with pytest.MonkeyPatch.context() as patch:  # a new version, with one change more
+        more = [*storage.MIGRATIONS, "CREATE TABLE added (id INTEGER PRIMARY KEY);"]
+        patch.setattr(storage, "MIGRATIONS", more)
+        patch.setattr(backup, "MIGRATIONS", more)
+        make_harness(tmp_path, setup_with(b.store, b.key), b.h.clock)
     (only,) = b.store.backups()
     assert only not in first
 
@@ -561,7 +561,8 @@ def test_the_check_command_describes_a_file_without_showing_money(
     before = plain.read_bytes()
     ok, text = check_backup(plain)
     assert ok
-    assert "2026-12-19 10:00" in text and "transactions: 1" in text and "schema 10" in text
+    assert "2026-12-19 10:00" in text and "transactions: 1" in text
+    assert f"schema {len(storage.MIGRATIONS)}" in text
     assert "HIGHLANDS" not in text and "45" not in text and "0123456789" not in text
     assert plain.read_bytes() == before
 

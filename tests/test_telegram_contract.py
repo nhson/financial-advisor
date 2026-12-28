@@ -28,6 +28,7 @@ def test_set_commands_registers_the_menu() -> None:
         "chi",
         "ngansach",
         "hu",
+        "muctieu",
         "tomtat",
         "web",
         "dangxuat",

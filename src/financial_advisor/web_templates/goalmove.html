@@ -1,0 +1,25 @@
+{% extends "sub.html" %}
+{% block heading %}Chuyển tiền giữa các mục tiêu{% endblock %}
+{% block content %}
+{% if errors[''] %}<p class="note" role="alert">{{ errors[''] }}</p>{% endif %}
+<p class="hint">Chỉ đổi cách bot chia tiền trong hũ Tiết kiệm dài hạn, không chuyển tiền ở ngân hàng.</p>
+<form method="post" action="/jars/goals/move" class="card" style="gap:16px" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="version" value="{{ version }}">
+{% for key, label in (('from', 'Lấy từ'), ('to', 'Chuyển sang')) %}
+<div class="field"{% if errors[key] %} data-error{% endif %}>
+<label for="{{ key }}">{{ label }}</label>
+<select id="{{ key }}" name="{{ key }}"{% if errors[key] %} aria-invalid="true" aria-describedby="{{ key }}-err"{% endif %}>
+{% for id, name, held in places %}<option value="{{ id }}"{% if typed[key] == id|string or (not typed[key] and key == 'to' and loop.index == 2) %} selected{% endif %}>{{ name }} ({{ held|balance }})</option>
+{% endfor %}
+</select>
+{% if errors[key] %}<p class="err" id="{{ key }}-err">{{ errors[key] }}</p>{% endif %}
+</div>
+{% endfor %}
+<div class="field"{% if errors.amount %} data-error{% endif %}>
+<label for="amount">Số tiền</label>
+<input id="amount" name="amount" value="{{ typed.amount }}" placeholder="Ví dụ 2tr" autocomplete="off" required{% if errors.amount %} aria-invalid="true" aria-describedby="amount-err"{% endif %}>
+{% if errors.amount %}<p class="err" id="amount-err">{{ errors.amount }}</p>{% endif %}
+</div>
+<button class="btn btn-main" type="submit">Chuyển</button>
+</form>
+{% endblock %}

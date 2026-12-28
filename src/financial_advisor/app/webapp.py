@@ -22,6 +22,8 @@ from starlette.routing import Route
 
 from financial_advisor.app import webread
 from financial_advisor.app.categories import NAME_LIMIT, Categories, Category, Refused
+from financial_advisor.app.goals import EMERGENCY, FREE, FREE_ID, Wrong
+from financial_advisor.app.goals import NAME_LIMIT as GOAL_NAME_LIMIT
 from financial_advisor.app.investments import GONE_TEXT, offered
 from financial_advisor.app.jars import NO_SALARY, NOT_THE_BANK, Start
 from financial_advisor.app.payday import NotTaken, refusal
@@ -57,6 +59,8 @@ CATEGORIES = "/settings/categories"
 SUMMARY = "/settings/summary"
 EXPORT = "/settings/export.csv"
 WIPE = "/settings/delete"
+GOALS = f"{JARS_PAGE}/goals"
+NO_GOAL = "Không tìm thấy mục tiêu"
 DELETE_ASKED = "Đã gửi. Mở Telegram và gõ XOÁ trong 5 phút tới."
 DELETE_NOT_ASKED = "Chưa gửi được tin tới Telegram nên chưa có gì bị xoá. Thử lại sau nhé."
 SUMMARY_KINDS = {"daily": "Hàng ngày", "weekly": "Hàng tuần (Chủ nhật)", "off": "Tắt"}
@@ -520,11 +524,14 @@ def web_routes(app: App) -> list[Route]:
         flash: str | None = None,
     ) -> Response:
         """The six jars, or before the start the form that starts them."""
-        view = app.jars.view()
+        goals = app.goals.view()
+        view = goals.jars if goals else None
         return _html(
             "jars.html",
             status=400 if errors else 200,
             view=view,
+            goals=goals,
+            here=_jars_at(back),
             salary=app.jars.latest_salary() if view is None else None,
             offered=offered,
             no_salary=NO_SALARY,
@@ -538,7 +545,7 @@ def web_routes(app: App) -> list[Route]:
 
     def start_jars(request: Request, form: dict[str, str], session: Session) -> Response:
         back = _back(form.get("back"), "/")
-        here = JARS_PAGE if back == "/" else f"{JARS_PAGE}?back={quote(back, safe='')}"
+        here = _jars_at(back)
         if "answer" in form:
             return answer_payday(form, back, here, session)
         if "place" in form:
@@ -565,7 +572,7 @@ def web_routes(app: App) -> list[Route]:
         if done is None:
             return _redirect(here, GONE_TEXT)
         app.log_web_edit()
-        return _redirect(here, done)
+        return _redirect(here, done.splitlines()[0])
 
     def answer_payday(form: dict[str, str], back: str, here: str, session: Session) -> Response:
         """Đã chuyển, Số khác or Bỏ qua lần này, about the amounts the page showed."""
@@ -583,7 +590,116 @@ def web_routes(app: App) -> list[Route]:
         if isinstance(done, NotTaken):
             return _redirect(here, refusal(done))
         app.log_web_edit()
-        return _redirect(here, done)
+        return _redirect(here, done.splitlines()[0])  # the page itself shows the Mục tiêu
+
+    # --- F6: Mục tiêu -------------------------------------------------------------------------
+    def goal_form(
+        goal_id: int | None,
+        back: str,
+        session: Session,
+        typed: dict[str, str],
+        errors: dict[str, str] | None = None,
+        basis: str | None = None,
+    ) -> Response:
+        """The form to add a goal (``goal_id`` None) or change one."""
+        return _html(
+            "goal.html",
+            status=400 if errors else 200,
+            goal=None if goal_id is None else app.goals.goal(goal_id),
+            action=f"{GOALS}/{'new' if goal_id is None else goal_id}",
+            typed=typed,
+            errors=errors or {},
+            basis=basis,
+            limit=GOAL_NAME_LIMIT,
+            today=app.clock().astimezone(VIETNAM).date().isoformat(),
+            back=back,
+            csrf=session.csrf,
+        )
+
+    def new_goal_page(request: Request, session: Session) -> Response:
+        back = _back(request.query_params.get("back"), JARS_PAGE)
+        view = app.goals.view()
+        if view is None:
+            return _redirect(JARS_PAGE)
+        typed: dict[str, str] = {}
+        offer = view.emergency if "emergency" in request.query_params else None
+        if offer is not None:
+            typed = {"name": EMERGENCY, "target": _typed_amount(offer.target)}
+        return goal_form(None, back, session, typed, basis=offer.basis if offer else None)
+
+    def goal_page(request: Request, session: Session) -> Response:
+        back = _back(request.query_params.get("back"), JARS_PAGE)
+        goal = app.goals.goal(int(request.path_params["goal_id"]))
+        if goal is None:
+            return _html("notfound.html", status=404, back=back, message=NO_GOAL)
+        due = goal.due.isoformat() if goal.due else ""
+        typed = {"name": goal.name, "target": _typed_amount(goal.target), "due": due}
+        return goal_form(goal.id, back, session, typed)
+
+    def save_goal(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), JARS_PAGE)
+        goal_id: int | None = request.path_params.get("goal_id")
+        if goal_id is not None and app.goals.goal(goal_id) is None:
+            if form.get("action") == "end":  # a second tap: what Son wanted has happened
+                return _redirect(back)
+            return _html("notfound.html", status=404, back=back, message=NO_GOAL)
+        if goal_id is not None and form.get("action") == "end":
+            app.log_web_edit()
+            return _redirect(back, app.goals.end(goal_id))
+        typed = {name: form.get(name, "").strip() for name in ("name", "target", "due")}
+        errors = {}
+        target = read_amount(typed["target"])
+        if not target:
+            errors["target"] = UNREADABLE_AMOUNT
+        due = None
+        try:
+            due = date.fromisoformat(typed["due"]) if typed["due"] else None
+        except ValueError:
+            errors["due"] = "Chọn một ngày."
+        if errors or not target:
+            return goal_form(goal_id, back, session, typed, errors)
+        done = app.goals.save(goal_id, typed["name"], target, due)
+        if isinstance(done, Wrong):
+            return goal_form(goal_id, back, session, typed, {done.field: done.text})
+        app.log_web_edit()
+        return _redirect(back, done)
+
+    def move_form(
+        back: str,
+        session: Session,
+        typed: dict[str, str],
+        errors: dict[str, str] | None = None,
+    ) -> Response:
+        view = app.goals.view()
+        if view is None or not view.goals:  # nothing to move between
+            return _redirect(JARS_PAGE)
+        places = [(FREE_ID, FREE, view.free), *((g.id, g.name, g.held) for g in view.goals)]
+        return _html(
+            "goalmove.html",
+            status=400 if errors else 200,
+            places=places,
+            version=view.version,
+            typed=typed,
+            errors=errors or {},
+            back=back,
+            csrf=session.csrf,
+        )
+
+    def move_page(request: Request, session: Session) -> Response:
+        return move_form(_back(request.query_params.get("back"), JARS_PAGE), session, {})
+
+    def move_money(request: Request, form: dict[str, str], session: Session) -> Response:
+        back = _back(form.get("back"), JARS_PAGE)
+        typed = {name: form.get(name, "").strip() for name in ("from", "to", "amount")}
+        amount = read_amount(typed["amount"])
+        if amount is None:
+            return move_form(back, session, typed, {"amount": UNREADABLE_AMOUNT})
+        source, to = (int(v) if v.isdecimal() else -1 for v in (typed["from"], typed["to"]))
+        done = app.goals.move(form.get("version", ""), source, to, amount)
+        if isinstance(done, Wrong):
+            return move_form(back, session, typed, {done.field: done.text})
+        app.log_web_edit()
+        return _redirect(back, done)
 
     # --- S4: Danh mục -------------------------------------------------------------------------
     def categories_page(request: Request, session: Session) -> Response:
@@ -730,6 +846,12 @@ def web_routes(app: App) -> list[Route]:
         Route(f"{CATEGORIES}/{{category_id:int}}", poster(change_category), methods=["POST"]),
         Route(JARS_PAGE, getter(jars_page), methods=["GET"]),
         Route(JARS_PAGE, poster(start_jars), methods=["POST"]),
+        Route(f"{GOALS}/new", getter(new_goal_page), methods=["GET"]),
+        Route(f"{GOALS}/new", poster(save_goal), methods=["POST"]),
+        Route(f"{GOALS}/move", getter(move_page), methods=["GET"]),
+        Route(f"{GOALS}/move", poster(move_money), methods=["POST"]),
+        Route(f"{GOALS}/{{goal_id:int}}", getter(goal_page), methods=["GET"]),
+        Route(f"{GOALS}/{{goal_id:int}}", poster(save_goal), methods=["POST"]),
         Route(EXPORT, getter(export), methods=["GET"]),
         Route(WIPE, getter(wipe_page), methods=["GET"]),
         Route(WIPE, poster(ask_wipe), methods=["POST"]),
@@ -829,6 +951,16 @@ def _back(value: str | None, default: str = "/?tab=tx") -> str:
     ):
         return value
     return default
+
+
+def _jars_at(back: str) -> str:
+    """The page Hũ, remembering where it was opened from."""
+    return JARS_PAGE if back == "/" else f"{JARS_PAGE}?back={quote(back, safe='')}"
+
+
+def _typed_amount(amount: int) -> str:
+    """As Son could have typed it into a field; "" for nothing."""
+    return format_vnd(amount).removesuffix("đ") if amount else ""
 
 
 def _shown_number(text: str) -> int:
