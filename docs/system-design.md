@@ -223,7 +223,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28); changing percentages, category jars and moving money (#50, live 2026-12-28); Trả từ hũ khác (#54). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28); changing percentages, category jars and moving money (#50, live 2026-12-28); Trả từ hũ khác (#54, live 2026-12-28). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
