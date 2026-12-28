@@ -238,8 +238,8 @@
       "dependencies": [
         "feat-022"
       ],
-      "status": "in-progress",
-      "evidence": "2026-12-28: built, 1,120 tests and all ./init.sh checks green; tests/test_coach_jars.py (primary seam) and tests/test_openrouter_contract.py. No migration."
+      "status": "done",
+      "evidence": "2026-12-28: built, 1,120 tests and all ./init.sh checks green; tests/test_coach_jars.py (primary seam) and tests/test_openrouter_contract.py. No migration. 8 sample questions to the real models on made-up data: all right (4,400đ). Merged (#72), live `5e2356e`, checked over SSH."
     },
     {
       "id": "feat-025",
