@@ -333,6 +333,15 @@ MIGRATIONS: list[str] = [
         amount_vnd INTEGER NOT NULL
     );
     """,
+    # 13 (feat-023, F6.6 Trả từ hũ khác): the jar Son chose to pay for a transaction (NULL: the
+    # one of its Danh mục); it goes with a deleted transaction. When a goal pays, paid_jar is
+    # long_term and one goal_moves row carries the whole amount, with pays_id: the transaction it
+    # pays for, whose deletion takes it back. (transaction_id is for money coming in.)
+    """
+    ALTER TABLE transactions ADD COLUMN paid_jar TEXT;
+    ALTER TABLE goal_moves
+        ADD COLUMN pays_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE;
+    """,
 ]
 
 

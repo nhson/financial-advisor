@@ -348,6 +348,7 @@ def web_routes(app: App) -> list[Route]:
             flash=flash, categories=app.categories.names(), dup=app.possible_duplicate(tx_id)
         )
         values["looks"] = Looks(app.categories)
+        values["sources"] = app.paid_from.sources(tx_id)
         return _shown_once(_html("detail.html", **values), flash)
 
     async def delete_page(request: Request) -> Response:
@@ -389,6 +390,13 @@ def web_routes(app: App) -> list[Route]:
                 return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}")
             app.log_web_edit()
             return _redirect(back, gone)
+        if action == "pay":
+            paid = app.paid_from.choose(tx_id, form.get("from", ""))
+            if isinstance(paid, Wrong):
+                return _redirect(f"/tx/{tx_id}?back={quote(back, safe='')}", paid.text)
+            if paid:
+                app.log_web_edit()
+            return _redirect(back, paid)
         try:
             change = TxChange(action)
         except ValueError:

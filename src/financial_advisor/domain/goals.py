@@ -36,7 +36,10 @@ class Goal:
         return max(0, self.target - self.held)
 
     def with_move(self, move: Move) -> "Goal":
-        return replace(self, moves=(*self.moves, move))
+        """Never below zero: what the goal does not hold, Chưa gán pays."""
+        return replace(
+            self, moves=(*self.moves, replace(move, amount=max(move.amount, -self.held)))
+        )
 
 
 def share(amount: int, goals: Sequence[Goal], today: date) -> dict[int, int]:

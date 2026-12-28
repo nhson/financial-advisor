@@ -345,7 +345,8 @@ def _events(
                     )
                 )
             else:
-                events.append(Spent(at, jar, item.amount))
+                paid = rows[item.id]["paid_jar"]  # Trả từ hũ khác
+                events.append(Spent(at, Jar(paid) if paid else jar, item.amount))
     return events
 
 

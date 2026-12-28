@@ -76,6 +76,25 @@
 </form>
 {% endif %}
 
+{% if sources %}
+<form method="post" action="/tx/{{ tx.id }}" class="card">
+<h2>{{ 'Hoàn về hũ khác' if sources.refund else 'Trả từ hũ khác' }}</h2>
+<p class="hint">Danh mục và ngân sách giữ nguyên, chỉ số trong hũ thay đổi.</p>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="pay">
+<div class="field">
+<label for="from">{{ 'Hoàn về' if sources.refund else 'Trả từ' }}</label>
+<select id="from" name="from">
+<option value=""{% if not sources.chosen %} selected{% endif %}>Theo danh mục: {{ sources.own }}</option>
+{% for title, group in (('Hũ', sources.jars), ('Mục tiêu', sources.goals)) if group %}<optgroup label="{{ title }}">
+{% for s in group %}<option value="{{ s.key }}"{% if s.key == sources.chosen %} selected{% endif %}>{{ s.name }} ({{ s.held|balance }})</option>
+{% endfor %}</optgroup>
+{% endfor %}
+</select>
+</div>
+<button class="btn btn-soft" type="submit">Lưu</button>
+</form>
+{% endif %}
+
 {% if tx.manual %}
 <a class="btn btn-soft" href="/tx/{{ tx.id }}/xoa?back={{ back|urlq }}" style="display:flex;align-items:center;justify-content:center;color:var(--bad)">Xoá</a>
 {% else %}
