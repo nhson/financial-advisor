@@ -140,7 +140,7 @@ flowchart LR
 
 Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu with every limit (#40), every lookup and follow-ups (#41), style and model (#42). Spec #38, tickets #39 to #42. [ADR 0004](adr/0004-so-lieu-trong-cau-tra-loi-cua-coach.md) covers how amounts are kept correct.
 
-- **Scope of the first slice:** text questions on Telegram about Chi tiêu, Thu nhập, Ngân sách and Giao dịch, for any period with data. Goals, gold, deposit rates, tax and voice come with their own features; until then the coach says it cannot do that yet. Look only: for a change it points to the command or web page. Not on the web.
+- **Scope of the first slice:** text questions on Telegram about Chi tiêu, Thu nhập, Ngân sách and Giao dịch, for any period with data. Hũ and Mục tiêu came with F6.7 (#55). Gold, deposit rates, tax and voice come with their own features; until then the coach says it cannot do that yet. Look only: for a change it points to the command or web page. Not on the web.
 - **Question or Nhập tay:** clear entries are saved at once, as now. A message with a number that also looks like a question ("?", "bao nhiêu", "có nên", "không", "chưa", "tháng 11", "top 5") or a request to the bot ("đặt ngân sách cà phê 300k giúp mình", "xoá cafe 45k", "tìm các khoản trên 500k") goes to Haiku, which decides. Unsure: two buttons, Ghi khoản này and Trả lời câu hỏi, and nothing is saved until the tap. Text without a number that is not a pending answer goes to the coach. Signs are read without accents too; "chua" alone counts only in a text without any accents ("sữa chua"). Held texts work once and expire after 24 hours.
 - **Each Telegram update once** (`app/inbox.py`): an update counts as handled only after its handling succeeded, so a failure or a crash gets another turn; a repeat of one still in hand gets 503, so Telegram keeps it. A Nhập tay stores its `update_id`: the retry sends only what is missing and never saves again. Entries are dated by Telegram's send time. What was read before an /xoadulieu is not saved after it.
 - **Flow:** accept the update at once and answer in the background. Show "đang nhập…", then one complete message. Aim: under 10 seconds; hard stop at 30.
@@ -152,10 +152,12 @@ Grilled 2026-12-24. Built: question or Nhập tay (#39), answers about Chi tiêu
 | Thu nhập | income and Lương for a period, Chi tiêu of the same time and what is left (netted as on the web) |
 | Ngân sách | this month's limits, spent, left, and left per day |
 | Giao dịch | filtered by category, memo words, amount or date; at most 20, digits masked |
+| Hũ | the six jars, or one: what is left, percentage, categories, Chưa chuyển, investments not counted yet; with a planned amount, what each would have left |
+| Mục tiêu | each goal: held, target, missing, date, in time or the expected month; Chưa gán; the proposed Quỹ khẩn cấp |
 
 - **Not included:** the bank balance, which the bank does not always send.
 - **Amounts:** the app does all arithmetic. Before sending, every amount in the answer must match a lookup result (rounding allowed) or the question. Otherwise one retry, then the plain figures without AI wording. Only a correct rounding to the nearest passes (1.350.000đ is "1,4 triệu"); an amount in words ("hai triệu") cannot be checked and never passes (`domain/amounts.py`). Only amounts the app computed count: a number inside a memo or a Danh mục name may be quoted word for word, never used as a figure.
-- **Planned amounts:** Ngân sách and Thu nhập take the amount Son is considering and the app works out what is left. It must be an amount from his question or an earlier question in the chat; the coach never works one out.
+- **Planned amounts:** Ngân sách, Thu nhập and Hũ take the amount Son is considering and the app works out what is left. It must be an amount from his question or an earlier question in the chat; the coach never works one out.
 - **Advice:** "có nên mua…?" gets the effect on this month from Son's own numbers and a view on affordability; the decision stays with Son. Investing: concepts only, with the note "chỉ để học hỏi, không phải tư vấn đầu tư"; never names a stock, fund or coin to buy.
 - **Style:** "mình" and "bạn"; 2 to 5 sentences or a small list; rounded amounts (2,3 triệu) unless exact ones are asked for; a financial term is explained the first time; no scolding; says when there is little data.
 - **Unrelated questions:** a one-line refusal with two example money questions. General money questions ("quỹ khẩn cấp là gì?") are answered.
@@ -223,7 +225,7 @@ Grilled 2026-12-22.
 
 ### 5.9 Hũ, Mục tiêu and payday (F6)
 
-Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28); changing percentages, category jars and moving money (#50, live 2026-12-28); Trả từ hũ khác (#54, live 2026-12-28). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
+Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on the web and `/hu` (#49); the payday message and its answers (#51); the question about investments and savings books (#52, live 2026-12-27); Mục tiêu and `/muctieu` (#53, live 2026-12-28); changing percentages, category jars and moving money (#50, live 2026-12-28); Trả từ hũ khác (#54, live 2026-12-28); the coach's lookups (#55). [ADR 0005](adr/0005-hu-la-con-so-tinh-tu-giao-dich.md) covers why a jar is a computed number and not a bank balance.
 
 | Hũ | Default | Categories that spend from it |
 | --- | --- | --- |
@@ -261,6 +263,7 @@ Grilled 2026-12-25. Spec #48, tickets #49 to #55. Built: jars with balances on t
   - *A Danh mục:* the page works out the balances with and without the change and shows those that differ; the confirmation carries what was shown, and if the amounts have changed since, nothing is saved and the new ones are shown. Đầu tư/Tiết kiệm has no such page. Quỹ khẩn cấp counts the Danh mục that use Thiết yếu now.
   - *Moving money:* at most what the source holds, and from Tiết kiệm dài hạn at most Chưa gán. Into Tiết kiệm dài hạn it is shared between the goals like other money. It says nothing of how fast a goal fills, so it never makes one late. Chưa chuyển does not change. A form sent twice moves once.
 - **Where:** a web page Hũ (balances, percentages, categories, goals); `/hu` and `/muctieu` on Telegram, both with a link to the web. No low-jar alerts: Cảnh báo ngân sách stays. The coach reads jars and goals through new lookups and changes nothing (ADR 0004).
+- **Implementation (feat-024):** two more lookups in `app/lookups.py`, from `Jars.view` and `Goals.view`, so the same figures as the page. Before the start they return what `/hu` says about starting. A goal without a date has no expected month, on the page or from the coach. No migration.
 - **`/xoadulieu`** deletes goals, confirmations, opening amounts and the start, and returns percentages and category jars to the defaults.
 - **Slices:** (1) jars on the web and `/hu`; (2) payday message, its buttons and the double-count question; (3) Mục tiêu, `/muctieu` and Trả từ hũ khác; (4) coach lookups. Slice 1 needs a migration.
 

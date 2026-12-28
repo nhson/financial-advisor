@@ -22,7 +22,7 @@ from financial_advisor.adapters.openrouter import (
     OpenRouterEntryParser,
     OpenRouterMessageReader,
 )
-from financial_advisor.app.lookups import BUDGET, COMPARE, INCOME, TRANSACTIONS
+from financial_advisor.app.lookups import BUDGET, COMPARE, GOALS, INCOME, JARS, TRANSACTIONS
 from financial_advisor.app.lookups import SPENDING as SPENDING_LOOKUP
 from financial_advisor.ports import (
     ChatLine,
@@ -538,7 +538,7 @@ def test_the_real_lookups_fit_what_claude_accepts() -> None:
     """Structured outputs on Claude 5.5 (docs read 2026-12-24): at most 16 fields with a union
     type, every object closed with every field required, no keywords beyond these."""
     h = Harness(ok(WANTS_LOOKUP))
-    real = (SPENDING_LOOKUP, COMPARE, INCOME, BUDGET, TRANSACTIONS)
+    real = (SPENDING_LOOKUP, COMPARE, INCOME, BUDGET, TRANSACTIONS, JARS, GOALS)
     h.coach().next_step(replace(QUESTION, lookups=real), 20)
     unions = 0
 
@@ -559,3 +559,22 @@ def test_the_real_lookups_fit_what_claude_accepts() -> None:
 
     walk(h.sent()["response_format"]["json_schema"]["schema"])
     assert unions <= 4
+
+
+def test_coach_can_ask_for_the_jars_and_the_goals() -> None:
+    wanted = (LookupRequest("hu", {"jar": "", "planned": 0}), LookupRequest("muc_tieu", {}))
+    asked = [{"name": w.name, "args": w.args} for w in wanted]
+    h = Harness(ok(json.dumps({"lookups": asked, "answer": None})))
+    request = replace(QUESTION, lookups=(JARS, GOALS))
+    assert h.coach().next_step(request, 20) == CoachStep(lookups=wanted)
+
+    schema = h.sent()["response_format"]["json_schema"]["schema"]
+    kinds = schema["properties"]["lookups"]["items"]["anyOf"]
+    assert [k["properties"]["name"]["enum"] for k in kinds] == [["hu"], ["muc_tieu"]]
+    assert kinds[0]["properties"]["args"]["required"] == ["jar", "planned"]
+    assert kinds[1]["properties"]["args"]["properties"] == {}
+    system = h.sent()["messages"][0]["content"]
+    assert JARS.description in system and GOALS.description in system
+    assert "không bao giờ gọi là số dư" in system and "trang Hũ, mở bằng /hu" in system
+    cannot = next(part for part in system.split(".") if "chưa làm được" in part)
+    assert "Mục tiêu" not in cannot and "số dư ngân hàng" in cannot

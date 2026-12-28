@@ -93,7 +93,7 @@ BUDGET_HINT = (
 )
 QUESTION_HINT = (
     '• Hỏi về tiền của bạn bằng lời, ví dụ "tháng này tiêu bao nhiêu?", "còn bao nhiêu ngân sách '
-    'ăn uống?".\n'
+    'ăn uống?", "hũ Hưởng thụ còn bao nhiêu?".\n'
 )
 RETYPE_TEXTS = {
     "zero": "Số tiền phải lớn hơn 0. Gõ lại giúp mình, ví dụ 'cafe 45k'.",
@@ -348,6 +348,8 @@ class App:
             self.budgets,
             coach_model,
             self.limits,
+            self.jars,
+            self.goals,
         )
         self.web = WebSessions(db, clock, self._owner_id)
         self.summaries = Summaries(

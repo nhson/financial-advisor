@@ -152,7 +152,7 @@ class Goals:
         """/muctieu."""
         view = self.view()
         if view is None:
-            return self.jars.text()  # how to start
+            return self.jars.how_to_start()
         jar = f"hũ {JAR_LABELS[Jar.LONG_TERM]}"
         held = format_balance(view.jars.left(Jar.LONG_TERM))
         if view.goals:
