@@ -1,5 +1,6 @@
 """Mục tiêu arithmetic (F6.5): pure, no I/O. How money entering Tiết kiệm dài hạn is shared
-between the goals, and when each will be ready. What a goal holds is the sum of its moves."""
+between the goals, and when each will be ready. What a goal holds is its moves added up in
+order, stopping at zero."""
 
 import calendar
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ class Move:
     day: date
     amount: int  # 0: money was shared, and none was left for this goal
     shared: bool  # money that came in, for its present target and date; else no sign of pace
+    paid: bool = False  # for a transaction, or a Hoàn tiền: no part of what this month brought
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,10 @@ class Goal:
         return max(0, self.target - self.held)
 
     def with_move(self, move: Move) -> "Goal":
-        return replace(self, moves=(*self.moves, move))
+        """Never below zero: what the goal does not hold, Chưa gán pays."""
+        return replace(
+            self, moves=(*self.moves, replace(move, amount=max(move.amount, -self.held)))
+        )
 
 
 def share(amount: int, goals: Sequence[Goal], today: date) -> dict[int, int]:
@@ -61,9 +66,10 @@ def share(amount: int, goals: Sequence[Goal], today: date) -> dict[int, int]:
 
 def per_month(goal: Goal, today: date) -> int:
     """What a goal with a date takes each month from this one on, to be ready in time. A date
-    this month, or one that has passed, takes everything now."""
+    this month, or one that has passed, takes everything now. What it paid this month counts as
+    gone before the month began, so that is spread over the months left too."""
     assert goal.due is not None
-    before = sum(m.amount for m in goal.moves if m.day < today.replace(day=1))
+    before = sum(m.amount for m in goal.moves if m.paid or m.day < today.replace(day=1))
     months = (goal.due.year - today.year) * 12 + goal.due.month - today.month
     return _up(max(0, goal.target - before), max(1, months))
 
@@ -100,7 +106,7 @@ def outlook(goal: Goal, today: date) -> Outlook:
 
 def _needed(goal: Goal, today: date) -> int:
     """What a goal with a date still needs this month."""
-    got = sum(m.amount for m in goal.moves if m.day >= today.replace(day=1))
+    got = sum(m.amount for m in goal.moves if not m.paid and m.day >= today.replace(day=1))
     return min(goal.missing, max(0, per_month(goal, today) - got))
 
 

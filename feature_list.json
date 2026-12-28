@@ -228,8 +228,8 @@
       "dependencies": [
         "feat-022"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "2026-12-28: built, 1,096 tests and all ./init.sh checks green; tests/test_pay_from.py (primary seam, adds up after each step, upgrade from schema 12). Migration 13."
     },
     {
       "id": "feat-024",

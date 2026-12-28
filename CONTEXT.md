@@ -117,6 +117,10 @@ _Avoid_: kế hoạch, goal
 Phần tiền trong hũ Tiết kiệm dài hạn chưa thuộc Mục tiêu nào: số có sẵn lúc bắt đầu, phần không mục tiêu nào cần, tiền của mục tiêu đã kết thúc. Mọi điều chỉnh của hũ rơi vào đây, nên có thể âm. Khác với Chưa chuyển, là tiền chưa vào hũ.
 _Avoid_: tiền thừa, còn dư
 
+**Trả từ hũ khác** *(paid from another jar)*:
+Người dùng chọn Hũ hoặc Mục tiêu trả cho một giao dịch Chi tiêu, hoặc nhận lại một khoản Hoàn tiền, thay cho hũ của Danh mục. Danh mục, Ngân sách và Chi tiêu không đổi. Mục tiêu không đủ thì Chưa gán trả phần còn lại. Khác với chuyển tiền giữa các hũ, vốn không gắn với giao dịch nào.
+_Avoid_: đổi hũ (nghe như đổi hũ của Danh mục)
+
 ### Dữ liệu
 
 **Sao lưu** *(backup)*:

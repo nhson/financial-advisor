@@ -1,8 +1,9 @@
 """F6: Mục tiêu, inside the Hũ Tiết kiệm dài hạn, for the web page Hũ and /muctieu.
 
 ``goal_moves`` is the only record of what a goal holds: the parts it got when money entered the
-jar (``share``) and what Son moved himself. Chưa gán is never stored: it is what the jar holds
-beyond the goals, so a correction of the jar lands there by itself.
+jar (``share``), what Son moved himself, and the transactions it pays for (``pay``). Chưa
+gán is never stored: it is what the jar holds beyond the goals, so a correction of the jar lands
+there by itself.
 """
 
 import sqlite3
@@ -18,7 +19,7 @@ from financial_advisor.db import Database
 from financial_advisor.domain.budgets import month_label, month_of, previous_month
 from financial_advisor.domain.goals import Goal, Move, outlook, per_month, share
 from financial_advisor.domain.jars import JAR_LABELS, Jar
-from financial_advisor.domain.ledger import VIETNAM
+from financial_advisor.domain.ledger import VIETNAM, Kind
 from financial_advisor.domain.money import format_balance, format_vnd
 from financial_advisor.domain.text import name_key
 
@@ -102,7 +103,7 @@ class GoalView:
     goals: list[GoalLine]
     free: int  # Chưa gán; below zero after a correction
     emergency: Emergency | None  # None: he has one, or already five goals
-    version: str  # changes whenever money moves in or out of a goal
+    version: str  # changes whenever money is moved or shared: a form sent twice moves once
 
     @property
     def full(self) -> bool:
@@ -197,6 +198,34 @@ class Goals:
     def free(self, conn: sqlite3.Connection, user_id: int, jars: JarView) -> int:
         """Chưa gán, inside the caller's transaction."""
         return _free(jars, _active(conn, user_id))
+
+    def active(self, conn: sqlite3.Connection, user_id: int) -> list[Goal]:
+        """The goals not ended, in the order they were added."""
+        return _active(conn, user_id)
+
+    # --- paying for a transaction (Trả từ hũ khác) --------------------------------------------
+    def payer(self, conn: sqlite3.Connection, tx_id: int) -> int | None:
+        """The active goal that pays for this transaction."""
+        row = conn.execute(
+            """SELECT g.id FROM goal_moves m JOIN goals g ON g.id = m.goal_id
+               WHERE m.pays_id = ? AND g.ended = 0""",
+            (tx_id,),
+        ).fetchone()
+        return None if row is None else int(row["id"])
+
+    def pay(self, conn: sqlite3.Connection, row: sqlite3.Row, goal_id: int | None) -> None:
+        """Let this goal pay for the transaction (or get its Hoàn tiền), and no other; None: no
+        goal does any more. The whole amount is stored: what a goal can pay depends on what it
+        held then, which a correction can still change (``Goal.with_move``)."""
+        conn.execute("DELETE FROM goal_moves WHERE pays_id = ?", (row["id"],))
+        if goal_id is not None:
+            amount = int(row["amount_vnd"])
+            moves = {goal_id: amount if row["kind"] == Kind.REFUND.value else -amount}
+            self._save_moves(conn, row["user_id"], moves, shared=False, pays_id=int(row["id"]))
+
+    def pass_on_payment(self, conn: sqlite3.Connection, deleted: int, copy: int) -> None:
+        """The same money under another transaction, which is now the one paid for."""
+        conn.execute("UPDATE goal_moves SET pays_id = ? WHERE pays_id = ?", (copy, deleted))
 
     # --- money entering the jar ---------------------------------------------------------------
     def share_entered(
@@ -327,13 +356,14 @@ class Goals:
         *,
         shared: bool,
         tx_id: int | None = None,
+        pays_id: int | None = None,
     ) -> None:
         conn.executemany(
             """INSERT INTO goal_moves (user_id, goal_id, moved_at, amount_vnd, shared,
-                   transaction_id)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+                   transaction_id, pays_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             [
-                (user_id, goal_id, self.clock().isoformat(), amount, int(shared), tx_id)
+                (user_id, goal_id, self.clock().isoformat(), amount, int(shared), tx_id, pays_id)
                 for goal_id, amount in moves.items()
             ],
         )
@@ -362,7 +392,8 @@ def _active(conn: sqlite3.Connection, user_id: int) -> list[Goal]:
         (user_id,),
     ):
         day = datetime.fromisoformat(r["moved_at"]).astimezone(VIETNAM).date()
-        move = Move(day, int(r["amount_vnd"]), bool(r["shows_pace"]))
+        paid = r["pays_id"] is not None
+        move = Move(day, int(r["amount_vnd"]), bool(r["shows_pace"]), paid)
         goals[int(r["goal_id"])] = goals[int(r["goal_id"])].with_move(move)
     return list(goals.values())
 

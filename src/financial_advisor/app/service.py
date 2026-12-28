@@ -25,6 +25,7 @@ from financial_advisor.app.investments import Investments
 from financial_advisor.app.jarchanges import JarChanges
 from financial_advisor.app.jars import Jars
 from financial_advisor.app.limits import NOTICE_PERCENT, Limits
+from financial_advisor.app.paidfrom import PaidFrom
 from financial_advisor.app.payday import Payday
 from financial_advisor.app.summary import Summaries
 from financial_advisor.app.websessions import WebSessions
@@ -316,6 +317,7 @@ class App:
         self.jar_changes = JarChanges(
             db, clock, self._owner_id, self.categories, self.jars, self.goals
         )
+        self.paid_from = PaidFrom(db, self.categories, self.jars, self.goals)
         self.payday = Payday(
             db,
             outbox,
@@ -824,9 +826,12 @@ class App:
         reply_id = row["telegram_message_id"]
         gone = f"Đã xoá: {_signed(row)}" + (f" · {memo}" if (memo := _memo(row)) else "")
         noting = self._bank_rows_noting(row)
+        copy = noting[0] if noting else self._counterpart(row, earlier_only=False)
         with self.db.connect() as conn:
             if noting:
                 self.jars.pass_on_known(conn, int(row["id"]), int(noting[0]["id"]))
+            if copy is not None:  # the bank's may have come first
+                self.paid_from.pass_on(conn, int(row["id"]), int(copy["id"]))
             conn.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
         if row["kind"] == Kind.REFUND.value and row["refund_category"]:
             refunded = str(row["refund_category"])  # without the refund, spending goes back up
@@ -1156,6 +1161,7 @@ class App:
                    WHERE id = ?""",
                 (kind.value, category, refund_category, category, category, tx_id),
             )
+            self.paid_from.recheck(conn, tx_id)
 
     def _learn(self, row: sqlite3.Row, outcome: RuleOutcome, category: str | None) -> bool:
         """Create or update the Quy tắc phân loại for this memo (numbers stripped); False when
