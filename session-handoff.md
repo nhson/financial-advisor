@@ -2,17 +2,16 @@
 
 ## Current Objective
 
-- Goal: nightly encrypted backups, feat-013, spec #61
-- Current status: built, waiting for the owner's merge; no migration
-- Branch: `feat/013-backups`
+- Goal: F6.5 Mục tiêu and `/muctieu`, feat-022, ticket #53
+- Current status: not started
+- Branch: none yet
 
 ## Next Steps
 
-1. Owner merges and redeploys; the bot runs as before, Cài đặt says "Sao lưu: chưa bật"
-2. Owner sets up the key pair, the R2 bucket and the five settings (`docs/backups.md`), then redeploys
-3. Check the first Sao lưu in Cài đặt; the owner does one real restore on the Mac. Only then is feat-013 done
-4. Then ask the owner before deleting `/data/before-f6-4.db` on the server
-5. Then #53 (Mục tiêu), #50, #54, #55
+1. Owner redeploys `main` (#62, no migration); check the image tag, data and logs. The bot runs as before, Cài đặt says "Sao lưu: chưa bật"
+2. #53, then #50, #54, #55. Before a release with a migration, copy the live database by hand (ask the owner first)
+3. Last, moved there by the owner on 2026-12-28: set up the backups (`docs/backups.md`): key pair, R2 bucket, five settings, redeploy, check the first Sao lưu, one real restore on the Mac. Only then is feat-013 done and #61 closed
+4. Keep `/data/before-f6-4.db` on the server until the backups run; ask the owner before deleting it
 
 ## Open
 

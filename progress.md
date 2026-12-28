@@ -2,8 +2,8 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-27
-**Active Feature:** feat-013 nightly backups (#61) built 2026-12-27, waiting for the owner's merge, then the R2 setup and one real restore (`docs/backups.md`); then feat-022 F6.5 (#53). feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
+**Last Updated:** 2026-12-28
+**Active Feature:** feat-022 F6.5 (#53) is next. feat-013 nightly backups (#61) merged (#62) 2026-12-28, switched off until set up; the owner moved the setup and the one real restore (`docs/backups.md`) to last, after #55. feat-021 F6.4 (#52) is live at `26ec0a2` (schema 10) since 2026-12-27; feat-020 F6.3 (#51) too; the jars run and the first answer is in. feat-018 F6.1 (#49) is live at `de2e705` (schema 8) since 2026-12-27. F6 spec #48, tickets #49 to #55 (feat-018 to feat-024). F1 is finished
 
 ## Status
 
@@ -17,7 +17,7 @@
 
 ### What's In Progress
 
-- [ ] feat-013 built (2026-12-27), not live: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
+- [ ] feat-013 merged (#62, 2026-12-28), not redeployed or set up; the setup is last in the queue. Built 2026-12-27: nightly age-encrypted Sao lưu to R2, one before a migration, erased by /xoadulieu, status in Cài đặt, `check-backup`; reconciliation reaches back to its last success; no migration
 - [x] feat-021 F6.4 merged (#59), live `26ec0a2`; built 2026-12-27: one question for an investment that may repeat a confirmation or names a savings book, on Telegram and the page Hũ; migration 10
 - [x] feat-020 F6.3 merged (#58), live `aa3005f`; built 2026-12-27: one message per Lương with Đã chuyển, Số khác, Bỏ qua lần này, also on the page Hũ; an investment that may repeat a confirmation is held and listed; migration 9
 - [x] feat-025 (2026-12-27): merged (#57) and live: the web no longer waits for Telegram to redraw a message after Xoá or a change; a second tap on Xoá says the entry is gone
@@ -42,8 +42,8 @@
 3. Replace SePay and the other OpenRouter fixtures (the coach's are recorded) with recorded live payloads; reject SePay "Test send" mock (id 0) so it cannot land as a real transaction
 4. Try S3 on the phone (Ngân sách from Tổng quan, Tóm tắt, CSV, a cancelled delete)
 5. Try S4 on the phone (add, rename, hide a category)
-6. F6: #53 (Mục tiêu) after the backups, then #50, #54, #55. Watch the first live investment question
-7. Next: nightly encrypted backups (feat-013), before #53. Until then a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
+6. F6: #53 (Mục tiêu), then #50, #54, #55. Watch the first live investment question
+7. Last: set up the nightly backups (feat-013, `docs/backups.md`). Until then copy the live database by hand before a release with a migration, and a server failure loses budgets, rules, Nhập tay and corrections; SePay can only give back bank transactions
 
 ## Blockers / Risks
 
@@ -88,6 +88,7 @@
 - 2026-12-24 (F11 S4 grill): add, rename and hide categories on the web only; hide instead of delete; a rename covers past months; keywords follow the category; Khác is fixed; /xoadulieu returns to the 12 starters ([ADR 0003](docs/adr/0003-ung-dung-web-ben-canh-telegram.md))
 - 2026-12-25 (F6 grill, [ADR 0005](docs/adr/0005-hu-la-con-so-tinh-tu-giao-dich.md)): the 6-jar method instead of goals alone; six fixed Hũ with changeable percentages, fed by all Thu nhập, carried over, computed from transactions; saving jars grow only on confirmation or an Đầu tư/Tiết kiệm transaction; Mục tiêu live in Tiết kiệm dài hạn; Ngân sách unchanged
 - 2026-12-27 (feat-013 grill): backups encrypted on the server, private key only with the owner, Cloudflare R2, 30 days, deleted by /xoadulieu, required before a migration once set up; built before F6.5 (ADR 0006)
+- 2026-12-28 (owner): setting up the backups moves to last, after #53, #50, #54 and #55; replaces "before F6.5" above
 
 ## Evidence of Completion (last known)
 
